@@ -14,13 +14,15 @@ The run (each work order on its own: one failure does not stop the others):
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from meridian.application.authoring import QueueView, WorkQueueService
+from meridian.application.docmodel import load_declaration
+from meridian.application.docmodel.integration_repos import order_components
 from meridian.application.docmodel.placement import Placement
 from meridian.application.docmodel.queue import INTEGRATION, Entry
 from meridian.application.docmodel.work_orders import TIER_FIELDS, refs, with_ids
@@ -208,14 +210,15 @@ class QueueOrder:
 class QueueRead:
     """The queue, its wave entries with their ticket targets, the ticket links, and where the
     design is built: the TDD's placement and its system with all repos (None: no such system).
-    `system_repos`: the repos of the system's modules."""
+    `components`: each integration work order -> the components of its scenarios, from the
+    ratified integration plan."""
 
     queue: QueueView
     orders: list[QueueOrder]  # the wave entries, in queue order
     links: list[TicketLinkRow]
     place: Placement
     found: tuple[SystemRow, Sequence[RepoRow]] | None
-    system_repos: Sequence[RepoRow] = ()
+    components: Mapping[str, Sequence[str]] = field(default_factory=dict)
 
 
 class TicketService:
@@ -400,9 +403,17 @@ class TicketService:
             for entry in queue.entries
             if entry.wave is not None
         ]
-        own = await self._systems.repos_of(found[0].id) if found else ()
         links = await self._store.ticket_links(tdd_id)
-        return QueueRead(queue, orders, links, place, found, own)
+        components = await self._order_components(queue.plan_ids.get(INTEGRATION))
+        return QueueRead(queue, orders, links, place, found, components)
+
+    async def _order_components(self, plan_id: UUID | None) -> dict[str, tuple[str, ...]]:
+        ratified = None if plan_id is None else await self._documents.ratified_revision(plan_id)
+        if ratified is None:
+            return {}
+        content = StoredContent.model_validate(ratified.content)
+        declaration = load_declaration(ratified.declaration_version)
+        return order_components(declaration, content.structured)
 
     async def _run(self, tdd_id: UUID) -> None:
         try:

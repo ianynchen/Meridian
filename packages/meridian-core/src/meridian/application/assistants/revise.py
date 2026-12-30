@@ -16,7 +16,7 @@ from collections.abc import (
 from dataclasses import replace
 from uuid import UUID
 
-from meridian.application.assistants.actions.base import Answer, RunContext
+from meridian.application.assistants.actions.base import Answer, ComponentRepos, RunContext
 from meridian.application.assistants.actions.content import (
     DESCRIBE_SECTION,
     content_after,
@@ -278,7 +278,8 @@ class _ReviseRuns:
     verb, the prompt budget (`prompt_chars`; None: no limit) and `explain_pass` (the questions of
     a round get explanations); `systems_text` gives the Systems list that a run on a type that
     names its system gets (None: no list); `project_system` gives the system of the project of a
-    TDD (None: no part). Concurrency: it keeps no state of a run.
+    TDD (None: no part); `component_repos` gives the repos that the plan runs on an integration
+    plan get (None: no check of the repos). Concurrency: it keeps no state of a run.
     """
 
     def __init__(
@@ -292,7 +293,9 @@ class _ReviseRuns:
         systems_text: Callable[[], Awaitable[str]] | None = None,
         decisions: RunDecisions | None = None,
         project_system: ProjectSystemName | None = None,
+        component_repos: ComponentRepos | None = None,
     ) -> None:
+        self._component_repos = component_repos
         self._project_system = project_system
         self._systems_text = systems_text
         self._decisions = decisions
@@ -363,6 +366,7 @@ class _ReviseRuns:
                 stored=stored,
                 parent_items=lambda: self._sessions.parent_items(run.document_id),
                 threads=await self._service.threads(run.document_id),
+                component_repos=self._component_repos,
             )
             ctx.phase = action.phase_of(ctx)
             waiting = [

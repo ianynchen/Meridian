@@ -623,6 +623,19 @@ def test_the_rules_of_an_integration_run_keep_the_two_agents_apart() -> None:
     assert "write a failing test" not in rules
 
 
+def test_an_integration_run_can_use_a_stand_in_for_a_component_in_another_repo() -> None:
+    rules = " ".join(part(integration(), "Rules of the run").split())
+    assert (
+        "The clone is one repo of the system. The record and the environment describe the whole"
+        " system." in rules
+    )
+    assert "A component that the scenario does not name can be in another repo" in rules
+    assert "Use a stand-in for it when the test needs it." in rules
+    assert rules.count("Each component in `components` is real") == 1
+    [asked] = review_questions(D, INTEGRATION_PLAN)["Questions for the review"]
+    assert "a component of the system that is in another repo and that the scenario" in asked
+
+
 def test_an_id_that_a_system_scenario_names_and_no_document_holds_is_not_found() -> None:
     text = brief(D, INTEGRATION_ORDER, INTEGRATION_PLAN, {}, base_branch="main", check_command=None)
     assert "Not found: FLOW-SHOP-01" in part(text, "Key flows")

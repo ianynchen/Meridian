@@ -103,6 +103,7 @@ from meridian.application.development.workspace import (
     hide_of,
 )
 from meridian.application.docmodel.integration import any_work_order_section, system_scenarios_id
+from meridian.application.docmodel.integration_repos import order_components
 from meridian.application.docmodel.queue import TIERS, Tier
 from meridian.application.docmodel.work_orders import refs, with_ids
 from meridian.application.ports import RepoRow
@@ -724,11 +725,8 @@ class CodingRun:
             doc = await self._documents.document(doc.parent_id)
             titles[doc_type] = doc.title
         scenarios = system_scenarios_id(plan_type)
-        if scenarios is not None:
-            held = with_ids(plan.structured.get(scenarios, ()))
-            components = {
-                c for s in refs(order, "proof") for c in refs(held.get(s, {}), "components")
-            }
+        # an integration work order only: a component plan has none
+        if components := order_components(self._declaration, plan.structured).get(run.work_order):
             for name, title, low in await self._low_level(components):
                 ancestors[name], titles[name] = low, title
         in_force = await self._in_force() if decisions else None
@@ -752,7 +750,7 @@ class CodingRun:
             built_sections(self._declaration, order, ancestors), files,
         )  # fmt: skip
 
-    async def _low_level(self, components: set[str]) -> list[tuple[str, str, StoredContent]]:
+    async def _low_level(self, components: Collection[str]) -> list[tuple[str, str, StoredContent]]:
         """The name in the record, the title and the latest ratified content of the low-level TDD of
         each of `components`."""
         found = []

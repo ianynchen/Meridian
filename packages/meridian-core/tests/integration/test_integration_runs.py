@@ -37,9 +37,11 @@ from test_development_service import (  # noqa: F401
     remotes,
     reviewed_prs,
     run_of,
+    states,
     tickets_done,
     tool,
     tools,
+    view_of,
     with_ci,
 )
 from test_integration_plan_checks import (  # noqa: F401
@@ -52,7 +54,7 @@ from test_integration_plan_checks import (  # noqa: F401
     latest,
     reviewed_all,
 )
-from test_low_level_state import edit, service  # noqa: F401
+from test_low_level_state import C1, C3, edit, service  # noqa: F401
 from test_tdd_ratify import ratify
 from test_ticket_service import Hub, hub, press, queued, shop, systems, tickets  # noqa: F401
 from test_work_queue_service import W1, W2, W3
@@ -82,8 +84,9 @@ from meridian.application.development.scenariostep import ScenarioResult, Servic
 from meridian.application.development.service import BreakView, DevelopmentService
 from meridian.application.development.workspace import Workspaces
 from meridian.application.identity import operator
+from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import RepoRow
-from meridian.application.systems.service import SystemsService
+from meridian.application.systems.service import SystemsService, Tag
 from meridian.application.tickets.service import TicketService
 
 TEST = "tests/test_it.py"
@@ -487,6 +490,48 @@ async def test_an_answer_of_the_owner_opens_one_session(
 
     await world.again(never)  # the test agent read each answer
     assert world.sessions == 4
+
+
+async def test_an_integration_order_in_one_repo_of_a_larger_system_runs(
+    make: Make, design: Integration, tickets: TicketService, hub: Hub,  # noqa: F811
+    systems: SystemsService, queue: WorkQueueService, service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore, remotes: Path, shop: UUID,  # noqa: F811
+) -> None:  # fmt: skip
+    """The shop has api and web: the order of Api and Store is in api, the other spans both."""
+    plan = await latest(meridian_store, design.plan)
+    [scenario] = plan.structured["system-scenarios"]
+    await add(service, meridian_store, design.plan, "system-scenarios",
+              {"name": "Show orders", "flows": scenario["flows"], "components": [C1, C3],
+               "given": "An order.", "steps": "Web asks Api.", "expected": "The order."})  # fmt: skip
+    await add(service, meridian_store, design.plan, "integration-work-orders",
+              {"title": "Show orders", "goal": "Web shows orders.",
+               "proof": [SYS.replace("01", "02")], "waits": [W1, W1B, W2]})  # fmt: skip
+    await reviewed_all(service, design.plan)
+    await ratify(service, meridian_store, design.plan)
+    assert (await PlacementStep(service, systems).try_now(design.tdd)).state == "done"
+    await queue.build(design.tdd, operator())
+    repos = {r.name: r for r in await meridian_store.repos()}
+    async with meridian_store._tx() as conn:  # Store moves to api; no action of Systems does it
+        await conn.execute(
+            meridian_store._q("UPDATE {s}.module SET repo_id = %s WHERE repo_id = %s"),
+            (repos["api"].id, repos["store"].id),
+        )
+    await press(tickets, design.tdd)
+    await systems.confirm_check(repos["api"].id, "make check", False)
+    await tickets_done(tickets, hub, design.tdd, W1, W1B, W2, W3)
+    dev = make()
+    await dev.start_wave(design.tdd, 3, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, design.tdd, IWO)
+    assert (run.component, run.repo_id) == ("integration", repos["api"].id)
+    assert states(await view_of(dev, design.tdd))[IWO.replace("01", "02")] == (
+        None,
+        Tag(
+            "none",
+            "not built yet",
+            "built by hand: its components are in more than one repo (api, web)",
+        ),
+    )
 
 
 # -- the loop before the pull request

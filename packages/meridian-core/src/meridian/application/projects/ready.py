@@ -4,7 +4,7 @@ from functools import partial
 from typing import Literal
 from uuid import UUID
 
-from meridian.application.development.standing import Standing
+from meridian.application.development.standing import OrderStanding, Standing
 from meridian.application.docmodel.placement import Step
 from meridian.application.docmodel.queue import INTEGRATION
 from meridian.application.projects.facts import Open, Place
@@ -37,7 +37,10 @@ def ready(standing: Standing | None, open_: list[Open], tdd_id: UUID | None) -> 
     start = standing.start
     if start.on:
         return _step(f"Start wave {start.wave}", tdd_id=tdd_id)
-    if start.wave is None:  # nothing to start: an order in no wave holds the project
+    if start.wave is None:  # nothing to start: what is built by hand, then an order in no wave
+        for order in standing.orders:
+            if order.wave is not None and _for_owner(order):
+                return _by_hand(order, tdd_id)
         stuck = next((o for o in standing.orders if not o.complete), None)
         if stuck is None:
             return None
@@ -48,12 +51,20 @@ def ready(standing: Standing | None, open_: list[Open], tdd_id: UUID | None) -> 
         if order.closed:  # it is not started again: the wave waits for its ticket
             text = f"Close the ticket of {order.work_order}"
             return _step(text, tdd_id=tdd_id, work_order=order.work_order)
-        if order.component == INTEGRATION and order.repo is None:
-            text = f"Build {order.work_order} by hand"
-            return _step(text, tdd_id=tdd_id, work_order=order.work_order)
-    # With an order still to start, `why` is what the owner removes first (a check command, a
-    # repo, a ticket). Without one it only tells how the wave stands.
-    if start.why and any(o.unstarted for o in wave):
+    # With an order that an agent can still start, `why` is what the owner removes first (a check
+    # command, a repo, a ticket). Without one it only tells how the wave stands.
+    if start.why and any(o.unstarted and not _for_owner(o) for o in wave):
         kind: Literal["step", "reason"] = "step" if isinstance(start.why, Step) else "reason"
         return Place(start.why, tdd_id=tdd_id, kind=kind)
-    return None
+    return next((_by_hand(o, tdd_id) for o in wave if _for_owner(o)), None)
+
+
+def _for_owner(order: OrderStanding) -> bool:
+    """An integration work order that the owner builds: it has no repo and no run."""
+    no_repo = order.component == INTEGRATION and order.repo is None
+    return no_repo and order.unstarted and not order.complete
+
+
+def _by_hand(order: OrderStanding, tdd_id: UUID | None) -> Place:
+    text = f"Build {order.work_order} by hand"
+    return _step(text, tdd_id=tdd_id, work_order=order.work_order)

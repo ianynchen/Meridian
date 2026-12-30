@@ -1511,10 +1511,11 @@ is one pull request. The design is `docs/components/plan.md`.
   - **What the run writes.** An Integration Summary (goal, environment, checks), the System
     Scenarios (`SYS-<prefix>-NN`: flows, criteria, components, given, steps, expected) and the
     Integration Work Orders (`IWO-<prefix>-NN`: title, goal, `proof`, `waits`, `depends_on`).
-    A `waits` entry is the id of a component work order (`WO-PRI4-02`). The run has no
+    A `waits` entry is the id of a component work order (`WO-PRI4-02`). The run gets the repo of
+    each component, as Systems has it now. The run has no
     Clarifications section and asks no owner question; a question about the design is a
     finding on the TDD, and the plan waits until it is closed.
-  - **The checks.** Each one refuses Ratify. A save refuses only a new failure. Each failed
+  - **The checks.** I1 to I8 refuse Ratify. A save refuses only a new failure. Each failed
     check goes back to the agent in the repair loop.
     - I1 (`covers`): each key flow of the TDD is in a scenario.
     - I2 (`covers`): each scenario is in the `proof` of a work order.
@@ -1532,6 +1533,17 @@ is one pull request. The design is `docs/components/plan.md`.
       component's ratified low-level TDD that names it. The text names the cause: no ratified
       low-level TDD realizes the requirement, the plan is not ratified, or no proven scenario
       names it.
+    - The rules on repos (MERIDIAN-299). Only the plan run and its fix run check them. A
+      save, a revise run and Ratify do not, because the repos in Systems can change later. The first
+      two rules leave out a scenario that has a component with no known repo.
+      - `integration-order-mixes-repos`: the scenarios of one work order are all in the same one
+        repo, or each of them needs more than one repo. Example: Orders and Billing are in `shop`,
+        and the app is in `mobile`. The test of Orders with Billing and the test of the app with
+        Orders are two work orders.
+      - `integration-order-needs-other-repos`: a work order of one repo does not depend on a work
+        order that needs more repos.
+      - `integration-checks-more-repos`: when the components are in more than one repo, `checks` is
+        "not given". The gate runs these commands in the clone of one repo.
     I4 to I8 read the latest ratified revision of each low-level TDD and plan. A contract with
     an unknown provider cannot be fixed in this plan; set `provider` in the TDD.
   - **Review and Ratify.** The review has the criteria `end-to-end`, `waits`, `slice` and
@@ -1690,7 +1702,8 @@ all projects in groups by system, and reads them again each 10 seconds while its
 - **"Waits on you"** counts the open items of the documents that hold Ratify, the open questions, and the work orders
   that need you, for example a pull request that is ready to merge. **"Ready to start"** is a project where nothing waits on you, no
   agent works, and you can start the next step. The row names it, for example "Next: start wave 1", or it gives the
-  reason why the wave cannot start. When each wave is complete and a work order is in no wave, the row says what that one waits for, for
+  reason why the wave cannot start. When only work orders that you build by hand are left in the waves, the row says "Next: build IWO-PRI-02 by hand".
+  When each wave is complete and a work order is in no wave, the row says what that one waits for, for
   example "IWO-PRI-01 waits: it waits for WO-PRI4-02 of the Api, which is not in the queue (the plan has no such work order now)". The two counts at the top are filters: press one, and press it again to see all.
 - **Dependencies.** On the project page, "Depends on" has **Add** and **Remove**. A circle is refused with the
   titles: "This makes a circle: Refund page → Payment API → Refund page". A dependency never blocks. The question of "Start wave"
@@ -2027,8 +2040,8 @@ is called: it checks that the script runs.
 ## The coding run (MERIDIAN-153)
 
 The design is in `docs/superpowers/specs/2026-12-09-development-stage-design.md`. On the Plans
-page, "Start wave N" starts one coding agent for each work order of the wave, also for the integration work orders of a system
-with one repo (see "Integration runs"). Each agent works
+page, "Start wave N" starts one coding agent for each work order of the wave, also for each integration work order
+whose components are in one repo (see "Integration runs"). Each agent works
 in its own clone. It builds the work order test first, and it commits. It never pushes. When
 the agent is done, a reviewer reads the change, the agent fixes what the reviewer finds, a gate
 checks and scans the result, and Meridian opens the pull request (MERIDIAN-154). Then Meridian
@@ -2190,12 +2203,25 @@ tries again each minute, so press nothing else.
 ### Integration runs (MERIDIAN-158)
 
 An integration work order (`IWO-…`) builds the system tests of its scenarios (`SYS-…`). The design is in
-`docs/superpowers/specs/2026-12-29-integration-work-orders-design.md`. Example: Orders sends a price in dollars, and Billing reads it
+`docs/superpowers/specs/2026-12-29-integration-work-orders-design.md`, and for its repo in
+`docs/superpowers/specs/2026-12-30-one-repo-integration-orders-design.md`. Example: Orders sends a price in dollars, and Billing reads it
 as cents. The tests of each component are green. Only a test that uses both finds the defect.
 
-**When Meridian builds it.** The system of the TDD has exactly one repo in Systems, and each component of the TDD is in it. Then
-"Start wave N" starts it as each other work order. Else the Plans page shows "not built yet" with the reason, for example "built by
-hand: the system has more than one repo", and you build it. It does not stop the other work orders of its wave.
+**When Meridian builds it.** The components of its scenarios are all in the same repo in Systems. Then "Start wave N" starts it as each
+other work order, in that repo. The number of repos of the system does not count (MERIDIAN-299). Example: Orders and Billing are in
+`shop`, and the app is in `mobile`. An agent builds the test of Orders with Billing. You build the test of the app with Orders.
+The test of an agent can use a stand-in for a component in another repo that the scenario does not name. Example: Billing calls
+Notifications, which is in `messages`: the test has a local fake of Notifications.
+
+**When you build it.** The components are in more than one repo, or one of them has no repo. The Plans page then shows "not built yet"
+with the reason, for example "built by hand: its components are in more than one repo (mobile, shop)". It does not stop the other work
+orders of its wave, and it does not hold the later waves. The Projects page says "build IWO-… by hand" only when
+nothing waits on you, no agent works, there is no other next step, and nothing stops the start of a work order that an agent can build. When the test is
+merged, close the ticket of the work order: it is then "done outside Meridian".
+
+**A plan from before MERIDIAN-299.** One work order can have scenarios in one repo and scenarios in more repos: you build it by hand. Its
+Integration Summary can have a check command for another repo: that check then fails in the gate, and the finding names the command.
+Correct the plan.
 
 **Two agents.** The test agent writes the tests. It did not write the code, and it changes only files for tests. When a test is red, a
 second agent corrects the code in the same pull request. It cannot change the protected files: the files that the test agent committed,
@@ -2820,7 +2846,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
   "Start again" is off in these cases:
   - development is paused;
   - the queue is out of date;
-  - an earlier wave is not complete;
+  - an earlier wave is not complete (a work order that you build by hand does not count);
   - the work order is done;
   - the design gap has an item that is still open;
   - the run has a PR ("The run has an open PR"). A run with a PR is never `failed` or
@@ -2966,7 +2992,8 @@ its reason.
    closed already does not change. After a close it only gets a comment.
 2. The run folder is deleted.
 3. The run becomes `merged` or `closed`.
-4. The next wave starts when this wave is complete, unless development is paused.
+4. The next wave starts when this wave is complete, unless development is paused. An integration work
+   order that you build by hand does not count: the next wave does not wait for it.
 
 **When development is paused,** you can merge, close and add a note. A round that you asked for starts
 after "Resume development".
@@ -3781,6 +3808,8 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   outside, the second through the gate: a pass, a failure, the switch off, and two runs at the same time. They need Xcode, an iOS
   simulator and `MERIDIAN_RUN_SANDBOX_LIVE=1`; the second also needs `gitleaks` and `semgrep`. Use at most `-n 3`.
   The second leaves the folder `~/Library/Containers/com.example.demo` (36 KB); each run uses it again.
+- `test_integration_plan_live.py` proves that a real integration plan run keeps the tests of one repo apart: Orders and Billing are in
+  `shop`, and the app is in `mobile`. The first run took 1 minute. Add `-s` to see the attempts and the work orders.
 - `test_integration_run_live.py` has two tests of an integration work order. The first calls no model: the scenario step in `srt` with
   a real PostgreSQL in Docker (`MERIDIAN_RUN_SANDBOX_LIVE=1`). The second goes from the start to an open pull request with real agents:
   Orders gives dollars, Billing reads cents, and the test agent finds it (`MERIDIAN_RUN_AGENT_LIVE=1`). Both need Docker.
@@ -3795,7 +3824,7 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds; only the
 describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the traces test, the
-two design tests and the decisions test stop after 2100; the options test after 900, the
+two design tests, the integration plan test and the decisions test stop after 2100; the options test after 900, the
 low-level design test after 2100 times the rounds (4 at most), and the two tests of the proven
 findings, the test of the rule scenario and the test of the app session after 3600. The default model is
 `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.

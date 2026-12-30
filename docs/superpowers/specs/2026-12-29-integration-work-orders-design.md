@@ -85,6 +85,8 @@ the test goes to the owner.
 
 ### 1. Which integration work orders start
 
+Changed by `2026-12-30-one-repo-integration-orders-design.md` (MERIDIAN-299): the components of the work order decide, not the system.
+
 An integration work order has a repo when the TDD's system has exactly one repo in Systems, and each component of the TDD is in it.
 Then it is an order like the others: `to_start`, the ticket rule, the check command rule and the barrier of the wave are the same. It
 starts as tier `standard`.

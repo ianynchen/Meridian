@@ -53,6 +53,7 @@ def test_the_runner_has_no_switch_or_limit_as_a_parameter():
         "appraisals",
         "on_judged",
         "project_system",
+        "component_repos",
     ]
 
 

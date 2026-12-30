@@ -5,11 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
-- Agents build an integration work order when its system has one repo and each component of the TDD is in it (MERIDIAN-158). "Start wave N" starts it as each other work order. A
+- Agents build an integration work order also in a system with more than one repo, when the components of its scenarios are in one repo
+  (MERIDIAN-299). Else it stays "built by hand", and the page names the repos: "its components are in more than one repo (mobile, shop)".
+  The integration plan run gets the repo of each component. It puts the tests of one repo and the tests of more repos in different work
+  orders, and code checks this. RUNBOOK, "Integration runs". Core 0.40.0, CLI 0.18.1.
+- Agents build an integration work order when its system has one repo (MERIDIAN-158). "Start wave N" starts it as each other work order. A
   test agent, which did not write the code, writes a system test for each scenario, and gives a small change of the code that the test must find.
   Meridian runs the tests and tries these changes. When a test is red, a second agent corrects the code in the same pull request; it cannot
   change the test files of the first one. Before the pull request, a dispute about a test stops the run with a question on the TDD. The work order page shows which agent works and
-  if each test found its small change. Migration 0059. A system with more than one repo stays "built by hand". RUNBOOK, "Integration
+  if each test found its small change. Migration 0059. RUNBOOK, "Integration
   runs". Core 0.39.0, API 0.20.0, web 0.27.0.
 - A switch "Docker and local services in runs" on the Settings page (`local_services` in `[development]`, off by default, macOS
   only; MERIDIAN-158). With it, the commands of each run can use Docker and each program that listens on this machine. With Docker,
@@ -18,6 +22,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   one and what to do. RUNBOOK, "Docker and local services in runs". Tradewind v0.25.0. Core 0.38.0, API 0.19.0, CLI 0.18.0, web 0.26.0.
 
 ### Changed
+- An integration work order that is built by hand does not hold the later waves (MERIDIAN-299). Before, each later wave waited until its
+  ticket was closed. Core 0.40.0.
+- The "Start wave" question counts the right work orders (MERIDIAN-299): with the integration work orders that an agent builds, and
+  without a work order whose pull request was closed. Web 0.27.1.
 - A resumed fix session of a run gets the current `allowed_domains`, the current list of files that it cannot read, and the current
   permissions (MERIDIAN-158), also with the switch for Docker off. Before, it kept those of its first start. Core 0.38.0.
 - The landing page counts what waits on you as the Projects page does (MERIDIAN-276): with the pull requests that are ready to merge,

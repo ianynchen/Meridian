@@ -1170,6 +1170,12 @@ def test_both_agents_dispute_an_unstable_test_and_may_run_the_command_of_a_scena
         assert "the `command` in the `detail` of a `gate:scenario-test` finding" in text
 
 
+def test_the_test_agent_can_use_a_stand_in_for_a_component_in_another_repository() -> None:
+    text = " ".join(prompts.integration_test_system().split())
+    assert "in another repository and that the scenario does not name" in text
+    assert "Do not start Notifications" in text
+
+
 def test_the_test_agent_keeps_the_project_name_of_compose() -> None:
     text = " ".join(prompts.integration_test_system().split())
     assert "`--project-name`" in text and "`name:`" in text
@@ -1182,3 +1188,9 @@ def test_the_test_agent_can_answer_a_finding_about_a_system_test_that_the_owner_
         "After the pull request, answer `other_agent`, or dispute it when it has `handed_over`"
         in text
     )
+
+
+def test_the_integration_note_says_when_the_rule_on_repos_holds_and_that_code_checks_it() -> None:
+    text = " ".join(prompts._text("integration-plan.md").split())
+    assert "When the `repo` of a component is `not known`, this rule does not apply" in text
+    assert "Code checks this rule and `checks` too." in text

@@ -47,8 +47,14 @@ def complete(order: Order) -> bool:
 
 
 def lowest_wave(orders: Sequence[Order]) -> int | None:
-    """The lowest wave with a work order that is not complete; None when each is complete."""
-    return min((o.wave for o in orders if o.wave is not None and not complete(o)), default=None)
+    """The lowest wave that holds; None when no wave does."""
+    return min((o.wave for o in orders if o.wave is not None and holds(o)), default=None)
+
+
+def holds(order: Order) -> bool:
+    """The wave waits for this order: it is not complete, and it is not an order built by hand
+    with no run."""
+    return not complete(order) and not (by_hand(order) and order.run is None)
 
 
 def by_hand(order: Order) -> bool:
@@ -81,8 +87,12 @@ def start_reason(
         return OUT_OF_DATE
     lowest = lowest_wave(orders)
     if lowest is None:
-        waved = any(o.wave is not None for o in orders)
-        return "Each wave is complete" if waved else "No work order is in a wave"
+        waved = [o for o in orders if o.wave is not None]
+        if not waved:
+            return "No work order is in a wave"
+        if all(complete(o) for o in waved):
+            return "Each wave is complete"
+        return "Each work order that an agent can build is complete"
     if wave != lowest:
         return (
             f"Wave {lowest} is not complete"
@@ -92,11 +102,10 @@ def start_reason(
     if any(o.wave == wave and o.run is not None and o.run.state in GOING for o in orders):
         return f"A run of wave {wave} is going"
     todo = to_start(orders, wave)
-    if not todo:
-        open_ = [o for o in orders if o.wave == wave and not by_hand(o)]
-        if any(not complete(o) for o in open_):
-            return f"Each work order of wave {wave} has a run"
-        return f"Wave {wave} has no work order that an agent can build"
+    if not todo:  # the wave holds, so what holds it has a run
+        for_owner = any(o.wave == wave and by_hand(o) and o.run is None for o in orders)
+        which = " that an agent can build" if for_owner else ""
+        return f"Each work order of wave {wave}{which} has a run"
     for order in todo:
         if (why := _repo_reason(order.repo, hosts)) is not None:
             return why
@@ -134,14 +143,23 @@ def component_repo(component: str, place: Placement, repos: Sequence[RepoRow]) -
     return row or f"The repo {repo} of {name} is not in Systems"
 
 
-def integration_repo(place: Placement, repos: Sequence[RepoRow]) -> RepoRow | str:
-    """The one repo of the TDD's system, with each component in it, or why an integration
-    work order has none. `repos`: the repos of the system."""
-    if len(repos) > 1:
-        return "the system has more than one repo"
-    found = [component_repo(c.id, place, repos) for c in place.components]
-    why = next((r for r in found if isinstance(r, str)), None)
-    return why or (repos[0] if repos else "the system has no repo")
+def integration_repo(
+    components: Sequence[str], place: Placement, repos: Sequence[RepoRow]
+) -> RepoRow | str:
+    """The one repo of `components` (those of the order's scenarios), or why an integration
+    work order has none."""
+    if not components:
+        return "its scenarios name no component"
+    found = []
+    for component in components:
+        repo = component_repo(component, place, repos)
+        if isinstance(repo, str):
+            return repo
+        found.append(repo)
+    names = sorted({r.name for r in found})
+    if len(names) > 1:
+        return f"its components are in more than one repo ({', '.join(names)})"
+    return found[0]
 
 
 def ssh_host(url: str) -> str | None:

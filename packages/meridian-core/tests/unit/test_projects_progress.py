@@ -240,11 +240,62 @@ CASES = {
     ),
     "integration-by-hand": (
         facts(queue=standing(
-            6, order("INT-01", component="integration", wave=3, repo=None),
-            start=StartButton(3, False, "Wave 3 has no work order that an agent can build"),
+            6, order("INT-01", component="integration", wave=3, repo=None, unstarted=True),
+            start=StartButton(None, False, "Each work order that an agent can build is complete"),
         )),
         {"ready": step("Build WO-INT-01 by hand", wo="WO-INT-01"), "orders": 7,
          "orders_done": 6},
+    ),
+    "by-hand-does-not-hold-the-next-wave": (
+        facts(queue=standing(
+            0, order("INT-01", component="integration", wave=3, repo=None, unstarted=True),
+            order(2, wave=4, unstarted=True), start=StartButton(4, True, None),
+        )),
+        {"ready": step("Start wave 4")},
+    ),
+    "the-step-of-the-wave-before-by-hand": (
+        waved(
+            order("INT-01", component="integration", repo=None, unstarted=True),
+            order(2, unstarted=True), why=Step("Confirm the check command of mobile"),
+        ),
+        {"ready": step("Confirm the check command of mobile")},
+    ),
+    "the-reason-of-the-wave-before-by-hand": (
+        waved(
+            order("INT-01", component="integration", repo=None, unstarted=True),
+            order(2, unstarted=True), why="Build server names no repo",
+        ),
+        {"ready": place("Build server names no repo", kind="reason")},
+    ),
+    "closed-before-by-hand": (
+        waved(
+            order("INT-01", component="integration", repo=None, unstarted=True),
+            order(2, closed=True), why=RUNS,
+        ),
+        {"ready": step("Close the ticket of WO-2", wo="WO-2")},
+    ),
+    "by-hand-beside-a-run": (
+        waved(
+            order("INT-01", component="integration", repo=None, unstarted=True),
+            order(2), why="Each work order of wave 1 that an agent can build has a run",
+        ),
+        {"ready": step("Build WO-INT-01 by hand", wo="WO-INT-01")},
+    ),
+    "by-hand-before-in-no-wave": (
+        facts(queue=standing(
+            0, order(2, wave=None, unstarted=True, waits=GONE),
+            order("INT-01", component="integration", wave=3, repo=None, unstarted=True),
+            start=StartButton(None, False, "Each work order that an agent can build is complete"),
+        )),
+        {"ready": step("Build WO-INT-01 by hand", wo="WO-INT-01")},
+    ),
+    # its components moved to a second repo after the start: an agent built it
+    "by-hand-with-a-run": (
+        facts(queue=standing(
+            0, order("INT-01", component="integration", repo=None),
+            start=StartButton(1, False, "Each work order of wave 1 has a run"),
+        )),
+        {"ready": None},
     ),
     "integration-with-repo": (
         facts(queue=standing(

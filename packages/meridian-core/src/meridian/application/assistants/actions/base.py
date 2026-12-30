@@ -25,6 +25,10 @@ Kind = Literal["run", "session", "development"]
 #: One suggestion of an answer: its reason and its changes.
 type Suggestion = tuple[str, Sequence[Mapping[str, object]]]
 
+#: The id of a TDD -> component id -> its repo in Systems, only the known ones: `systems` is a
+#: higher layer, so the runner gets the function when it is made.
+type ComponentRepos = Callable[[UUID], Awaitable[Mapping[str, str]]]
+
 
 @dataclass(frozen=True, kw_only=True)
 class Action:
@@ -53,6 +57,7 @@ class StartContext:
     routed_items: Callable[[], Awaitable[str]]
     #: Why the integration plan of the TDD with this id cannot be written now, or None.
     integration_refusal: Callable[[UUID], Awaitable[str | None]]
+    component_repos: ComponentRepos | None = None  # None: the runner does not know the repos
 
     @property
     def structured(self) -> Mapping[str, Sequence[Mapping[str, object]]]:
@@ -79,6 +84,7 @@ class RunContext:
     #: A round sets it in `prompt_parts`: the group of every Design Decision. The agent then
     #: answers for that group, with quotes, and the shared coherence check does not run.
     decision_group: Group | None = None
+    component_repos: ComponentRepos | None = None  # as in `StartContext`
 
 
 @dataclass

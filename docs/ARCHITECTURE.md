@@ -771,8 +771,9 @@ each work order of a wave. It holds the state of each run. The design is in
 The parts of a run. Each part has one input and one output:
 
 1. **Readiness** (`readiness.py`, pure code). Its input is the work orders of the queue and their
-   runs. It gives the lowest wave that is not complete, the reason why "Start wave N" is off,
-   and the tag of each work order. A wave must be complete before the next one starts.
+   runs. It gives the lowest wave that holds the next ones, the reason why "Start wave N" is off,
+   and the tag of each work order. A wave holds the next ones until each of its work orders is
+   complete. An integration work order that is built by hand and has no run does not count.
 2. **Workspaces** (`workspace.py`). Each repo has one bare clone,
    `work_dir/repos/<repo name>-<first 8 of the repo id>.git`. It fetches only the base branch,
    by URL. Each run has one full clone, `work_dir/runs/<run id>/repo`, made with
@@ -799,8 +800,8 @@ The parts of a run. Each part has one input and one output:
    work order that can start. The store method `take_waiting` moves the oldest `waiting` run of
    an unpaused queue to `coding`. It does this only when fewer than `parallel` runs are
    `coding`, so two callers never pass the limit. Each run is a background task. A poll (every
-   60 s) stops a run whose work order left the plan. It also starts the next wave when one
-   completes. A design gap becomes a blocking item on the low-level TDD, or on the TDD for an integration run (`raise_items`, author
+   60 s) stops a run whose work order left the plan. It also starts the next wave when no earlier
+   wave holds it. A design gap becomes a blocking item on the low-level TDD, or on the TDD for an integration run (`raise_items`, author
    `agent:coder`). The final state write is tried again until it lands. At `meridian serve`
    start and stop, each `coding` run becomes `interrupted`.
 6. **Review and gate** (MERIDIAN-154). `findings.py`: the findings of a run and
@@ -885,6 +886,10 @@ The parts of a run. Each part has one input and one output:
    Meridian for the runs that a hard stop left, Meridian removes the containers, networks, volumes and built images of the Compose project
    `meridian-run-<run id>`, and nothing else: a pulled image stays. The next pass of a run waits for this. The gate does the same before its checks, and before each command of the red
    proof on the new and on the old code: a proof starts with nothing that an earlier command left. It gets this as one callable (`fresh`) and knows no Docker.
+   **The repo of an integration work order** (MERIDIAN-299). It is the one repo of the components of its scenarios (`order_components` in
+   `docmodel/integration_repos.py`, `integration_repo` in `readiness.py`). Meridian finds it at each read of the queue, and stores it nowhere. With
+   more than one repo, or a component with no repo, the order has no repo and is built by hand. The plan runs on an integration plan get the repo of each
+   component (`component_repos`, a function that `serve` gives to `DraftRunner`), and `check_repos` gives its findings to their repair loop. Ratify does not call it.
    **An integration run** (MERIDIAN-158). A run of an integration work order uses the same states, loop, gate and poll. It has two agents
    with the verb `code`, and a session for each. The test agent did not write the code. It writes one system test for each `proof` scenario, and one
    break: a small change of the product code that the test must find. The correction agent changes the product code. `integration.py` has the

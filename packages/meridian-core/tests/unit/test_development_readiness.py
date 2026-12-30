@@ -83,8 +83,7 @@ def test_each_reason_in_its_order() -> None:
     assert reason([order(run=run("waiting")), order("WO-2")]) == "A run of wave 1 is going"
     assert reason([order(run=run("coding"))]) == "A run of wave 1 is going"
     assert reason([order(run=run("coded"))]) == "Each work order of wave 1 has a run"
-    only = [iwo(repo=HAND)]
-    assert reason(only) == "Wave 1 has no work order that an agent can build"
+    assert reason([iwo(repo=HAND)]) == "Each work order that an agent can build is complete"
     assert reason([order(repo="The TDD names no system")]) == "The TDD names no system"
     unconfirmed = replace(API, check_confirmed_at=None)
     assert reason([order(repo=unconfirmed)]) == "Confirm the check command of api"
@@ -168,9 +167,24 @@ def test_an_integration_order_built_by_hand_never_blocks_its_wave() -> None:
     orders = [order(), iwo(repo=HAND, needs_ticket=True)]
     assert [o.work_order for o in to_start(orders, 1)] == ["WO-1"]
     assert reason(orders) is None
-    assert (
-        reason([order(run=run("failed")), iwo(repo=HAND)]) == "Each work order of wave 1 has a run"
+    assert reason([order(run=run("failed")), iwo(repo=HAND)]) == (
+        "Each work order of wave 1 that an agent can build has a run"
     )
+    started = [order(run=run("failed")), iwo(repo=HAND, run=run("failed"))]
+    assert reason(started) == "Each work order of wave 1 has a run"
+
+
+def test_an_order_built_by_hand_with_no_run_does_not_hold_the_later_waves() -> None:
+    orders = [iwo(wave=1, repo=HAND), order("WO-2", 2)]
+    assert lowest_wave(orders) == 2
+    assert reason(orders, wave=2) is None
+
+
+def test_an_order_with_a_run_whose_components_moved_to_a_second_repo_holds_its_wave() -> None:
+    orders = [iwo(wave=1, repo=HAND, run=run("pr_open")), order("WO-2", 2)]
+    assert lowest_wave(orders) == 1
+    assert reason(orders, wave=2) == "Wave 1 is not complete"
+    assert reason(orders, wave=1) == "Each work order of wave 1 has a run"
 
 
 SHOP = RepoRow(uuid4(), "shop", "git@github.com:acme/shop.git", "main", None)
@@ -182,18 +196,25 @@ def placed(*repos: str | None) -> Placement:
 
 
 @pytest.mark.parametrize(
-    ("place", "repos", "found"),
+    ("components", "place", "repos", "found"),
     [
-        (placed("api", "api"), [API], API),
-        (placed("api", "shop"), [API, SHOP], "the system has more than one repo"),
-        (placed("api"), [API, SHOP], "the system has more than one repo"),
-        (placed("api", "new"), [API], "The repo new of Part2 is not in Systems"),
-        (placed("api", None), [API], "Part2 names no repo"),
-        (placed(), [], "the system has no repo"),
+        (("C1", "C2"), placed("api", "api", "shop"), [API, SHOP], API),
+        (("C1", "C2"), placed("api", "api", None), [API], API),  # C3 is not needed
+        (
+            ("C1", "C2"),
+            placed("shop", "api"),
+            [API, SHOP],
+            "its components are in more than one repo (api, shop)",
+        ),
+        (("C1", "C2"), placed("api", "new"), [API], "The repo new of Part2 is not in Systems"),
+        (("C1", "C2"), placed("api", None), [API], "Part2 names no repo"),
+        ((), placed("api"), [API], "its scenarios name no component"),
     ],
 )
-def test_integration_repo(place: Placement, repos: list[RepoRow], found: RepoRow | str) -> None:
-    assert integration_repo(place, repos) == found
+def test_integration_repo(
+    components: tuple[str, ...], place: Placement, repos: list[RepoRow], found: RepoRow | str
+) -> None:
+    assert integration_repo(components, place, repos) == found
 
 
 def test_component_repo_gives_why_first() -> None:

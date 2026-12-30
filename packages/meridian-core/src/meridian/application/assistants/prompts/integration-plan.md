@@ -1,8 +1,8 @@
 ---
 description: The note of an integration plan run. One run writes the system tests of one TDD and the integration work orders that build them, as one suggestion. It asks the owner nothing.
-version: 5
-updated: 2026-12-28
-hash: 08fc593d47e9
+version: 6
+updated: 2026-12-30
+hash: fd3f2ce4c2d2
 ---
 Write the integration plan of the system. The parent document is the TDD: it says which
 components the system has, the key flows between them and the contracts that they use. Each
@@ -48,6 +48,14 @@ the system prompt does not apply here.
 8. **Write no design.** Do not state a fact about the design that the TDD or a low-level
    TDD does not have. When a scenario needs one, it is a gap: raise it as a finding on the
    TDD.
+9. **Keep the tests of one repo apart.** The input gives the `repo` of each component. When the
+   components of a scenario are all in one repo, an agent builds its test there. When they are in
+   more than one repo, a person builds it. So put in one work order only scenarios of the same one
+   repo, or only scenarios that need more than one repo. Example: Orders and Billing are in `shop`,
+   and the app is in `mobile`. "An order gives a bill" and "the app shows the bill" are two work
+   orders. A work order of one repo does not name in `depends_on` a work order that needs more repos.
+   When the `repo` of a component is `not known`, this rule does not apply to its scenarios.
+   Code checks this rule and `checks` too.
 
 ## The steps
 
@@ -63,6 +71,8 @@ the system prompt does not apply here.
    start, with which test data and which model provider. `checks`: the commands that run
    the system tests. Do not invent a command. When no document names one, write in
    `checks` the one line "not given".
+   When the components are in more than one repo, write "not given": Meridian runs these commands
+   in the clone of one repo.
    The gate runs each check in a sandbox. Give `swift build`, `swift test` and `swift run` the option
    `--disable-sandbox`: macOS refuses a sandbox in a sandbox. Run a C# test project that uses xunit v3
    or Microsoft.Testing.Platform with `dotnet run --project <test project>`, not `dotnet test`: the
@@ -84,7 +94,7 @@ builds it, or the provider of its contract is not known):
 
 $table
 
-Each component, in the order of the TDD: its criteria that are proven elsewhere, its
+Each component, in the order of the TDD: its repo, its criteria that are proven elsewhere, its
 integration scenarios that need other components, and the work orders of its ratified plan:
 
 $components
