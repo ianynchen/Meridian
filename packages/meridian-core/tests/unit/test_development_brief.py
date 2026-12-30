@@ -503,6 +503,14 @@ TDD = content(
                 "steps": "The flow of the other order.",
             },
         ),
+        "contracts": (
+            {
+                "id": "CON-SHOP-01",
+                "name": "Prices",
+                "operations": [{"name": "price", "output": "The price in cents."}],
+            },
+            {"id": "CON-SHOP-02", "name": "The contract of no flow", "operations": []},
+        ),
     },
 )
 
@@ -563,6 +571,7 @@ def test_the_brief_of_an_integration_work_order_has_each_part() -> None:
         "## Work order",
         "## Scenarios",
         "## Key flows",
+        "## Contracts",
         "## Criteria",
         "## Integration Summary",
         "## Rules of the run",
@@ -583,6 +592,23 @@ def test_the_brief_of_an_integration_work_order_has_each_part() -> None:
     assert "The shop sells." in summary and "With PostgreSQL." in summary
     for other in ("SYS-SHOP-03", "FLOW-SHOP-03", "The flow of the other order."):
         assert other not in text
+
+
+def test_the_brief_of_an_integration_run_has_the_contracts_of_its_flows() -> None:
+    # the reviewer has only the clone and the brief: it must see which side of a contract is wrong
+    def low(contract: str, detail: str) -> StoredContent:
+        item = {"id": "CD-BILL-01", "contract": contract, "operations": [], "detail": detail}
+        return content("low-level-tdd", "BILL", {"contract-details": (item,)})
+
+    documents = SYSTEM | {
+        "low-level-tdd-COMP-SHOP-01": low("CON-SHOP-01", "An integer, never a float."),
+        "low-level-tdd-COMP-SHOP-02": low("CON-SHOP-02", "The detail of no flow."),
+    }
+    text = brief(D, INTEGRATION_ORDER, INTEGRATION_PLAN, documents, base_branch="main",
+                 check_command=None)  # fmt: skip
+    contracts = part(text, "Contracts")
+    assert contracts.count("The price in cents.") == 1 and "An integer, never a float." in contracts
+    assert "of no flow" not in text
 
 
 def test_the_checks_of_an_integration_work_order_come_from_the_summary() -> None:

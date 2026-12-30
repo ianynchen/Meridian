@@ -238,21 +238,34 @@ def _integration_parts(
     plan: StoredContent,
     ancestors: Mapping[str, StoredContent],
 ) -> dict[str, list[str]]:
-    """The scenarios are in the plan itself; the flows that they name are in the TDD."""
+    """The scenarios are in the plan itself; the flows that they name, with their contracts, are in
+    the TDD. The low-level TDDs give the detail of a contract."""
     own = _items(declaration, plan)
     proof = refs(work_order, "proof")
 
     def named(field: str) -> list[str]:
         return list(dict.fromkeys(r for p in proof if p in own for r in refs(own[p][1], field)))
 
+    design = _items(declaration, ancestors.get("tdd"))
+    flows = named("flows")
+    uses = [u for f in flows if f in design for u in refs(design[f][1], "uses")]
+    contracts = list(dict.fromkeys(u.partition(".")[0] for u in uses))  # without the operation
+    details = [
+        _fenced(item_lines(*item))
+        for name, document in ancestors.items()
+        if name.startswith("low-level-tdd")
+        for item in _items(declaration, document).values()
+        if item[1].get("contract") in contracts
+    ]
     summary = declaration.document_type(plan.document_type).section(_SUMMARY)
     assert summary.item is not None
     return {
         "Scenarios": _shown(proof, own),
         "Key flows": [
-            *_shown(named("flows"), _items(declaration, ancestors.get("tdd"))),
+            *_shown(flows, design),
             *_record_note(ancestors),
         ],
+        "Contracts": [*_shown(contracts, design), *details],
         "Criteria": _shown(named("criteria"), _items(declaration, ancestors.get("frd"))),
         "Integration Summary": [
             # the checks have their own part, without the "not given" line

@@ -267,6 +267,21 @@ def test_the_pr_body_names_the_defects_that_the_system_tests_found_one_time() ->
     assert "Defects" not in body()
 
 
+def test_the_pr_body_of_an_integration_run_says_whose_words_from_before_the_corrections() -> None:
+    def body(integration: bool) -> str:
+        return pr_body(
+            order={"id": "IWO-1", "title": "Test it"}, proof="- SYS-1", review="R", spec=[],
+            report={"summary": "The test is red.", "calls": ["One test."]}, findings=[],
+            link="https://portal/p", run_id=uuid4(), integration=integration,
+        )  # fmt: skip
+
+    of_two, of_one = body(True), body(False)
+    assert "## Summary by the test agent, before the corrections\n\nThe test is red." in of_two
+    assert "## Calls of the test agent, before the corrections\n\n- One test." in of_two
+    assert "## Summary by the coding agent\n\n" in of_one
+    assert "## Calls the agent made\n\n" in of_one
+
+
 def test_the_pr_body_says_how_an_open_finding_was_proven() -> None:
     run_id = uuid4()
 

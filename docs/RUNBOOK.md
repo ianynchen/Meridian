@@ -3781,6 +3781,9 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   outside, the second through the gate: a pass, a failure, the switch off, and two runs at the same time. They need Xcode, an iOS
   simulator and `MERIDIAN_RUN_SANDBOX_LIVE=1`; the second also needs `gitleaks` and `semgrep`. Use at most `-n 3`.
   The second leaves the folder `~/Library/Containers/com.example.demo` (36 KB); each run uses it again.
+- `test_integration_run_live.py` has two tests of an integration work order. The first calls no model: the scenario step in `srt` with
+  a real PostgreSQL in Docker (`MERIDIAN_RUN_SANDBOX_LIVE=1`). The second goes from the start to an open pull request with real agents:
+  Orders gives dollars, Billing reads cents, and the test agent finds it (`MERIDIAN_RUN_AGENT_LIVE=1`). Both need Docker.
 - `test_app_session_live.py` proves that a real coder (Sonnet) builds and tests an iPhone app with only what its prompt says. It
   needs the tools of the test above. It stops after 3600 seconds. Add `-s` to read each tool call of the coder.
 - `test_traces_live.py` proves that a real describe run writes the row of its session (tokens, cost,
