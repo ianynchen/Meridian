@@ -93,7 +93,7 @@ describe("startLines", () => {
     });
   });
 
-  it("leaves out the work orders built by hand, a going run and a complete one", () => {
+  it("leaves out the work orders built by hand, each one with a run and a complete one", () => {
     const v = view([
       row({ work_order: "WO-1" }),
       row({
@@ -127,7 +127,7 @@ describe("startLines", () => {
         entry("WO-4", "standard"),
       ],
     ]);
-    expect(startLines(v, q).lead).toBe("2 work orders start: 2 standard.");
+    expect(startLines(v, q).lead).toBe("1 work order starts: 1 standard.");
   });
 
   it("counts an integration work order that an agent builds as standard", () => {

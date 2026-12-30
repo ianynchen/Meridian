@@ -1268,7 +1268,7 @@ class ButtonOut(BaseModel):
 
 
 class StartButtonOut(BaseModel):
-    wave: int | None  # the lowest wave that is not complete; None when each is
+    wave: int | None  # the lowest wave that holds; None when none does
     on: bool
     why: str | None
 
