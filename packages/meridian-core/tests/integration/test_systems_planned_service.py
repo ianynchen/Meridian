@@ -286,3 +286,15 @@ async def test_component_repos_leaves_out_a_component_that_names_no_module(
     unnamed = Placement("Shop", "new", [Component("C1", "A", None, None, None, None)], True)
     await service.plan(RAT, DOC, unnamed)
     assert await service.component_repos(Ratified(DOC, RAT, unnamed)) == {}
+
+
+async def test_component_repos_of_the_old_form_are_those_of_the_tdd(
+    service: SystemsService,
+) -> None:
+    components = [
+        Component("C1", "A", None, None, "shop", "existing"),
+        Component("C2", "B", None, None, "mobile", "new"),
+        Component("C3", "C", None, None, None, None),
+    ]
+    old = Ratified(DOC, RAT, Placement("Shop", "new", components, modules_form=False))
+    assert await service.component_repos(old) == {"C1": "shop", "C2": "mobile"}

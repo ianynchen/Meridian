@@ -2,7 +2,7 @@
 description: The note of an integration plan run. One run writes the system tests of one TDD and the integration work orders that build them, as one suggestion. It asks the owner nothing.
 version: 6
 updated: 2026-12-30
-hash: 42de27a3b99f
+hash: fd3f2ce4c2d2
 ---
 Write the integration plan of the system. The parent document is the TDD: it says which
 components the system has, the key flows between them and the contracts that they use. Each
@@ -54,6 +54,8 @@ the system prompt does not apply here.
    repo, or only scenarios that need more than one repo. Example: Orders and Billing are in `shop`,
    and the app is in `mobile`. "An order gives a bill" and "the app shows the bill" are two work
    orders. A work order of one repo does not name in `depends_on` a work order that needs more repos.
+   When the `repo` of a component is `not known`, this rule does not apply to its scenarios.
+   Code checks this rule and `checks` too.
 
 ## The steps
 

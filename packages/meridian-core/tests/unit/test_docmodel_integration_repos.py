@@ -108,6 +108,39 @@ def test_a_one_repo_order_does_not_wait_for_an_order_of_more_repos() -> None:
     assert found(repo_plan(scenarios, one_repo)) == []
 
 
+@pytest.mark.parametrize("second", [["C3"], ["C1", "C3"]])
+def test_a_mixed_order_gives_no_second_finding_to_the_order_that_waits_for_it(
+    second: list[str],
+) -> None:
+    """After the split an agent builds the shop part, so the dependency can stay."""
+    waits = repo_plan(
+        {"SYS-1": ["C1"], "SYS-2": second},
+        {"IWO-1": (["SYS-1"], ["IWO-2"]), "IWO-2": (["SYS-1", "SYS-2"], [])},
+    )
+    assert found(waits) == [("integration-order-mixes-repos", "IWO-2")]
+
+
+def test_an_order_with_an_unknown_component_is_not_an_order_of_one_repo() -> None:
+    waits = repo_plan(
+        {"SYS-1": ["C1"], "SYS-2": ["C1", "C3"], "SYS-3": ["C1", "C9"]},
+        {"IWO-1": (["SYS-1", "SYS-3"], ["IWO-2"]), "IWO-2": (["SYS-2"], [])},
+    )
+    assert found(waits) == []
+
+
+def test_an_order_with_two_single_repos_and_more_repos_names_each_part() -> None:
+    mixed = repo_plan(
+        {"SYS-1": ["C1"], "SYS-2": ["C3"], "SYS-3": ["C1", "C3"]},
+        {"IWO-1": (["SYS-1", "SYS-2", "SYS-3"], [])},
+    )
+    [finding] = check_repos(load_declaration(), mixed, REPOS)
+    assert finding.message == (
+        "IWO-1 proves scenarios in one repo and scenarios in more repos"
+        " (SYS-1: shop; SYS-2: mobile; SYS-3: mobile, shop):"
+        " make a work order for each repo, and one for the scenarios that need more repos"
+    )
+
+
 def test_a_command_needs_all_components_in_one_repo() -> None:
     scenarios, orders = {"SYS-1": ["C1", "C2"]}, {"IWO-1": (["SYS-1"], [])}
     command = repo_plan(scenarios, orders, "make test")

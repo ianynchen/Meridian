@@ -62,36 +62,45 @@ def check_repos(
         if (components := refs(item, "components")) and repos.keys() >= set(components)
     }
     findings = []
-    needs: dict[str, list[str]] = {}  # a work order -> the repos of its scenarios
+    one_repo: dict[str, str] = {}  # a work order whose scenarios all need the same one repo
+    more_repos: dict[str, list[str]] = {}  # one whose known scenarios each need more repos
     for order_id, order in orders.items():
         proof = {s: scenarios[s] for s in refs(order, "proof") if s in scenarios}
-        needs[order_id] = sorted({repo for names in proof.values() for repo in names})
-        one_repo = [names for names in proof.values() if len(names) == 1]
-        if not one_repo or len(needs[order_id]) == 1:
+        needs = sorted({repo for names in proof.values() for repo in names})
+        single = {names[0] for names in proof.values() if len(names) == 1}
+        spans = any(len(names) > 1 for names in proof.values())
+        if not single:
+            if spans:
+                more_repos[order_id] = needs
             continue
-        spans = len(one_repo) < len(proof)
+        if len(needs) == 1:
+            if proof.keys() == set(refs(order, "proof")):  # else a repo is not known
+                one_repo[order_id] = needs[0]
+            continue
         what = "in one repo and scenarios in more repos" if spans else "in different repos"
         said = "; ".join(f"{s}: {', '.join(names)}" for s, names in proof.items())
+        split = "each repo" if len(single) > 1 else "each kind"
+        if spans and len(single) > 1:
+            split += ", and one for the scenarios that need more repos"
         findings.append(
             DocFinding(
                 code="integration-order-mixes-repos", section=section.id, item=order_id,
                 field="proof",
-                message=f"{order_id} proves scenarios {what} ({said}): make a work order for each"
-                f" {'kind' if spans else 'repo'}",
+                message=f"{order_id} proves scenarios {what} ({said}): make a work order for"
+                f" {split}",
             )
         )  # fmt: skip
     findings += [
         DocFinding(
             code="integration-order-needs-other-repos", section=section.id, item=order_id,
             field="depends_on",
-            message=f"{order_id} needs only the repo {needs[order_id][0]}, and it depends on"
-            f" {other}, which needs more repos ({', '.join(needs[other])}): a person builds"
-            f" {other}, so remove it from depends_on",
+            message=f"{order_id} needs only the repo {repo}, and it depends on {other}, which"
+            f" needs more repos ({', '.join(more_repos[other])}): a person builds {other}, so"
+            " remove it from depends_on",
         )
-        for order_id, order in orders.items()
-        if len(needs[order_id]) == 1
-        for other in refs(order, "depends_on")
-        if len(needs.get(other, ())) > 1
+        for order_id, repo in one_repo.items()
+        for other in refs(orders[order_id], "depends_on")
+        if other in more_repos  # a mixed one is not: after its split the dependency can stay
     ]  # fmt: skip
     return findings + _checks(declaration, plan, sorted(set(repos.values())))
 
