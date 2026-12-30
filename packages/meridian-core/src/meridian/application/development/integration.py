@@ -18,6 +18,7 @@ from meridian.application.development.languages import (
 from meridian.application.development.ports import (
     SCENARIO_BREAK,
     SCENARIO_TEST,
+    BreakResult,
     DevEventRow,
     DevRunRow,
     FindingRow,
@@ -30,6 +31,7 @@ __all__ = [
     "IntegrationRecord",
     "Taker",
     "at_head",
+    "break_results",
     "corrects",
     "for_tests",
     "is_integration",
@@ -84,6 +86,13 @@ def at_head(run: DevRunRow, head: str) -> dict[str, IntegrationRecord]:
     """The field of an integration run that goes with each new head of its pull request: the clone
     never goes back behind a pushed commit. None for a component run."""
     return {"integration": replace(run.integration, head=head)} if run.integration else {}
+
+
+def break_results(run: DevRunRow) -> Mapping[str, BreakResult] | None:
+    """The result of the break of each scenario at the head of the run; None when no scenario step
+    ended there with the tests and the breaks of its report."""
+    step = run.integration.step if run.integration else None
+    return step.breaks if step and step.head == run.head_sha else None
 
 
 def for_tests(path: str) -> bool:

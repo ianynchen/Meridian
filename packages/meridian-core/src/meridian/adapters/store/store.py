@@ -33,6 +33,7 @@ from meridian.application.development.ports import (
     NewFinding,
     NewRun,
     RunState,
+    StepResult,
 )
 from meridian.application.ports import (
     AgentSessionRow,
@@ -258,6 +259,7 @@ def _run_row(row: DictRow) -> DevRunRow:
             UUID(stored["plan_revision_id"]),
             stored["head"],
             stored["corrector_session"],
+            StepResult(**step) if (step := stored.get("step")) else None,
         )
     return DevRunRow(**row)
 

@@ -19,7 +19,9 @@ from meridian.application.development.ports import (
     SCENARIO_TEST,
     DevRunRow,
     FindingRow,
+    IntegrationRecord,
     NewFinding,
+    StepResult,
 )
 from meridian.application.development.report import clean
 from meridian.application.development.sandbox import NO_CAP
@@ -118,9 +120,16 @@ class SystemTests:
         if before:  # as for each red test: no break counts
             new = [f for f in new if f.source == SCENARIO_TEST]
             note += f" Not stable: {len(before)} failed before at this commit."
+            result = replace(result, breaks=dict.fromkeys(result.breaks, "not_tried"))
         found = with_answers(new + before, rows)
         self._last = head, replace(result, findings=found, note=note)
         return found, untried_breaks(found, rows)
+
+    def kept(self, record: IntegrationRecord) -> IntegrationRecord:
+        """`record` with the result of the last pass."""
+        assert self._last is not None
+        head, result = self._last
+        return replace(record, step=StepResult(head, result.breaks))
 
     def _entries(self, run: DevRunRow, key: str) -> list[dict[str, Any]]:
         report = run.report if isinstance(run.report, Mapping) else {}

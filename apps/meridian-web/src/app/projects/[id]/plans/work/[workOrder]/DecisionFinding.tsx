@@ -43,6 +43,9 @@ export function DecisionFinding({
       </p>
       {place && <p className="wo-where">{place}</p>}
       <p>{f.scenario}</p>
+      {f.handed_over && (
+        <p className="wo-refused">Given to the other agent: {f.handed_over}</p>
+      )}
       {(f.dispute || f.answer) && (
         <dl className="wo-brief">
           {f.dispute && (

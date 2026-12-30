@@ -119,6 +119,7 @@ async def test_green_tests_that_find_their_breaks_give_no_finding(
         "System scenarios: 2 of 2 tests pass. The tests found 2 of 2 changes that break a scenario."
     )
     assert result.outputs.keys() == {"SYS-1", "SYS-2"}
+    assert result.breaks == {"SYS-1": "found", "SYS-2": "found"}
     assert "total 13" in result.outputs["SYS-1"] and "AssertionError" in result.outputs["SYS-1"]
     # each break runs only the test of its scenario
     assert runs(ws, shop) == [TOTAL, FREE, TOTAL, FREE]
@@ -142,6 +143,7 @@ async def test_a_red_test_is_a_finding_and_no_break_runs(ws: Workspaces, shop: D
     )  # fmt: skip
     assert result.note == "System scenarios: 1 of 2 tests pass. No break was tried."
     assert result.outputs == {}
+    assert result.breaks == {"SYS-1": "not_tried", "SYS-2": "not_tried"}
     assert runs(ws, shop) == [TOTAL, FREE]
     assert at_head(ws, shop)
 
@@ -159,6 +161,7 @@ async def test_a_break_that_stays_green_is_a_finding(ws: Workspaces, shop: DevRu
         "scenario": "SYS-2", "path": "shop/fee.py", "old": "return 2", "new": "return 1",
     }  # fmt: skip
     assert result.note.endswith("The tests found 1 of 2 changes that break a scenario.")
+    assert result.breaks == {"SYS-1": "found", "SYS-2": "not_found"}
     assert at_head(ws, shop)
 
 
@@ -197,6 +200,7 @@ async def test_a_break_that_is_not_valid_any_more_is_a_finding(
     assert f.scenario.endswith(". Give a new break.")
     assert (f.detail["scenario"], f.detail["old"], f.detail["new"]) == ("SYS-1", old, "x")
     assert result.outputs == {} and runs(ws, shop) == [TOTAL]
+    assert result.breaks == {"SYS-1": "not_tried"}
     assert (outside / "fee.py").read_text() == FEE and (clone / ".git/config").read_text() == config
     assert at_head(ws, shop)
 

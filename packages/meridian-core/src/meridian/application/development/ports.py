@@ -92,16 +92,31 @@ class NewEvent:
     detail: Mapping[str, object] = field(default_factory=dict)
 
 
+#: What a scenario step gave for a break. "not_tried": a system test is red, or the break is not
+#: valid any more.
+BreakResult = Literal["found", "not_found", "not_tried"]
+
+
+@dataclass(frozen=True)
+class StepResult:
+    """The last scenario step that ended: its head, and the result of the break of each scenario."""
+
+    head: str
+    breaks: Mapping[str, BreakResult]
+
+
 @dataclass(frozen=True)
 class IntegrationRecord:
     """What an integration run keeps from its first accepted report: the files that only the test
     agent may change, the plan revision of the last accepted report, the head that Meridian
-    checked last, and the session of the correction agent."""
+    checked last, the session of the correction agent, and the last scenario step of this report
+    (None: no step ended)."""
 
     protected: tuple[str, ...]
     plan_revision_id: UUID
     head: str
     corrector_session: str | None = None
+    step: StepResult | None = None
 
 
 @dataclass(frozen=True)

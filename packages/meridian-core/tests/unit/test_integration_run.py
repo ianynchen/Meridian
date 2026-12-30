@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 
 from meridian.application.development.integration import (
+    break_results,
     corrects,
     for_tests,
     is_integration,
@@ -27,9 +28,9 @@ from meridian.application.development.ports import (
     DevRunRow,
     FindingRow,
     IntegrationRecord,
+    StepResult,
 )
 from meridian.application.development.scenariodisputes import dispute_gap
-from meridian.application.development.scenariostep import break_result
 
 PROTECTED = ("tests/test_shop.py", "tests/data/orders.json", "compose.yaml")
 
@@ -272,23 +273,10 @@ def test_the_session_of_the_round_says_what_it_corrects() -> None:
     assert corrects(replace(own, integration=None), [started(session="t", round=1)]) is None
 
 
-def test_the_result_of_a_break() -> None:
-    weak = finding(SCENARIO_BREAK, scenario="SYS-1")
-    red = finding(SCENARIO_TEST, scenario="SYS-2")
-
-    def result(scenario: str, *rows: FindingRow, reviewed: bool = False) -> str | None:
-        return break_result(scenario, rows, reviewed=reviewed)
-
-    assert result("SYS-1") is None  # no result yet
-    assert result("SYS-1", finding("reviewer")) is None
-    assert result("SYS-1", reviewed=True) == "found"
-    assert (result("SYS-1", weak), result("SYS-2", weak)) == ("not_found", "found")
-    assert result("SYS-1", replace(weak, state="disputed"), reviewed=True) == "not_found"
-    # a red test: no break is tried, also not that of a green test
-    assert (result("SYS-1", red, weak), result("SYS-2", red)) == ("not_tried", "not_tried")
-    # its text is not in the file any more
-    assert result("SYS-1", finding(SCENARIO_BREAK, scenario="SYS-1", taker="tester")) == "not_tried"
-    corrected = replace(red, state="fixed", closed_sha="a1")
-    assert result("SYS-2", corrected) == "found"
-    # the owner answered a dispute: the test did not run again
-    assert result("SYS-2", replace(red, state="fixed")) is None
+def test_only_a_step_at_the_head_of_the_run_has_results() -> None:
+    kept = IntegrationRecord((), uuid4(), "h", step=StepResult("h", {"SYS-1": "found"}))
+    own = replace(RUN, head_sha="h", integration=kept)
+    assert break_results(own) == {"SYS-1": "found"}
+    assert break_results(replace(own, head_sha="h2")) is None
+    assert break_results(replace(own, integration=replace(kept, step=None))) is None
+    assert break_results(replace(own, integration=None)) is None

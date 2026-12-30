@@ -225,6 +225,8 @@ class ReviewLoop:
         head = await self._ws.head(run)
         found, keep = await self._system.check(run, head, rows)
         await self._sync(found, is_scenario, head, keep=keep)
+        assert run.integration is not None  # the first accepted report made it
+        await self._move("review", integration=self._system.kept(run.integration))
 
     async def _review(self) -> None:
         """Step 1: the findings of code, then the full review and at the same time the full check

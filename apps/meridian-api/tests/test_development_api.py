@@ -589,7 +589,8 @@ async def missed(app: AppDeps, run: DevRunRow) -> tuple[str, str]:
     [f] = await store.add_findings(
         run.id,
         [NewFinding("decision", "important", "no retry", path="store.py", line=88, quote="call()",
-                    detail={"decision_id": decision, "decision": "- x", "seen": [decision]})],
+                    detail={"decision_id": decision, "decision": "- x", "seen": [decision],
+                            "handed_over": "It is a rule for the test."})],
         round=0, sha=HEAD, actor="agent:opus", stage="pr",
     )  # fmt: skip
     await store.set_finding(f.id, "dispute_rejected", dispute="one-off", answer="kept")
@@ -619,6 +620,7 @@ async def test_the_read_holds_the_decisions(
             named | {
                 "id": finding, "path": "store.py", "line": 88, "scenario": "no retry",
                 "dispute": "one-off", "answer": "kept", "waits": True,
+                "handed_over": "It is a rule for the test.",
             }
         ],
     }  # fmt: skip

@@ -15,6 +15,7 @@ const finding: Finding = {
   dispute: null,
   answer: null,
   waits: true,
+  handed_over: null,
 };
 type Props = Parameters<typeof DecisionFinding>[0];
 const html = (over: Partial<Finding> = {}, props: Partial<Props> = {}) =>
@@ -50,6 +51,12 @@ describe("DecisionFinding", () => {
     expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(at[0]).toBeGreaterThan(0);
     expect(html()).not.toContain("<dl");
+  });
+  it("shows why the other agent of an integration run has it", () => {
+    expect(html({ handed_over: "The code is right." })).toContain(
+      "Given to the other agent: The code is right.",
+    );
+    expect(html()).not.toContain("Given to");
   });
   it("offers the three acts", () => {
     const out = html();

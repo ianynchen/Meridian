@@ -7,7 +7,12 @@ from uuid import uuid4
 
 import pytest
 
-from meridian.application.development.ports import DevRunRow, RunState
+from meridian.application.development.ports import (
+    DevRunRow,
+    IntegrationRecord,
+    RunState,
+    StepResult,
+)
 from meridian.application.development.readiness import (
     NOT_SET_UP,
     Order,
@@ -278,9 +283,10 @@ def test_the_line_of_an_integration_run_says_who_works() -> None:
 
     assert line("coding") == "the check command runs on main first"
     assert line("coding", base_sha="a1") == "the test agent"
-    # no field of the run says when the scenario step ends and the review starts
-    assert line("review") == "the scenarios run, then the review"
-    assert line("review", rounds_pre=2) == "the scenarios run, then the review · round 2 of 5"
+    kept = IntegrationRecord((), uuid4(), "h", step=StepResult("h", {}))
+    assert line("review", rounds_pre=2, head_sha="h2", integration=kept) == "the scenarios run"
+    assert line("review", head_sha="h", integration=kept) is None
+    assert line("review", rounds_pre=2, head_sha="h", integration=kept) == "round 2 of 5"
     assert line("fixing", "code", rounds_pre=1) == "corrects the code · round 1 of 5"
     assert line("fixing", "test", rounds_pre=1) == "corrects the test · round 1 of 5"
     after = {"pr_number": 7, "rounds_pre": 4, "rounds_post": 2}

@@ -5,6 +5,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -64,6 +65,7 @@ from meridian.application.assistants.prompts import (
     integration_test_system,
 )
 from meridian.application.authoring import AuthoringService, WorkQueueService
+from meridian.application.development import systemtests
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
     CAP,
@@ -76,6 +78,7 @@ from meridian.application.development.ports import (
     NewFinding,
 )
 from meridian.application.development.report import INTEGRATION_FIX_SCHEMA, TESTER_SCHEMA
+from meridian.application.development.scenariostep import ScenarioResult, ServicesMissing
 from meridian.application.development.service import BreakView, DevelopmentService
 from meridian.application.development.workspace import Workspaces
 from meridian.application.identity import operator
@@ -87,6 +90,10 @@ TEST = "tests/test_it.py"
 PRICE = "src/price.py"
 BREAK = {"scenario": SYS, "path": PRICE, "old": "return 2", "new": "return 3", "why": "Too much."}
 GAP = {"missing": "The fee.", "touches": SYS, "question": "Is the fee kept?"}
+
+
+#: The line under the tag on the work order page, and the result of each break.
+type Page = tuple[str | None, list[str | None]]
 
 
 @dataclass
@@ -148,8 +155,7 @@ class World:
         await self.dev.add_note(self.tdd, IWO, "Say more.", operator())
         return await self.end()
 
-    async def page(self) -> tuple[str | None, list[str | None]]:
-        """The line under the tag on the work order page, and the result of each break."""
+    async def page(self) -> Page:
         view = await self.dev.work_order(self.tdd, IWO)
         assert view is not None and view.breaks is not None
         return view.tag.why, [b.result for b in view.breaks]
@@ -249,7 +255,8 @@ def writes(*paths: str, turn: Callable[[], EngineTurn] = report) -> Script:
 def record(run: DevRunRow, *protected: str) -> IntegrationRecord:
     """The record after a checked session: the head and the plan revision of the run now."""
     assert run.head_sha is not None
-    return IntegrationRecord(protected, run.plan_revision_id, run.head_sha)
+    step = run.integration.step if run.integration else None
+    return IntegrationRecord(protected, run.plan_revision_id, run.head_sha, step=step)
 
 
 async def never(t: Turn) -> EngineTurn:
@@ -600,7 +607,23 @@ async def test_the_test_agent_repairs_a_test_that_does_not_find_its_break(full: 
     assert await full.sources() == {SCENARIO_BREAK: ["fixed"]}
 
 
-async def test_a_better_test_that_is_red_goes_to_the_correction_agent(full: World) -> None:
+@pytest.fixture
+def steps(full: World, monkeypatch: pytest.MonkeyPatch) -> list[Page]:
+    """The page at the start of each scenario step."""
+    seen: list[Page] = []
+    step = systemtests.scenario_step
+
+    async def watched(*args: Any, **kw: Any) -> ScenarioResult:
+        seen.append(await full.page())
+        return await step(*args, **kw)
+
+    monkeypatch.setattr(systemtests, "scenario_step", watched)
+    return seen
+
+
+async def test_a_better_test_that_is_red_goes_to_the_correction_agent(
+    full: World, steps: list[Page]
+) -> None:
     async def better(t: Turn) -> EngineTurn:
         assert await full.page() == ("corrects the test · round 1 of 5", ["not_found"])
         shown = await full.dev.view(full.tdd)
@@ -618,11 +641,45 @@ async def test_a_better_test_that_is_red_goes_to_the_correction_agent(full: Worl
         assert await full.page() == ("corrects the code · round 2 of 5", ["not_tried"])
         return await corrects(t)
 
+    async def reads(ask: Ask) -> None:
+        if ask.kind == "review":  # the result of the step is there before the review ends
+            assert await full.page() == ("round 2 of 5", ["found"])
+
+    full.engine.reviews[IWO] = reads
     run = await full.start(turns(writes(TEST, turn=lambda: report(weak)), better, later))
     assert (run.state, run.rounds_pre) == ("pr_open", 2)
+    # a new report, a new test at the same head, and a new head: nothing ran yet
+    assert steps == [("the scenarios run", [None])] * 3
+    assert (await full.page())[1] == ["found"]
     assert full.agents == ["first", "tester", "corrector"]
     assert [f["source"] for f in found_in(full.prompts[0])] == [SCENARIO_TEST]
     assert await full.sources() == {SCENARIO_BREAK: ["fixed"], SCENARIO_TEST: ["fixed"]}
+
+
+@pytest.mark.parametrize("error", [ServicesMissing("SYS-1 needs Docker"), TimeoutError("late")])
+async def test_a_step_that_does_not_end_gives_no_result_to_a_new_report(
+    full: World, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    async def no_review(ask: Ask) -> None:
+        if ask.kind == "review":
+            raise RuntimeError("no reviewer")
+
+    async def no_step(*args: object, **kw: object) -> ScenarioResult:
+        assert await full.page() == ("the scenarios run", [None])
+        raise error
+
+    async def same(t: Turn) -> EngineTurn:
+        return report(prices(5), breaks=[RENAMED])
+
+    full.engine.reviews[IWO] = no_review
+    run = await full.start(turns(first(5), corrects))
+    assert (run.state, (await full.page())[1]) == ("failed", ["found"])
+    await full.finding("reviewer", "a mock", TEST)
+    monkeypatch.setattr(systemtests, "scenario_step", no_step)
+    head = run.head_sha
+    run = await full.again(turns(first(5), corrects, same))
+    assert (run.state, run.error, run.head_sha) == ("failed", str(error), head)
+    assert (await full.page())[1] == [None]
 
 
 async def test_the_test_agent_goes_first_when_both_have_findings(full: World) -> None:
@@ -992,6 +1049,7 @@ async def test_the_switch_goes_off_between_the_session_and_the_scenario_step(
         + " then press Start again.",
     )
     assert (await full.coded(), await full.sources()) == (1, {})
+    assert (await full.page())[1] == [None]
 
 
 @pytest.mark.parametrize(
@@ -1078,6 +1136,7 @@ async def test_a_note_goes_to_the_test_agent_when_no_product_code_changed(
     merged = await ci.after(host, **BEHIND)
     assert merged.head_sha == pushed(remotes, run) != run.head_sha
     assert merged.integration == replace(record(run, TEST), head=merged.head_sha)
+    assert (await ci.page())[1] == [None]  # no step ran at the head of the merge
 
     after = await ci.noted(host)
     assert ci.agents == ["first", "tester"]
@@ -1085,6 +1144,7 @@ async def test_a_note_goes_to_the_test_agent_when_no_product_code_changed(
     assert after.head_sha == pushed(remotes, run) != merged.head_sha
     assert after.integration == record(after, TEST, "tests/said.py")
     assert await ci.sources() == {"owner": ["fixed"]}
+    assert (await ci.page())[1] == ["found"]
 
 
 async def test_a_note_goes_to_the_correction_agent_when_it_corrected_the_product(
@@ -1116,18 +1176,22 @@ async def test_a_round_that_breaks_a_scenario_gets_a_finding_before_the_push(
 
     await ci.start(turns(first(5), corrects, breaks, corrects))
     at_push: list[list[str]] = []
+    shown: list[list[str | None]] = []
     push = Workspaces.push
 
     async def watched(self: Workspaces, run: DevRunRow, repo: RepoRow) -> object:
         at_push.append((await ci.sources()).get(SCENARIO_TEST, []))
+        shown.append((await ci.page())[1])
         return await push(self, run, repo)
 
     monkeypatch.setattr(Workspaces, "push", watched)
     run = await ci.noted(host)
     assert at_push == [["fixed", "open"]]
+    assert shown == [["found"]]  # of the head that the pull request has
     red = (await ci.rows(SCENARIO_TEST))[1]
     assert (red.stage, red.raised_sha) == ("pr", run.head_sha)
     assert "wrong price" in red.scenario
+    assert (await ci.page())[1] == ["not_tried"]
     [_, re_review] = [a for a in ci.engine.asks if a.kind in ("review", "re_review")]
     assert "The breaks that Meridian tried" not in re_review.prompt  # a test is red: none ran
 

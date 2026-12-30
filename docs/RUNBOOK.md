@@ -2182,6 +2182,11 @@ its services without `--volumes`, a volume with no name can stay: `docker volume
   again".
 - "SYS-… needs PostgreSQL, and Docker does not answer. Start Docker, then press Start again." Do that.
 
+After the pull request is open, the run does not fail: its next fix round waits, and it does not count as a round. The line under the
+tag is "SYS-… needs Docker, and Docker does not answer. Start Docker. Meridian then goes on by itself." or "SYS-… needs Docker. Switch
+on 'Docker and local services in runs' on the Settings page. Meridian then goes on by itself." Start Docker, or switch it on. Meridian
+tries again each minute, so press nothing else.
+
 ### Integration runs (MERIDIAN-158)
 
 An integration work order (`IWO-…`) builds the system tests of its scenarios (`SYS-…`). The design is in
@@ -2193,19 +2198,22 @@ as cents. The tests of each component are green. Only a test that uses both find
 hand: the system has more than one repo", and you build it. It does not stop the other work orders of its wave.
 
 **Two agents.** The test agent writes the tests. It did not write the code, and it changes only files for tests. When a test is red, a
-second agent corrects the code in the same pull request. It cannot change the files of the test agent: code compares them, and a round
-that leaves one changed fails with "The correction agent changed the protected file <path>".
+second agent corrects the code in the same pull request. It cannot change the protected files: the files that the test agent committed,
+but not the package manifests, the lock files and the configuration of the checks. Code compares them, and a round that leaves one
+changed fails with "The correction agent changed the protected file <path>".
 
 **The steps.** The line under the tag, on the Plans page and on the work order page, says what goes on:
 
 | Tag | Line | What happens |
 |---|---|---|
 | coding | the test agent | It writes one test for each scenario. For each scenario it also gives a break: a small change of the code that the test must find |
-| review | the scenarios run, then the review | Meridian runs each test. When all are green, it makes each break in the code and runs the test of its scenario again: the test must fail. Then the reviewer reads the change |
+| review | the scenarios run | Meridian runs each test. When all are green, it makes each break in the code and runs the test of its scenario again: the test must fail |
+| review | (empty), or round 1 of 5 | The scenario step ended. The reviewer reads the change |
 | fixing | corrects the code · round 1 of 5 | A test is red, or there is a finding about the code |
 | fixing | corrects the test · round 1 of 5 | A test does not find its break, a break is not valid any more, or there is a finding about the files of the test agent |
 
-The 5 rounds are for the two agents together. After the pull request is open, the line ends with "after the PR". The scenario step takes
+The 5 rounds are for the two agents together. When a test is still red after them, the pull request opens with "has issues" and names the
+scenario. After the pull request is open, the line ends with "after the PR". The scenario step takes
 the place of the red proof in the gate. After the pull request it runs in each fix round before the push, also in a repo with CI.
 
 **The breaks on the work order page.** The section "Breaks that the tests must find" has each break with its result:
@@ -2214,7 +2222,8 @@ the place of the red proof in the gate. After the pull request it runs in each f
 - **not found**: the test passed also with the break. A finding is open, and the test agent corrects the test.
 - **not tried**: a system test is red, so the breaks wait. Or the code changed and the break does not fit any more: a finding then asks
   the test agent for a new one.
-- **no result yet**: the first scenario step or the first review did not end.
+- **no result yet**: no scenario step ended at the last commit with this test and this break. Examples: the step runs now, it stopped
+  because Docker was not there, or Meridian merged the base branch.
 
 A break that does not compile makes each test red. Code cannot see this, so the reviewer reads the output of each break.
 
@@ -2223,13 +2232,17 @@ the other agent: <reason>". The audit trail has no event for it.
 
 **A dispute about a test.** When the correction agent says that a red test is wrong, the run stops with a blocking question on the TDD:
 "Which one is right, the system test or the code?". Answer it on the TDD, close the item, and press "Start again". The test agent reads
-your answer first. No agent can dispute the same scenario again before the pull request. After the pull request the run does not stop:
+your answer first. Before the pull request, no agent can dispute this scenario again or give it to the other agent. After the pull request the run does not stop:
 the finding is "disputed" on the work order page. Merge with it, or add a note.
 
-**Services.** A test that needs a database or Docker needs the switch of "Docker and local services in runs".
+**Services.** A test that needs a database or Docker needs the switch of "Docker and local services in runs". When the service is not there, see
+"When a run says that it needs a service" in "Docker and local services in runs (MERIDIAN-158)".
 
-**Known limits.** Each scenario runs its test two times, and again when the head changes, so a slow start of a service costs that time each
-time. After "Start again" with a new report, the page can show the old results of the breaks until the first scenario step ends.
+**Known limits.**
+
+- Each scenario runs its test two times, and again when the head changes, so a slow start of a service costs that time each time.
+- In a repo with CI, Meridian runs no scenario after it merges the base branch into the pull request. So the CI of the repo must run the
+  system tests.
 
 ### The tests of iPhone and Mac apps (MERIDIAN-280)
 

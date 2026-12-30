@@ -1035,6 +1035,17 @@
             ],
             "title": "Dispute"
           },
+          "handed_over": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handed Over"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1085,7 +1096,8 @@
           "scenario",
           "dispute",
           "answer",
-          "waits"
+          "waits",
+          "handed_over"
         ],
         "title": "DecisionFindingOut",
         "type": "object"

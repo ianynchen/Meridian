@@ -154,6 +154,7 @@ async def test_a_round_waits_for_docker_and_then_goes_on(
         run = await ci.after(host)
     assert (run.state, run.rounds_post, ci.sessions) == ("pr_open", rounds, 1)
     assert await ci.store.dev_events(run.id) == seen
+    assert (await ci.page())[1] == ["found"]  # the last step at this head
     [failed] = [e for e in seen if e.kind == "failed"]
     why = (
         f"{SYS} needs Docker. Switch on 'Docker and local services in runs' on the Settings page."

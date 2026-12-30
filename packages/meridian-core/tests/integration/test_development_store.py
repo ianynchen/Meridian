@@ -19,6 +19,7 @@ from meridian.application.development.ports import (
     NewFinding,
     NewRun,
     Severity,
+    StepResult,
 )
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -394,6 +395,9 @@ async def test_the_integration_record_round_trips(
         IntegrationRecord(("tests/test_shop.py", "compose.yaml"), run.plan_revision_id, "abc"),
         IntegrationRecord(
             ("tests/test_shop.py",), run.plan_revision_id, "abc", corrector_session="s-2"
+        ),
+        IntegrationRecord(
+            (), run.plan_revision_id, "abc", step=StepResult("abc", {"SYS-1": "not_found"})
         ),
         None,
     ):

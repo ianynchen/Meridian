@@ -348,7 +348,7 @@ class CodingRun:
         head = await ws.head(run)
         record = run.integration or IntegrationRecord((), run.plan_revision_id, head)
         if done:
-            record = replace(record, plan_revision_id=run.plan_revision_id)
+            record = replace(record, plan_revision_id=run.plan_revision_id, step=None)
         return await with_tests(ws, run, record, since, head)
 
     async def _guarded(self, first: str, opening: Opening, check: Check) -> str | None:
@@ -620,6 +620,8 @@ class CodingRun:
             return outcome
         record = await agent.record(self._run, await self._job.workspaces.head(run))
         breaks = tuple(Break(**b) for b in self.report["breaks"])
+        if outcome.proof or breaks:  # no scenario step ran with them
+            record = replace(record, step=None)
         return replace(outcome, breaks=breaks, integration=record)
 
     def _leaves(self, answered: Collection[str]) -> str | None:

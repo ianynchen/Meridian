@@ -15,6 +15,7 @@ from meridian.application.development.plantedfindings import UNSETTLED
 from meridian.application.development.ports import (
     SCENARIO_BREAK,
     SCENARIO_TEST,
+    BreakResult,
     DevRunRow,
     FindingRow,
     NewFinding,
@@ -24,8 +25,6 @@ from meridian.application.development.report import clean, in_clone
 from meridian.application.development.sandbox import clean_output, duration
 from meridian.application.development.services import nothing
 from meridian.application.development.workspace import Workspaces, hide_of
-
-BreakResult = Literal["found", "not_found", "not_tried"]
 
 
 @dataclass(frozen=True)
@@ -37,11 +36,13 @@ class ScenarioTest(ProofTest):
 
 @dataclass(frozen=True)
 class ScenarioResult:
-    """`outputs`: for each scenario, the end of the output of its test with its break."""
+    """`outputs`: for each scenario, the end of the output of its test with its break. `breaks`:
+    the result of the break of each scenario."""
 
     findings: list[NewFinding]
     note: str
     outputs: Mapping[str, str]
+    breaks: Mapping[str, BreakResult]
 
 
 @dataclass(frozen=True)
@@ -80,23 +81,8 @@ def untried_breaks(found: Sequence[NewFinding], known: Sequence[FindingRow]) -> 
     }
 
 
-def break_result(
-    scenario: str, rows: Sequence[FindingRow], *, reviewed: bool
-) -> BreakResult | None:
-    """What the last step gave for the break of `scenario`, from the findings of the run; None: no
-    result yet. The step writes nothing when each test and break is right, so `reviewed` (a review
-    of the run ended) shows that it ran.
-    shortcut: a new report after "Start again" shows the old results until its first step ends;
-    upgrade when the step writes an event."""
-    own = [f for f in rows if f.source in (SCENARIO_TEST, SCENARIO_BREAK)]
-    left = [f for f in own if f.state != "fixed"]
-    if any(f.source == SCENARIO_TEST for f in left):
-        return "not_tried"
-    for f in left:
-        if f.detail["scenario"] == scenario:
-            # only a break that is not valid any more starts with the test agent
-            return "not_tried" if f.detail.get("taker") == "tester" else "not_found"
-    return "found" if reviewed or left or any(f.closed_sha for f in own) else None
+def _not_tried(breaks: Sequence[Break]) -> dict[str, BreakResult]:
+    return {b.scenario: "not_tried" for b in breaks}
 
 
 def _code(text: str, hide: Sequence[str]) -> str:
@@ -149,9 +135,10 @@ async def scenario_step(
             )
     note = f"System scenarios: {len(tests) - len(findings)} of {len(tests)} tests pass."
     if findings:
-        return ScenarioResult(findings, f"{note} No break was tried.", {})
+        return ScenarioResult(findings, f"{note} No break was tried.", {}, _not_tried(breaks))
 
     outputs: dict[str, str] = {}
+    results = _not_tried(breaks)
     for b in breaks:
         own = [t for t in tests if t.scenario == b.scenario]
         path = clean(b.path, hide, limit=None)
@@ -180,6 +167,7 @@ async def scenario_step(
                     if found:
                         break
                 await _next_second()
+                results[b.scenario] = "found" if found else "not_found"
                 if found:
                     continue
                 text = (
@@ -194,4 +182,5 @@ async def scenario_step(
         f"{note} The tests found {len(breaks) - len(findings)} of {len(breaks)} changes that break"
         " a scenario.",
         outputs,
+        results,
     )

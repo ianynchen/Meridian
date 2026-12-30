@@ -305,6 +305,8 @@ class PrFixLoop:
         if in_pr:
             # else the report and the protected files would name a test that the PR does not have
             fields |= stored | at_head(run, head)
+            if self._system and run.integration:
+                fields["integration"] = self._system.kept(replace(run.integration, head=head))
             for fid in self._closing:
                 await self._store.set_finding(fid, "fixed", closed_sha=head)
             if self._system:

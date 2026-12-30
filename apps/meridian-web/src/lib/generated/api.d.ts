@@ -2311,6 +2311,8 @@ export interface components {
             decision_id: string;
             /** Dispute */
             dispute: string | null;
+            /** Handed Over */
+            handed_over: string | null;
             /**
              * Id
              * Format: uuid

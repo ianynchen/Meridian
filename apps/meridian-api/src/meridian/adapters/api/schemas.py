@@ -1457,6 +1457,7 @@ class DecisionFindingOut(BaseModel):
     dispute: str | None
     answer: str | None  # the reviewer's, to the dispute
     waits: bool  # for the person; else the agent acts first
+    handed_over: str | None  # as in `WorkFindingOut`
 
 
 class DecisionsOut(BaseModel):

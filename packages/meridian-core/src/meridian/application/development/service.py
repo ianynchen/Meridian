@@ -73,12 +73,13 @@ from meridian.application.development.decisionview import (
     failed_check,
 )
 from meridian.application.development.findings import end_hand_over
-from meridian.application.development.integration import corrects, is_integration
+from meridian.application.development.integration import break_results, corrects, is_integration
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
     ACTIVE,
     CAP,
     DECISION,
+    BreakResult,
     CodeHost,
     DevelopmentDocuments,
     DevelopmentStore,
@@ -115,7 +116,6 @@ from meridian.application.development.readiness import (
 )
 from meridian.application.development.report import clean
 from meridian.application.development.scenariodisputes import close_disputes
-from meridian.application.development.scenariostep import BreakResult, break_result
 from meridian.application.development.services import LocalServices
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.standing import (
@@ -244,7 +244,8 @@ class FindingView:
 
 @dataclass(frozen=True)
 class BreakView:
-    """A break of the report of an integration run; `result`: see `break_result`."""
+    """A break of the report of an integration run; `result`: None when no
+    scenario step ended at the head of the run."""
 
     scenario: str
     path: str
@@ -622,7 +623,7 @@ class DevelopmentService:
             ),
             unchecked=unchecked if isinstance(unchecked, dict) else {},
             calls=tuple(str(c) for c in calls) if isinstance(calls, list) else (),
-            breaks=_breaks(run, found),
+            breaks=_breaks(run),
             gate=None if last["gate"] is None else last["gate"].detail,
             gate_sha=None if last["gate"] is None else last["gate"].sha,
             events=tuple(
@@ -1731,17 +1732,14 @@ class DevelopmentService:
         return NewEvent("meridian", "stopped", detail=detail), fields
 
 
-def _breaks(run: DevRunRow, found: Sequence[FindingRow]) -> tuple[BreakView, ...] | None:
+def _breaks(run: DevRunRow) -> tuple[BreakView, ...] | None:
     """None for a component run; () before Meridian accepted a report."""
     if not is_integration(run):
         return None
     if run.integration is None or not isinstance(run.report, Mapping):
         return ()
-    reviewed = run.reviewed_sha is not None
-    return tuple(
-        BreakView(**b, result=break_result(b["scenario"], found, reviewed=reviewed))
-        for b in run.report["breaks"]
-    )
+    results = break_results(run) or {}
+    return tuple(BreakView(**b, result=results.get(b["scenario"])) for b in run.report["breaks"])
 
 
 def _now() -> datetime:

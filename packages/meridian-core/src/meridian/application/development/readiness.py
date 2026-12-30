@@ -8,7 +8,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from meridian.application.development.integration import is_integration
+from meridian.application.development.integration import break_results, is_integration
 from meridian.application.development.ports import ACTIVE, CAP, DevRunRow
 from meridian.application.docmodel.placement import Placement, Step
 from meridian.application.docmodel.queue import INTEGRATION, Tier
@@ -209,10 +209,9 @@ def tag(
     if state == "coded":
         return Tag("work", "coded", "waits for a slot for the review")
     if state == "review":
-        # no field of the run says when the scenario step ends and the review starts
-        steps = "the scenarios run, then the review" if is_integration(run) else None
-        count = f"round {run.rounds_pre} of {CAP}" if run.rounds_pre else None
-        return Tag("work", "review", " · ".join(p for p in (steps, count) if p) or None)
+        if is_integration(run) and break_results(run) is None:
+            return Tag("work", "review", "the scenarios run")
+        return Tag("work", "review", f"round {run.rounds_pre} of {CAP}" if run.rounds_pre else None)
     if state == "fixing":
         if run.pr_number is not None:  # a round after the PR
             if gate_only:
