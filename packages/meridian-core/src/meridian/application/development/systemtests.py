@@ -4,21 +4,36 @@ on, from the report of the run, and the result of its last pass. The step is `sc
 import asyncio
 from collections.abc import Mapping, Sequence
 from typing import Any
+from uuid import UUID
 
 from meridian.application.assistants.actions.table import limits_for
 from meridian.application.development.brief import tried_breaks
 from meridian.application.development.coding import VERB, Job
 from meridian.application.development.gate import run_sandbox
 from meridian.application.development.integration import Break
-from meridian.application.development.ports import DevRunRow
+from meridian.application.development.ports import (
+    SCENARIO_BREAK,
+    SCENARIO_TEST,
+    DevRunRow,
+    FindingRow,
+    NewFinding,
+)
 from meridian.application.development.sandbox import NO_CAP
+from meridian.application.development.scenariodisputes import with_answers
 from meridian.application.development.scenariostep import (
     ScenarioResult,
     Scenarios,
     ScenarioTest,
+    check_services,
     scenario_step,
+    untried_breaks,
 )
 from meridian.application.development.services import services_reason
+
+
+def is_scenario(source: str) -> bool:
+    """A finding of the scenario step."""
+    return source in (SCENARIO_TEST, SCENARIO_BREAK)
 
 
 class SystemTests:
@@ -41,7 +56,8 @@ class SystemTests:
                 service = "local services"
             else:
                 return None
-            return services_reason({"scenario": t.scenario, "service": service}, access)
+            needs = {"scenario": t.scenario, "service": service}
+            return services_reason(needs, access, pull_request=run.pr_number is not None)
 
         last = self._last
         green = last[1] if last and last[0] == head and not last[1].findings else None
@@ -50,6 +66,11 @@ class SystemTests:
             for t in self._entries(run, "tests")
         ]
         return Scenarios(tests, [Break(**b) for b in self._entries(run, "breaks")], missing, green)
+
+    async def check_services(self, run: DevRunRow, head: str) -> None:
+        """Raises `ServicesMissing` when the run does not have now what a test needs."""
+        given = await self.scenarios(run, head)
+        check_services(given.tests, given.missing)
 
     async def step(self, run: DevRunRow, head: str) -> ScenarioResult:
         """One pass at `head`, under the time cap of the verb `code`."""
@@ -68,6 +89,14 @@ class SystemTests:
         self._last = head, result
         self.tried = tried_breaks(given.breaks, result.outputs)
         return result
+
+    async def check(
+        self, run: DevRunRow, head: str, rows: Sequence[FindingRow]
+    ) -> tuple[list[NewFinding], dict[UUID, str]]:
+        """One pass at `head`, for `sync_findings`: its findings, with the owner's answers, and those
+        of `rows`, the findings of the run, that it did not test."""
+        found = (await self.step(run, head)).findings
+        return with_answers(found, rows), untried_breaks(found, rows)
 
     def _entries(self, run: DevRunRow, key: str) -> list[dict[str, Any]]:
         report = run.report if isinstance(run.report, Mapping) else {}

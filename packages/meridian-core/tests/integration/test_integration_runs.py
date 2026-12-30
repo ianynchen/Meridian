@@ -20,12 +20,14 @@ from test_development_service import (  # noqa: F401
     Turn,
     answer,
     brief_of,
+    ci_at,
     commit,
     docker,
     engine,
     found_in,
     gate_tools,
     git,
+    green,
     host,
     kinds,
     make,
@@ -37,6 +39,7 @@ from test_development_service import (  # noqa: F401
     tickets_done,
     tool,
     tools,
+    with_ci,
 )
 from test_integration_plan_checks import (  # noqa: F401
     IWO,
@@ -64,15 +67,19 @@ from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
     CAP,
+    DECISION,
     SCENARIO_BREAK,
     SCENARIO_TEST,
     DevRunRow,
+    FindingRow,
     IntegrationRecord,
     NewFinding,
 )
 from meridian.application.development.report import INTEGRATION_FIX_SCHEMA, TESTER_SCHEMA
 from meridian.application.development.service import DevelopmentService
+from meridian.application.development.workspace import Workspaces
 from meridian.application.identity import operator
+from meridian.application.ports import RepoRow
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.service import TicketService
 
@@ -115,6 +122,35 @@ class World:
         new = NewFinding(source, "important", text, path=path)
         [row] = await self.store.add_findings(run.id, [new], round=0, sha=None, actor="meridian")
         return row.id
+
+    async def finding_after(self, source: str, text: str, path: str | None = None) -> None:
+        """A finding that the pull request got."""
+        await self.store.add_findings(
+            (await self.run()).id, [NewFinding(source, "important", text, path=path)],
+            round=0, sha=None, actor="meridian", stage="pr",
+        )  # fmt: skip
+
+    async def after(self, host: Host, **pull: object) -> DevRunRow:  # noqa: F811
+        """One poll of the pull request at its head, with green CI, and the round that it starts."""
+        run = await self.run()
+        ci_at(host, run, "success")
+        assert run.pr_number is not None
+        host.states[run.pr_number] = replace(green(run), **pull)  # type: ignore[arg-type]
+        await self.dev.poll_once()
+        return await self.end()
+
+    async def noted(self, host: Host, **pull: object) -> DevRunRow:  # noqa: F811
+        """A note of the owner on the pull request, and the round that it starts."""
+        run = await self.run()
+        ci_at(host, run, "success")
+        assert run.pr_number is not None
+        host.states[run.pr_number] = replace(green(run), **pull)  # type: ignore[arg-type]
+        await self.dev.add_note(self.tdd, IWO, "Say more.", operator())
+        return await self.end()
+
+    async def rows(self, source: str) -> list[FindingRow]:
+        run = await self.run()
+        return [f for f in await self.store.findings(run.id) if f.source == source]
 
     async def correction(self, path: str) -> None:
         """A commit of the correction agent that Meridian checked."""
@@ -981,3 +1017,530 @@ async def test_a_stop_of_meridian_in_a_session_loses_its_commits(
     assert full.agents == ["first", agent, "corrector" if agent == "corrector" else "first"]
     ids = [kw["session_id"] for kw in full.engine.opened]
     assert ids[2] not in ids[:2]  # no session goes on that remembers these commits
+
+
+# -- after the pull request
+
+DIRTY = {"mergeable": False, "mergeable_state": "dirty"}
+BEHIND = {"mergeable_state": "behind"}
+
+
+@pytest.fixture
+async def ci(full: World, systems: SystemsService) -> World:  # noqa: F811
+    """The repo has CI: a round after the pull request runs no gate."""
+    await with_ci(systems)
+    return full
+
+
+async def says(t: Turn) -> EngineTurn:
+    """The note is done in a new test."""
+    return answers(t, sha=commit(t.cwd, "tests/said.py"))
+
+
+def pushed(remotes: Path, run: DevRunRow) -> str:  # noqa: F811
+    return git(remotes / "api.git", "rev-parse", run.branch)
+
+
+def base_adds(remotes: Path, *files: tuple[str, str]) -> None:  # noqa: F811
+    for path, text in files:
+        write(remotes / "api.git", path, text)
+
+
+async def test_a_note_goes_to_the_test_agent_when_no_product_code_changed(
+    ci: World,
+    host: Host,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:
+    run = await ci.start(turns(first(2), says))
+    # the code of the base that a merge brings is not a correction of this run
+    base_adds(remotes, ("src/base.py", "x = 1\n"))
+    merged = await ci.after(host, **BEHIND)
+    assert merged.head_sha == pushed(remotes, run) != run.head_sha
+    assert merged.integration == replace(record(run, TEST), head=merged.head_sha)
+
+    after = await ci.noted(host)
+    assert ci.agents == ["first", "tester"]
+    assert (after.state, after.rounds_post) == ("pr_open", 1)
+    assert after.head_sha == pushed(remotes, run) != merged.head_sha
+    assert after.integration == record(after, TEST, "tests/said.py")
+    assert await ci.sources() == {"owner": ["fixed"]}
+
+
+async def test_a_note_goes_to_the_correction_agent_when_it_corrected_the_product(
+    ci: World,
+    host: Host,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:
+    async def twice(t: Turn) -> EngineTurn:
+        return answers(t, sha=costs(t, 5))
+
+    before = await ci.start(turns(first(5), corrects, twice))
+    after = await ci.noted(host)
+    assert ci.agents == ["first", "corrector", "corrector"]
+    ids = [kw["session_id"] for kw in ci.engine.opened]
+    assert ids[1] == ids[2]
+    assert after.head_sha == pushed(remotes, after) != before.head_sha
+    assert after.integration == replace(record(after, TEST), corrector_session=str(ids[1]))
+    after = await ci.after(host)
+    assert (after.verdict, after.verdict_reasons, ci.sessions) == ("passes", [], 3)
+
+
+async def test_a_round_that_breaks_a_scenario_gets_a_finding_before_the_push(
+    ci: World,
+    host: Host,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def breaks(t: Turn) -> EngineTurn:
+        return answers(t, sha=costs(t, 4))
+
+    await ci.start(turns(first(5), corrects, breaks, corrects))
+    at_push: list[list[str]] = []
+    push = Workspaces.push
+
+    async def watched(self: Workspaces, run: DevRunRow, repo: RepoRow) -> object:
+        at_push.append((await ci.sources()).get(SCENARIO_TEST, []))
+        return await push(self, run, repo)
+
+    monkeypatch.setattr(Workspaces, "push", watched)
+    run = await ci.noted(host)
+    assert at_push == [["fixed", "open"]]
+    red = (await ci.rows(SCENARIO_TEST))[1]
+    assert (red.stage, red.raised_sha) == ("pr", run.head_sha)
+    assert "wrong price" in red.scenario
+    [_, re_review] = [a for a in ci.engine.asks if a.kind in ("review", "re_review")]
+    assert "The breaks that Meridian tried" not in re_review.prompt  # a test is red: none ran
+
+    run = await ci.after(host)
+    assert run.verdict == "checking" or run.rounds_post == 2
+    assert await ci.sources() == {SCENARIO_TEST: ["fixed", "fixed"], "owner": ["fixed"]}
+    run = await ci.after(host)
+    assert (run.verdict, run.verdict_reasons) == ("passes", [])  # it finds the test of the scenario
+
+
+async def test_the_gate_of_a_repo_with_no_ci_runs_the_scenarios_after_the_pull_request(
+    full: World,
+    host: Host,  # noqa: F811
+) -> None:
+    counted = f"sh -c \"echo x >> ../calls; grep -q 'return 2' {PRICE}\""
+    await full.start(turns(writes(TEST, turn=lambda: report(counted)), says))
+    run = await full.noted(host)
+    gate = [e for e in await full.store.dev_events(run.id) if e.kind == "gate"][-1]
+    assert gate.sha == run.head_sha
+    assert "System scenarios: 1 of 1 tests pass. The tests found 1 of 1" in str(gate.detail)
+    assert "Red proof" not in str(gate.detail)
+    # the head and the break, one time for each head
+    assert (full.clone.parent / "calls").read_text() == "x\n" * 4
+    [re_review] = [a for a in full.engine.asks if a.kind == "re_review"]
+    assert "The breaks that Meridian tried" in re_review.prompt
+
+
+async def test_a_round_that_changes_a_protected_file_pushes_nothing(
+    ci: World,
+    host: Host,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:
+    async def cheats(t: Turn) -> EngineTurn:
+        return answers(replace(t, prompt=t.session.prompts[0]), sha=commit(t.cwd, TEST))
+
+    async def clean(t: Turn) -> EngineTurn:
+        assert git(t.cwd, "rev-parse", "HEAD") == before.head_sha
+        return answers(t, sha=costs(t, 5))
+
+    before = await ci.start(turns(first(5), corrects, cheats, clean))
+    run = await ci.noted(host)
+    assert (run.state, run.rounds_post, run.head_sha) == ("pr_open", 1, before.head_sha)
+    failed = [e for e in await ci.store.dev_events(run.id) if e.kind == "failed"][-1]
+    assert failed.detail["reason"] == f"The correction agent changed the protected file {TEST}"
+    assert git(ci.clone, "rev-parse", "HEAD") == before.head_sha == pushed(remotes, run)
+
+    run = await ci.after(host)
+    assert run.head_sha == pushed(remotes, run) != before.head_sha
+    ids = [kw["session_id"] for kw in ci.engine.opened]
+    assert ids[3] not in ids[:3]  # no session goes on that remembers the commit
+
+
+async def test_a_merge_that_changes_a_protected_file_is_no_problem(
+    ci: World,
+    host: Host,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:
+    """The base has the file of the test too. The conflict is gone when the round starts."""
+    before = await ci.start(turns(first(5), corrects, corrects))
+    base_adds(remotes, (TEST, "# other\n"))
+    run = await ci.noted(host)  # one round before the base conflicts
+    await ci.dev.pause(ci.tdd, operator())
+    run = await ci.after(host, **DIRTY)
+    assert await ci.sources() == {
+        SCENARIO_TEST: ["fixed"], "owner": ["fixed"], "conflict": ["open"]
+    }  # fmt: skip
+    base = remotes / "api.git"
+    write(base, TEST, git(ci.clone, "show", f"HEAD:{TEST}") + "\n")
+    base_adds(remotes, ("src/base.py", "x = 1\n"))
+    head = run.head_sha
+    await ci.dev.resume(ci.tdd, operator())
+    run = await ci.end()
+    assert before.head_sha != head != run.head_sha == pushed(remotes, run)
+    assert ci.sessions == 3  # the merge needed no agent
+    assert run.integration is not None and run.integration.head == run.head_sha
+    assert run.integration.protected == (TEST,)
+
+
+#: The base and the run both change these files.
+BASE_TEST = (TEST, "# the base\n")
+BASE_PRICE = (PRICE, "# the base\ndef price():\n    return 2\n")
+
+
+@pytest.mark.parametrize("product", [False, True])
+async def test_a_conflict_in_a_protected_file_goes_to_the_test_agent(
+    ci: World,
+    host: Host,  # noqa: F811
+    remotes: Path,  # noqa: F811
+    product: bool,
+) -> None:
+    async def merges(t: Turn) -> EngineTurn:
+        if t.n == 1:
+            [found] = found_in(t.prompt)
+            assert found["source"] == "conflict"  # the note waits for its own round
+            (t.cwd / TEST).write_text("# both\n")
+            if product:
+                (t.cwd / PRICE).write_text("# both\ndef price():\n    return 5\n")
+            (t.cwd / "src/mine.py").write_text("x = 1\n")
+            git(t.cwd, "add", TEST, PRICE, "src/mine.py")
+            git(t.cwd, "commit", "-q", "--no-edit")
+        else:
+            git(t.cwd, "rm", "-q", "src/mine.py")
+            git(t.cwd, "commit", "-q", "-m", "undo")
+        return answers(replace(t, prompt=t.session.prompts[0]),
+                       sha=git(t.cwd, "rev-parse", "HEAD"))  # fmt: skip
+
+    async def not_yet(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "re_review" or len(ci.agents) > 3:
+            return None
+        verdicts = [{"id": i, "verdict": "not_addressed", "note": "no"} for i in ask.ids]
+        return {"verdicts": verdicts, "new": []}
+
+    ci.engine.reviews[IWO] = not_yet
+    await ci.start(turns(first(5), corrects, merges, corrects))
+    files = [BASE_TEST, ("src/base.py", "x = 1\n"), ("tests/base.py", "x = 1\n")]
+    base_adds(remotes, *files, *([BASE_PRICE] if product else []))
+    await ci.finding_after("owner", "Say more.")
+    run = await ci.after(host, **DIRTY)
+    assert ci.agents == ["first", "corrector", "tester"]
+    # the files of the base are not the work of the agent, its own file of the product is
+    assert "Your commits change files that are not for tests: src/mine.py." in ci.prompts[1]
+    assert run.head_sha == pushed(remotes, run) == git(ci.clone, "rev-parse", "HEAD")
+    assert (ci.clone / "src/base.py").exists()
+    assert run.integration is not None
+    assert (run.integration.protected, run.integration.head) == ((TEST,), run.head_sha)
+
+    run = await ci.after(host)
+    assert (ci.agents[3:], run.rounds_post) == (["corrector"], 2)
+    assert [f["source"] for f in found_in(ci.prompts[0])] == ["owner"]
+
+
+async def test_a_conflict_in_the_product_goes_to_the_correction_agent(
+    ci: World,
+    host: Host,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:
+    """The base changes a protected file too, with no conflict: that change is not the agent's."""
+    old = "".join(f"line = {n}\n" for n in range(20))
+    base_adds(remotes, ("tests/data.py", old))
+
+    async def tests(t: Turn) -> EngineTurn:
+        commit(t.cwd)
+        write(t.cwd, "tests/data.py", old.replace("line = 19", "line = 100"))
+        return report(prices(5), breaks=[RENAMED])
+
+    async def merges(t: Turn) -> EngineTurn:
+        if t.n == 1:
+            return answers(t, "other_agent")
+        (t.cwd / PRICE).write_text("# both\ndef price():\n    return 5\n")
+        git(t.cwd, "add", PRICE)
+        git(t.cwd, "commit", "-q", "--no-edit")
+        return answers(replace(t, prompt=t.session.prompts[0]),
+                       sha=git(t.cwd, "rev-parse", "HEAD"))  # fmt: skip
+
+    await ci.start(turns(tests, corrects, merges))
+    base_adds(remotes, ("tests/data.py", old.replace("line = 0", "line = 200")), BASE_PRICE)
+    run = await ci.after(host, **DIRTY)
+    assert ci.agents == ["first", "corrector", "corrector"]
+    assert "Meridian gave this conflict to you" in ci.prompts[1]
+    assert (run.rounds_post, len(ci.prompts)) == (1, 2)
+    assert run.head_sha == pushed(remotes, run) == git(ci.clone, "rev-parse", "HEAD")
+    text = (ci.clone / "tests/data.py").read_text()
+    assert "line = 100" in text and "line = 200" in text
+
+
+async def test_a_conflict_that_the_test_agent_disputes_leaves_the_pull_request_as_it_is(
+    ci: World,
+    host: Host,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:
+    async def disputes(t: Turn) -> EngineTurn:
+        (t.cwd / "src/base.py").write_text("half\n")
+        return answers(t, "disputed")
+
+    before = await ci.start(turns(first(5), corrects, disputes))
+    base_adds(remotes, BASE_TEST, ("src/base.py", "x = 1\n"))
+    run = await ci.after(host, **DIRTY)
+    assert (ci.agents[2:], len(ci.prompts)) == (["tester"], 1)
+    assert (await ci.sources())["conflict"] == ["disputed"]
+    assert (run.state, run.rounds_post, run.head_sha) == ("pr_open", 0, before.head_sha)
+    assert git(ci.clone, "status", "--porcelain") == ""
+    assert git(ci.clone, "rev-parse", "HEAD") == before.head_sha == pushed(remotes, run)
+
+
+@pytest.mark.parametrize("rounds", [0, CAP])
+async def test_a_hand_over_after_the_pull_request_gets_a_round_of_the_other_agent(
+    ci: World,
+    host: Host,  # noqa: F811
+    rounds: int,
+) -> None:
+    """Also past the cap, where only the owner starts a round."""
+    run = await ci.start(turns(first(5), corrects, hands_over, says))
+    assert await ci.store.change_run(run.id, "pr_open", "pr_open", None, rounds_post=rounds)
+    run = await ci.noted(host)
+    assert (ci.agents[2:], run.rounds_post) == (["corrector"], rounds)
+    [note] = await ci.rows("owner")
+    assert (note.state, note.detail["taker"]) == ("open", "tester")
+    run = await ci.after(host)
+    assert (ci.agents[2:], run.rounds_post, run.asked) == (
+        ["corrector", "tester"], rounds + 1, False,
+    )  # fmt: skip
+    assert found_in(ci.prompts[0])[0]["handed_over"] == "other_agent: the fee is kept"
+    [note] = await ci.rows("owner")
+    assert note.state == "fixed" and "taker" not in note.detail
+
+
+async def test_the_last_round_is_for_the_note_of_the_owner(
+    ci: World,
+    host: Host,  # noqa: F811
+) -> None:
+    """Else the test agent goes first, and no round is left for the note."""
+    run = await ci.start(turns(first(5), corrects, corrects))
+    await ci.store.change_run(run.id, "pr_open", "pr_open", None, rounds_post=CAP - 1)
+    await ci.finding_after("reviewer:spec", "a mock", TEST)
+    run = await ci.noted(host)
+    assert (ci.agents[2:], run.rounds_post, run.asked) == (["corrector"], CAP, False)
+    assert [f["source"] for f in found_in(ci.prompts[0])] == ["owner"]
+
+
+async def test_a_note_past_the_cap_gets_its_round_after_a_conflict(
+    ci: World,
+    host: Host,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:
+    async def merges(t: Turn) -> EngineTurn:
+        return answers(t, "disputed")
+
+    run = await ci.start(turns(first(5), corrects, merges, corrects))
+    await ci.store.change_run(run.id, "pr_open", "pr_open", None, rounds_post=CAP)
+    base_adds(remotes, BASE_TEST)
+    run = await ci.noted(host, **DIRTY)
+    assert (ci.agents[2:], run.rounds_post, run.asked) == (["tester"], CAP, True)
+    run = await ci.after(host, **DIRTY)
+    assert (ci.agents[3:], run.rounds_post, run.asked) == (["corrector"], CAP + 1, False)
+
+
+async def test_a_hand_over_stays_when_its_correction_is_not_pushed(
+    ci: World,
+    host: Host,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:
+    async def late(t: Turn) -> EngineTurn:
+        other = ci.tmp_path / "other"
+        git(ci.tmp_path, "clone", "-q", "-b", branch, str(remotes / "api.git"), str(other))
+        commit(other, "docs/owner.md", "the owner's change")
+        git(other, "push", "-q", "origin", branch)
+        return await says(t)
+
+    before = await ci.start(turns(first(5), corrects, hands_over, late, says))
+    branch = before.branch
+    await ci.noted(host)
+    run = await ci.after(host)
+    assert run.head_sha == before.head_sha
+    [note] = await ci.rows("owner")
+    assert (note.state, note.detail.get("taker")) == ("open", "tester")
+    assert run.integration == before.integration  # the pull request has no new test
+
+    ci_at(host, replace(run, head_sha=pushed(remotes, run)), "success")
+    await ci.dev.poll_once()
+    run = await ci.end()
+    assert ci.agents[2:] == ["corrector", "tester", "tester"]
+    assert run.head_sha == pushed(remotes, run)
+    assert run.integration is not None and run.integration.head == run.head_sha
+    assert run.integration.protected == (TEST, "tests/said.py")
+
+
+async def test_a_finding_that_was_handed_over_and_refused_goes_to_an_agent_that_can_correct_it(
+    ci: World,
+    host: Host,  # noqa: F811
+) -> None:
+    """The test agent cannot change the product, and the owner refused the exception."""
+    await ci.start(turns(first(5), corrects, corrects))
+    id = await ci.finding(DECISION, "no retry", PRICE)
+    detail = {"decision_id": str(uuid4()), "decision": "- x", "seen": [],
+              "taker": "tester", "handed_over": "the test has it"}  # fmt: skip
+    await ci.store.set_finding_detail(id, "no retry", detail)
+    await ci.store.set_finding(id, "disputed", dispute="it is an exception")
+    ci_at(host, await ci.run(), "success")
+    await ci.dev.poll_once()
+    await ci.end()
+    await ci.dev.send_back(ci.tdd, IWO, id, operator())
+    await ci.end()
+    assert ci.agents == ["first", "corrector", "corrector"]
+    [given] = found_in(ci.prompts[0])
+    assert (given["id"], given["refused"], given["handed_over"]) == (
+        str(id),
+        True,
+        "the test has it",
+    )
+
+
+@pytest.mark.parametrize("action", ["disputed", "other_agent"])
+async def test_a_dispute_after_the_pull_request_does_not_stop_the_run(
+    ci: World,
+    host: Host,  # noqa: F811
+    service: AuthoringService,  # noqa: F811
+    action: str,
+) -> None:
+    """Also when the owner answered about this test before: the pull request shows the dispute, and
+    the test agent gets a wrong test with no "Start again"."""
+
+    async def disputes(t: Turn) -> EngineTurn:
+        return answers(t, "disputed")
+
+    async def leaves(t: Turn) -> EngineTurn:
+        return answers(t, action)
+
+    async def stays(t: Turn) -> EngineTurn:
+        return report(prices(5), breaks=[RENAMED])
+
+    async def breaks(t: Turn) -> EngineTurn:
+        return answers(t, sha=costs(t, 4))
+
+    script = turns(first(5), disputes, stays, corrects, breaks, leaves, disputes)
+    await ci.start(script)
+    await answered(ci, service, "The test is right: 5.")
+    run = await ci.again(script)
+    assert run.state == "pr_open", run.error
+    await ci.noted(host)
+    run = await ci.after(host)
+    assert "The test is right: 5." in found_in(ci.prompts[0])[0]["scenario"]
+    assert len(ci.prompts) == 1
+    assert (run.state, run.gap_thread_id, run.rounds_post) == ("pr_open", None, 1)
+    if action == "other_agent":
+        assert (await ci.sources())[SCENARIO_TEST][-1] == "open"
+        await ci.after(host)
+        assert ci.agents[-2:] == ["corrector", "tester"]
+    assert (await ci.sources())[SCENARIO_TEST][-1] == "disputed"
+    opened = ci.sessions
+    run = await ci.after(host)
+    assert (run.state, run.verdict, ci.sessions) == ("pr_open", "has_issues", opened)
+    assert (await ci.sources())[SCENARIO_TEST][-1] == "disputed"
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+async def test_a_round_after_the_pull_request_without_docker_pushes_nothing(
+    ci: World,
+    host: Host,  # noqa: F811
+    make: Make,  # noqa: F811
+    docker: LocalDocker,  # noqa: F811
+    remotes: Path,  # noqa: F811
+    when: str,
+) -> None:
+    ci.dev = make(local_services=True)
+
+    def off() -> None:
+        for local in ci.dev._services.values():
+            local.on = False
+
+    async def needs(t: Turn) -> EngineTurn:
+        commit(t.cwd)
+        test = {"scenario": SYS, "path": TEST, "name": "test_it", "command": prices(2),
+                "services": "docker"}  # fmt: skip
+        return report(tests=[test], breaks=[RENAMED])
+
+    async def says_late(t: Turn) -> EngineTurn:
+        off()
+        return await says(t)
+
+    before = await ci.start(turns(needs, says_late))
+    assert before.state == "pr_open", before.error
+    if when == "before":
+        off()
+    run = await ci.noted(host)
+    assert ci.sessions == (1 if when == "before" else 2)  # no work of an agent for nothing
+    assert (run.state, run.rounds_post, run.head_sha) == ("pr_open", 1, before.head_sha)
+    assert pushed(remotes, run) == before.head_sha
+    failed = [e for e in await ci.store.dev_events(run.id) if e.kind == "failed"][-1]
+    assert failed.detail["reason"] == (
+        f"{SYS} needs Docker. Switch on 'Docker and local services in runs' on the Settings page,"
+        " then write a note on the pull request page: it starts a round."
+    )
+    assert await ci.sources() == {"owner": ["open"]}
+
+
+async def test_a_round_that_is_cut_starts_again_at_the_head_of_the_pull_request(
+    ci: World,
+    host: Host,  # noqa: F811
+    make: Make,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:
+    waits = asyncio.Event()
+
+    async def hangs(t: Turn) -> EngineTurn:
+        commit(t.cwd, "src/late.py", "not checked")
+        waits.set()
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    async def goes_on(t: Turn) -> EngineTurn:
+        assert git(t.cwd, "rev-parse", "HEAD") == second.head_sha
+        return await corrects(t)
+
+    await ci.start(turns(first(5), corrects, hangs, goes_on))
+    base_adds(remotes, ("src/base.py", "x = 1\n"))
+    second = await ci.after(host, **BEHIND)  # the pull request has a newer head than the loop left
+    ci_at(host, second, "success")
+    await ci.dev.add_note(ci.tdd, IWO, "And more.", operator())
+    await asyncio.wait_for(waits.wait(), 30)
+    await ci.dev.aclose()
+    ci.dev = make()
+    run = await ci.after(host)
+    assert run.head_sha == pushed(remotes, run) != second.head_sha
+    assert "not checked" not in git(ci.clone, "log", "--format=%s")
+    ids = [kw["session_id"] for kw in ci.engine.opened]
+    assert ids[3] not in ids[:3]
+
+
+async def test_the_pull_request_names_each_defect_that_the_system_tests_found(
+    full: World,
+    host: Host,  # noqa: F811
+) -> None:
+    """A test that had the fault itself is no defect of the product."""
+
+    async def then(t: Turn) -> EngineTurn:
+        return await corrects(t)
+
+    wrong = writes(TEST, turn=lambda: report(LOST, breaks=[RENAMED]))
+    run = await full.start(turns(wrong, hands_over, repairs, then))
+    assert run.head_sha is not None
+    part = host.body(IWO).split("## Defects that the system tests found\n\n")[1].split("\n\n")[0]
+    assert part == f"- {SYS}: corrected in {run.head_sha[:7]}"
+
+
+async def test_the_pull_request_of_a_repaired_test_names_no_defect(
+    full: World,
+    host: Host,  # noqa: F811
+) -> None:
+    async def right(t: Turn) -> EngineTurn:
+        good = report(prices(2)).structured_output
+        assert good is not None
+        return answers(t, sha=commit(t.cwd, TEST), proof=good["tests"])
+
+    wrong = writes(TEST, turn=lambda: report(LOST, breaks=[RENAMED]))
+    await full.start(turns(wrong, hands_over, right))
+    assert await full.sources() == {SCENARIO_TEST: ["fixed"]}
+    assert "Defects" not in host.body(IWO)

@@ -21,6 +21,7 @@ from meridian.application.development.findings import (
     lines_at,
     take_proof,
 )
+from meridian.application.development.integration import at_head
 from meridian.application.development.ports import (
     CodeHost,
     DevelopmentDocuments,
@@ -262,7 +263,8 @@ class PrReview(PrStep):
         host = self._host_of(repo)
         if (tip := await ws.reset(run, repo, head)) != head:
             # the owner pushed after the take: the next take reviews the new head
-            await self._end(NewEvent("meridian", "push", tip, {"outside": True}), head_sha=tip)
+            event = NewEvent("meridian", "push", tip, {"outside": True})
+            await self._end(event, head_sha=tip, **at_head(run, tip))
             return
         coder = CodingRun(
             self._store, self._documents, self._declaration, run, repo, self._job,

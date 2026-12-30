@@ -5,7 +5,7 @@ code keeps each of them out of the files of the other. Pure: no store, no clone.
 import re
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fnmatch import fnmatch
 from typing import Literal
 
@@ -28,6 +28,7 @@ __all__ = [
     "Break",
     "IntegrationRecord",
     "Taker",
+    "at_head",
     "for_tests",
     "is_integration",
     "next_taker",
@@ -75,6 +76,12 @@ class Break:
 
 def is_integration(run: DevRunRow) -> bool:
     return run.component == INTEGRATION
+
+
+def at_head(run: DevRunRow, head: str) -> dict[str, IntegrationRecord]:
+    """The field of an integration run that goes with each new head of its pull request: the clone
+    never goes back behind a pushed commit. None for a component run."""
+    return {"integration": replace(run.integration, head=head)} if run.integration else {}
 
 
 def for_tests(path: str) -> bool:

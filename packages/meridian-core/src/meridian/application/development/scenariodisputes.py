@@ -1,6 +1,6 @@
 """A dispute about a red system test (MERIDIAN-158): before the pull request it stops the run, and
 the owner says if the test or the code is right. After the answer no agent disputes that scenario
-again."""
+again. After the pull request the dispute stays on its page, and the run goes on."""
 
 from collections.abc import Sequence
 from dataclasses import replace

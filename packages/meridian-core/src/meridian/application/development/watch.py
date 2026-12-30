@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from meridian.application.development.decisionchanges import DecisionChanges
 from meridian.application.development.findings import sync_findings
+from meridian.application.development.integration import at_head
 from meridian.application.development.ports import (
     CodeHost,
     DevelopmentStore,
@@ -93,7 +94,10 @@ class PrWatch:
             fast_forward = await self._ws.follow(run, self._repo, head)
             detail = {"outside": True, "fast_forward": fast_forward}
             if not await self._change(
-                "pr_open", NewEvent("meridian", "push", head, detail), head_sha=head
+                "pr_open",
+                NewEvent("meridian", "push", head, detail),
+                head_sha=head,
+                **at_head(run, head),
             ):
                 return
         if pull.mergeable is not None and pull.mergeable_state in ("dirty", "behind"):
@@ -108,7 +112,7 @@ class PrWatch:
                 elif (new := await self._ws.head(run)) != head:
                     if await self._ws.push(run, self._repo) == "pushed":
                         event = NewEvent("meridian", "push", new, {"branch": run.branch})
-                        await self._change("pr_open", event, head_sha=new)
+                        await self._change("pr_open", event, head_sha=new, **at_head(run, new))
                     return  # the new head has no CI yet; a rejected push: the next poll reads it
         elif pull.mergeable:
             await self._sync([], _is_conflict, head)

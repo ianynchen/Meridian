@@ -38,14 +38,20 @@ def project_name(run_id: UUID) -> str:
     return f"meridian-run-{run_id}"
 
 
-def services_reason(needs: Mapping[str, str], access: Access) -> str:
-    """Why a run ended without the service that a scenario needs, and what the owner does."""
+def services_reason(needs: Mapping[str, str], access: Access, *, pull_request: bool = False) -> str:
+    """Why a run, or with `pull_request` a round of it, ended without the service that a scenario
+    needs, and what the owner does."""
+    then = (
+        "write a note on the pull request page: it starts a round"
+        if pull_request
+        else "press Start again"
+    )
     missing = f"{needs['scenario']} needs {needs['service']}"
     if access.local_ports:
-        return f"{missing}, and Docker does not answer. Start Docker, then press Start again."
+        return f"{missing}, and Docker does not answer. Start Docker, then {then}."
     return (
         f"{missing}. Switch on 'Docker and local services in runs' on the Settings page, then"
-        " press Start again."
+        f" {then}."
     )
 
 

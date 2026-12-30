@@ -4,7 +4,7 @@ page shows (pure)."""
 
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Literal
 from uuid import UUID
 
@@ -270,6 +270,16 @@ def merge_proof(
     return {**report, key: [*kept, *entries]}
 
 
+def merge_round(report: object, outcome: FixOutcome) -> dict[str, object] | None:
+    """`report` with the tests and the breaks that a fix round changed; None when it changed none."""
+    if not (outcome.proof or outcome.breaks):
+        return None
+    merged = merge_proof(report if isinstance(report, Mapping) else {}, outcome.proof)
+    if outcome.breaks:
+        merged = merge_proof(merged, [asdict(b) for b in outcome.breaks], "breaks")
+    return merged
+
+
 def fix_problems(
     answer: Mapping[str, object],
     findings: Mapping[str, str | None],
@@ -282,13 +292,15 @@ def fix_problems(
     refused: Collection[str],
     answered: Collection[str] = (),
     handed: Collection[str] = (),
+    conflicts: Collection[str] = (),
 ) -> list[str]:
     """What is wrong with a fix round's `answer`, one line each; [] when nothing is.
     `findings`: the id of each finding of the round and its test scenario (None if it has
     none); `commits`: the short and full SHAs since the round began; `proof`, `found`, `clone`:
     as for `report_problems`, for the entries of `proof`; `refused`: the ids of the findings whose
     exception the owner refused. In an integration run, `answered`: those of the system tests about
-    which the owner answered a question; `handed`: those that an agent gave away already."""
+    which the owner answered a question; `handed`: those that an agent gave away already;
+    `conflicts`: those of a merge conflict, which Meridian gave to the agent of its files."""
     ids = findings.keys()
     entries_of = [e for e in _list(answer.get("proof")) if isinstance(e, Mapping)]
     problems = []
@@ -322,6 +334,11 @@ def fix_problems(
                 problems.append(
                     f"The finding {fid} is `fixed` with {sha or 'no commit'}, which is not a commit of this round."
                 )
+        elif entry.get("action") == "other_agent" and fid in conflicts:
+            problems.append(
+                f"The finding {fid} is `other_agent`, but Meridian gave this conflict to you because"
+                " of its files. Resolve the whole merge, or dispute the finding."
+            )
         elif entry.get("action") == "other_agent" and fid in handed:
             problems.append(
                 f"The finding {fid} is `other_agent`, but it was given already, one time. Answer it"

@@ -248,14 +248,14 @@ class CodingRun:
         first_start = self._run.base_sha is None  # no session of the run opened yet
         self._run = replace(self._run, base_sha=base)
         if self._run.integration is not None:  # nobody checked what came after it
-            await self._put_back(self._run.integration.head)
+            await self.put_back(self._run.integration.head)
         if await self._goes_on():
             assert isinstance(self._run.report, Mapping)  # written with the record
             return Outcome("coded", None, dict(self._run.report))
         async with self._app_tests():  # for the check on the base commit and the session
             return await self._code(first_start)
 
-    async def _put_back(self, head: str) -> None:
+    async def put_back(self, head: str) -> None:
         """The clone and the run at `head`, without the commits and the edits that came after it. A
         session of the correction agent that remembers them does not go on."""
         run, ws = self._run, self._job.workspaces
@@ -491,8 +491,11 @@ class CodingRun:
         text = findings_text(findings)
         agent = await AgentRound.of(self._job.workspaces, run, taker, start) if taker else None
         settled = [f for f in findings if f.detail.get("refused")]
-        answered = {str(f.id) for f in settled if f.source == SCENARIO_TEST}
-        refused = {str(f.id) for f in settled} - answered
+        of_tests = {str(f.id) for f in settled if f.source == SCENARIO_TEST}
+        refused = {str(f.id) for f in settled} - of_tests
+        # after the PR no "Start again" gives the test to the test agent: each answer is permitted
+        answered = of_tests if run.pr_number is None else set[str]()
+        conflicts = {str(f.id) for f in findings if f.source == "conflict"}
         handed = {str(f.id) for f in findings if "handed_over" in f.detail}
         in_force = await self._in_force()
         exceptions = "\n".join(in_force[1]) if in_force else ""
@@ -575,6 +578,8 @@ class CodingRun:
             return first.text if again else None
 
         async def check(answer: Mapping[str, object], state: CloneState) -> list[str]:
+            if agent and await self._job.workspaces.merging(run):
+                state = replace(state, dirty=())  # no commit ended the merge: Meridian ends it
             shas = [c for c, _ in state.commits]
             new_shas = shas[shas.index(start) + 1 :] if start in shas else shas
             known = {x for c in new_shas for x in (c, *(c[:n] for n in range(7, len(c))))}
@@ -582,7 +587,7 @@ class CodingRun:
             found, clone = await self._found(entries)
             problems = fix_problems(
                 answer, scenarios, known, state, proof, found, clone, refused=refused,
-                answered=answered, handed=handed,
+                answered=answered, handed=handed, conflicts=conflicts,
             )  # fmt: skip
             if agent:
                 problems += await agent.problems(self._run, answer, state.head, proof)
@@ -596,7 +601,7 @@ class CodingRun:
                 try:
                     await agent.check_protected(self._run, await self._job.workspaces.head(run))
                 except ProtectedChanged:
-                    await self._put_back(start)
+                    await self.put_back(start)
                     raise
                 refused_last = reason is not None and reason.startswith(_PROBLEM)
                 if refused_last and (says := self._leaves(answered)) is not None:

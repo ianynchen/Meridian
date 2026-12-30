@@ -52,7 +52,6 @@ from meridian.application.development.ports import (
     JUDGED_BY_CHANGE,
     PLANTED_BUG,
     SCENARIO_BREAK,
-    SCENARIO_TEST,
     CodeHost,
     DevelopmentDocuments,
     DevelopmentStore,
@@ -66,7 +65,7 @@ from meridian.application.development.ports import (
 from meridian.application.development.publish import publish
 from meridian.application.development.readiness import no_code_host, repo_path, ssh_host
 from meridian.application.development.redproof import proof_tests
-from meridian.application.development.report import FixOutcome, clean, merge_proof
+from meridian.application.development.report import FixOutcome, clean, merge_round
 from meridian.application.development.review import (
     Review,
     Reviewer,
@@ -77,8 +76,8 @@ from meridian.application.development.reviewers import make_reviewer
 from meridian.application.development.reviewsession import ReviewFailed
 from meridian.application.development.sandbox import NO_CAP
 from meridian.application.development.scenariodisputes import dispute_gap, with_answers
-from meridian.application.development.scenariostep import ServicesMissing, untried_breaks
-from meridian.application.development.systemtests import SystemTests
+from meridian.application.development.scenariostep import ServicesMissing
+from meridian.application.development.systemtests import SystemTests, is_scenario
 from meridian.application.development.workspace import hide_of
 from meridian.application.docmodel.queue import Tier
 from meridian.application.docmodel.work_orders import refs
@@ -224,11 +223,8 @@ class ReviewLoop:
         if gap := dispute_gap(rows):
             raise _Disputed(gap)
         head = await self._ws.head(run)
-        result = await self._system.step(run, head)
-        await self._sync(
-            with_answers(result.findings, rows), lambda s: s in (SCENARIO_TEST, SCENARIO_BREAK),
-            head, keep=untried_breaks(result.findings, rows),
-        )  # fmt: skip
+        found, keep = await self._system.check(run, head, rows)
+        await self._sync(found, is_scenario, head, keep=keep)
 
     async def _review(self) -> None:
         """Step 1: the findings of code, then the full review and at the same time the full check
@@ -312,13 +308,8 @@ class ReviewLoop:
         run = await self._fresh()  # the tier and the session of the round
         head = await self._ws.head(run)
         # the entries of the round replace those of their scenarios in the report
-        stored: dict[str, object] = {}
-        if outcome.proof or outcome.breaks:
-            old = run.report if isinstance(run.report, Mapping) else {}
-            report = merge_proof(old, outcome.proof)
-            if outcome.breaks:
-                report = merge_proof(report, [asdict(b) for b in outcome.breaks], "breaks")
-            stored["report"] = report
+        report = merge_round(run.report, outcome)
+        stored: dict[str, object] = {} if report is None else {"report": report}
         if outcome.integration is not None:
             # before the reviewer answers: a start after a stop goes back to the head in it
             await self._move("fixing", integration=outcome.integration, **stored)

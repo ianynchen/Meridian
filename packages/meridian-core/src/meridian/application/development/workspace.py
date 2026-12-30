@@ -448,15 +448,19 @@ class Workspaces:
                 return True
         return False
 
-    async def blobs(self, run: DevRunRow, ref: str, paths: Sequence[str]) -> dict[str, str]:
-        """The id of the content of each of `paths` at a commit; one that is not there is left out."""
+    async def blobs(self, run: DevRunRow, ref: str | None, paths: Sequence[str]) -> dict[str, str]:
+        """The id of the content of each of `paths` at a commit, or in the index with None; one that
+        is not there is left out."""
         if not paths:
             return {}
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
-        out = await self._git(repo, "ls-tree", "-z", ref, "--", *paths)
+        if ref is None:
+            out, at = await self._git(repo, "ls-files", "--stage", "-z", "--", *paths), 1
+        else:
+            out, at = await self._git(repo, "ls-tree", "-z", ref, "--", *paths), 2
         entries = (entry.partition("\t") for entry in out.split("\0") if entry)
-        return {path: meta.split()[2] for meta, _, path in entries}
+        return {path: meta.split()[at] for meta, _, path in entries}
 
     async def _bring(self, run: DevRunRow, repo: RepoRow, branch: str) -> None:
         """Fetch `branch` of the repo's URL into the mirror, then into the clone's
@@ -539,6 +543,15 @@ class Workspaces:
         clone = self.folder(run.id).repo
         await self._check_clone(clone)
         return (clone / ".git" / "MERGE_HEAD").exists()
+
+    async def brought(self, run: DevRunRow) -> list[str]:
+        """The files that the merge in progress brings from the base branch, also the deleted ones;
+        none when there is no merge."""
+        if not await self.merging(run):
+            return []
+        repo = self.folder(run.id).repo
+        since = (await self._git(repo, "merge-base", "HEAD", "MERGE_HEAD")).strip()
+        return await self.changed_files(run, since, "MERGE_HEAD", deleted=True)
 
     async def abort_merge(self, run: DevRunRow) -> None:
         if await self.merging(run):

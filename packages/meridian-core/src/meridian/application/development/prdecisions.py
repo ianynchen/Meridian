@@ -5,6 +5,7 @@ whole change of the run. All decisions when the PR review ended with no full che
 from meridian.application.development.coding import CodingRun, first_line
 from meridian.application.development.decisionfindings import unsettled
 from meridian.application.development.decisionstep import NO_ANSWER, DecisionStep, full_left
+from meridian.application.development.integration import at_head
 from meridian.application.development.ports import NewEvent
 from meridian.application.development.prstep import PrStep, Stop
 from meridian.application.development.reviewsession import ReviewFailed
@@ -23,7 +24,7 @@ class PrDecisions(PrStep):
             # the owner pushed after the take, which cleared the ask: the next take checks the
             # new head
             event = NewEvent("meridian", "push", tip, {"outside": True})
-            await self._end(event, head_sha=tip, check_asked=True)
+            await self._end(event, head_sha=tip, check_asked=True, **at_head(run, tip))
             return
         coder = CodingRun(
             self._store, self._documents, self._declaration, run, repo, self._job,

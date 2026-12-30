@@ -328,14 +328,14 @@ async def record_answers(
     store: DevelopmentStore, run_id: UUID, outcome: FixOutcome, todo: Sequence[FindingRow],
     head: str, *, actor: str, round: int, clean: Callable[[str], str],
     answer: Callable[[FindingRow, str], Awaitable[tuple[bool, str, str]]] | None,
-    other: Taker | None = None,
+    other: Taker | None = None, hand_back: bool = True,
 ) -> set[UUID]:  # fmt: skip
     """The events of the fix answers of `todo`. A dispute of a reviewer or lens finding, of one in
     `JUDGED_BY_CHANGE` or of a decision finding gets `answer` (accepted, reason, the reviewer's
     actor); a dispute of another finding of code or of an owner's note, or any dispute with no
     `answer`, goes to the owner (`disputed`). A finding for the `other` agent of an integration run
-    stays open, with the reason, and belongs to that agent until it answers `fixed`. Returns the
-    fixed ids."""
+    stays open, with the reason, and belongs to that agent until it answers `fixed`. Without
+    `hand_back`, the caller ends the hand-overs of the fixed ones. Returns the fixed ids."""
     rows, fixed = {f.id: f for f in todo}, set[UUID]()
     for fid, (action, said) in outcome.answers.items():
         if (f := rows.get(fid)) is None:
@@ -344,7 +344,8 @@ async def record_answers(
         detail: dict[str, object] = {"finding": str(fid), "round": round}
         if action == "fixed":
             fixed.add(fid)
-            await end_hand_over(store, f)
+            if hand_back:
+                await end_hand_over(store, f)
             await store.add_event(run_id, NewEvent(actor, "fix", head, detail | {"commit": text}))
             continue
         if action == "other_agent":

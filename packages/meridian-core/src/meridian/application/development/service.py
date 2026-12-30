@@ -963,7 +963,9 @@ class DevelopmentService:
             run, read, job = await self._decision_pressed(tdd_id, work_order)
             f = await self._left_finding(run, finding_id)
             # the refusal first: a round never takes the open finding without it
-            await self._store.set_finding_detail(f.id, f.scenario, {**f.detail, "refused": True})
+            # with no `taker`: the agent that got the finding possibly cannot correct it
+            detail = {k: v for k, v in f.detail.items() if k != "taker"} | {"refused": True}
+            await self._store.set_finding_detail(f.id, f.scenario, detail)
             await self._store.set_finding(f.id, "open", stage="pr")
             event = NewEvent(actor.as_str(), "again", run.head_sha, {"finding": str(f.id)})
             await self._store.ask_round(run.id, event)

@@ -1,7 +1,7 @@
 """A fix round of one agent of an integration run (MERIDIAN-158): its session, its prompt, what it
 may change, and what the run keeps from it. The round itself is `CodingRun.fix`."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -31,22 +31,27 @@ class ProtectedChanged(Exception):
 
 
 async def next_turn(
-    ws: Workspaces, run: DevRunRow, findings: Sequence[FindingRow]
+    ws: Workspaces, run: DevRunRow, findings: Sequence[FindingRow], *, base: str | None = None
 ) -> tuple[Taker | None, list[FindingRow]]:
-    """The agent of the next round and its findings. A component run has one agent: None."""
+    """The agent of the next round and its findings. A component run has one agent: None. `base`:
+    the start of the run's own change (default: the run's base commit)."""
     if not is_integration(run):
         return None, list(findings)
-    assert run.base_sha is not None  # each run with a clone has it
-    changed = await ws.changed_files(run, run.base_sha, await ws.head(run), deleted=True)
+    base = base or run.base_sha
+    assert base is not None  # each run with a clone has it
+    changed = await ws.changed_files(run, base, await ws.head(run), deleted=True)
     protected = run.integration.protected if run.integration else ()
     return next_taker(findings, protected, product_changed(changed))
 
 
 async def with_tests(
-    ws: Workspaces, run: DevRunRow, record: IntegrationRecord, since: str, head: str
-) -> IntegrationRecord:
-    """`record` at `head`, with the files that the test agent committed after `since`."""
-    files = protected_of(await ws.changed_files(run, since, head))
+    ws: Workspaces, run: DevRunRow, record: IntegrationRecord, since: str, head: str,
+    brought: Collection[str] = (),
+) -> IntegrationRecord:  # fmt: skip
+    """`record` at `head`, with the files that the test agent committed after `since`, without those
+    that a merge `brought` from the base branch."""
+    changed = await ws.changed_files(run, since, head)
+    files = protected_of([p for p in changed if p not in brought])
     protected = tuple(dict.fromkeys((*record.protected, *files)))
     return replace(record, protected=protected, head=head)
 
@@ -62,17 +67,21 @@ def session_fields(run: DevRunRow, taker: Taker | None, session_id: str) -> dict
 @dataclass(frozen=True)
 class AgentRound:
     """`start`: the head at the start of the round; `before`: the blob ids of the protected files
-    there."""
+    there, or in the merge that Meridian began; `brought`: the files that this merge brings from the
+    base branch, which are not the work of the agent."""
 
     ws: Workspaces
     taker: Taker
     start: str
     before: Mapping[str, str]
+    brought: Collection[str] = ()
 
     @classmethod
     async def of(cls, ws: Workspaces, run: DevRunRow, taker: Taker, start: str) -> "AgentRound":
         assert run.integration is not None  # the first accepted report made it
-        return cls(ws, taker, start, await ws.blobs(run, start, run.integration.protected))
+        ref = None if await ws.merging(run) else start
+        before = await ws.blobs(run, ref, run.integration.protected)
+        return cls(ws, taker, start, before, await ws.brought(run))
 
     def session(self, run: DevRunRow) -> str | None:
         """The one that rounds 1 and 2 resume; None when the agent has none yet."""
@@ -107,7 +116,10 @@ class AgentRound:
                     " to the test agent."
                 )
             return wrong
-        changed = await self.ws.changed_files(run, self.start, head, deleted=True)
+        changed = [
+            p for p in await self.ws.changed_files(run, self.start, head, deleted=True)
+            if p not in self.brought
+        ]  # fmt: skip
         texts = {p: await self.ws.text_at(run, head, p) for p in break_paths(answer)}
         breaks = answer.get("breaks")
         given = {b["scenario"] for b in breaks} if isinstance(breaks, list) else set()
@@ -128,7 +140,7 @@ class AgentRound:
         assert run.integration is not None
         if self.taker == "corrector":
             return replace(run.integration, head=head)
-        return await with_tests(self.ws, run, run.integration, self.start, head)
+        return await with_tests(self.ws, run, run.integration, self.start, head, self.brought)
 
     async def _after(self, run: DevRunRow, head: str) -> dict[str, str]:
         return await self.ws.blobs(run, head, list(self.before))
