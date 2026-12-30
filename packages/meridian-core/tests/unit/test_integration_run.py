@@ -25,6 +25,7 @@ from meridian.application.development.ports import (
     DevRunRow,
     FindingRow,
 )
+from meridian.application.development.scenariodisputes import dispute_gap
 
 PROTECTED = ("tests/test_shop.py", "tests/data/orders.json", "compose.yaml")
 
@@ -234,3 +235,14 @@ def test_a_support_file_of_the_tests_is_for_tests_and_protected(path: str) -> No
 )
 def test_a_set_up_file_of_the_product_is_as_before(path: str, tests_may: bool) -> None:
     assert for_tests(path) is tests_may and protected_of([path]) == (() if tests_may else (path,))
+
+
+def test_the_question_of_a_dispute_has_the_words_of_both_agents() -> None:
+    row = finding(SCENARIO_TEST, scenario="SYS-1", taker="tester", handed_over="The fee is kept.")
+    assert dispute_gap([row]) is None
+    asked = dispute_gap([replace(row, state="disputed", dispute="The test is right.")])
+    assert asked is not None and asked["scenario"] == "SYS-1"
+    assert asked["question"].endswith(
+        "SYS-1 is red. The test agent says: The test is right. The correction agent says: The fee"
+        " is kept."
+    )

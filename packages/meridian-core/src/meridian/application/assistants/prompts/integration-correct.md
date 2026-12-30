@@ -1,8 +1,8 @@
 ---
 description: The prompt of a round of the correction agent of an integration run, in its own session or in a new one. It gives the findings, and the protected files that the agent cannot change.
-version: 3
+version: 4
 updated: 2026-12-29
-hash: 589bd398c08d
+hash: 51f0d93b0b01
 ---
 # Round $round of $cap: correct the product
 
@@ -102,7 +102,7 @@ the part "Services" of the system prompt.
 - The fix needs a change of a protected file, and the owner has nothing to decide: answer `other_agent`,
   and say why. Meridian gives it to the test agent. You can do this one time for each finding, and not for
   a finding that the other agent gave to you. These faults go to `other_agent`: a lint or type failure on a
-  line of a protected file, a wrong import, a wrong path of a test data file. Example: the test is red
+  line of a protected file, a wrong module name, a wrong path of a test data file. Example: the test is red
   because it reads `tests/data/order.json`, and the file is `tests/data/orders.json`. These go to the owner,
   so dispute them: an expected value that disagrees with the design, and a test that is not stable.
 

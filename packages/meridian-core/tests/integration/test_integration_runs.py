@@ -554,8 +554,12 @@ async def test_a_better_test_that_is_red_goes_to_the_correction_agent(full: Worl
         return answers(t, proof=changed["tests"], breaks=[RENAMED])
 
     weak = f"grep -q 'def price' {PRICE}"
-    script = turns(writes(TEST, turn=lambda: report(weak)), better, corrects)
-    run = await full.start(script)
+
+    async def later(t: Turn) -> EngineTurn:
+        assert (await full.sources())[SCENARIO_BREAK] == ["open"]  # it waits for a green test
+        return await corrects(t)
+
+    run = await full.start(turns(writes(TEST, turn=lambda: report(weak)), better, later))
     assert (run.state, run.rounds_pre) == ("pr_open", 2)
     assert full.agents == ["first", "tester", "corrector"]
     assert [f["source"] for f in found_in(full.prompts[0])] == [SCENARIO_TEST]
