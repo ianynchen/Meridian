@@ -1193,7 +1193,7 @@ async def test_a_round_that_breaks_a_scenario_gets_a_finding_before_the_push(
     assert "wrong price" in red.scenario
     assert (await ci.page())[1] == ["not_tried"]
     [_, re_review] = [a for a in ci.engine.asks if a.kind in ("review", "re_review")]
-    assert "The breaks that Meridian tried" not in re_review.prompt  # a test is red: none ran
+    assert "## The breaks that Meridian tried" not in re_review.prompt  # a test is red: none ran
 
     run = await ci.after(host)
     assert run.verdict == "checking" or run.rounds_post == 2
@@ -1216,7 +1216,7 @@ async def test_the_gate_of_a_repo_with_no_ci_runs_the_scenarios_after_the_pull_r
     # the head and the break, one time for each head
     assert (full.clone.parent / "calls").read_text() == "x\n" * 4
     [re_review] = [a for a in full.engine.asks if a.kind == "re_review"]
-    assert "The breaks that Meridian tried" in re_review.prompt
+    assert "## The breaks that Meridian tried" in re_review.prompt
 
 
 async def test_a_round_that_changes_a_protected_file_pushes_nothing(

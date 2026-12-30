@@ -895,13 +895,14 @@ The parts of a run. Each part has one input and one output:
    `scenariostep.py` (`scenario_step`) is the proof. Its input is the head, the tests and the breaks. It runs each test, and when all are green it
    makes each break in the clone (`Workspaces.lent`: the clone goes back to its head) and runs the test of that scenario again, which must be red.
    Its findings are a red test, a break that its test does not find, and a break that is not valid. It runs before the first review, after each
-   fix round, and in the gate, where it takes the place of the red proof. A result is kept for its head and report (`IntegrationRecord.step`), so a test
-   that is not stable cannot hide its own red result. `systemtests.py` (`SystemTests`) connects the step to the loop and to the fix round after the PR.
+   fix round, and in the gate, where it takes the place of the red proof. The finding of a red test keeps its head: at that head it stays
+   red, so a test that is not stable cannot hide its own red result. The exception is a finding with the owner's answer to a dispute. `systemtests.py` (`SystemTests`) connects the step to the loop and to the fix round after the PR.
    The two agents share the 5 rounds before the PR. An agent can give a finding to the other one, one time for each finding.
    `scenariodisputes.py`: a dispute about a red test stops the run before the PR and becomes a question on the TDD. After the PR it stays on the page of the PR.
    `dev_run.integration` (migration 0059, `IntegrationRecord`) keeps the protected files, the plan revision, the last head that Meridian checked, the
-   session of the correction agent and the last scenario step. After a stop or a failed session the clone goes back to that head.
-   A service that is missing (`ServicesMissing`) is no finding and uses no round.
+   session of the correction agent, and the head and the result of each break of the last scenario step (only for the page). After a stop or a
+   failed session, the next start puts the clone back to that head; after the PR, each round starts from the head of the PR.
+   A service that is missing (`ServicesMissing`) is no finding. After the PR, a round that it stops before an agent works does not count.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the
    test entries of the proof scenarios (`proof_tests`: each has the `command` of the agent's
