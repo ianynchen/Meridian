@@ -166,6 +166,13 @@ class SystemsService(ReposMixin, ModulesMixin, PlannedMixin):
                 return system, await self._store.repos()
         return None
 
+    async def repos_of(self, system_id: UUID) -> list[RepoRow]:
+        """The repos of the system's modules."""
+        repos = {r.id: r for r in await self._store.repos()}
+        members = set(await self._store.members(system_id))
+        held = {m.repo_id for m in await self._all_modules(repos) if m.id in members}
+        return [r for i, r in repos.items() if i in held]
+
     async def systems_text(self) -> str:
         """The systems with their members, and all repos, as the runs on a TDD get them
         (`model.systems_text`)."""

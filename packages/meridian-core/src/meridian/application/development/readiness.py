@@ -4,9 +4,11 @@ service reads the rows."""
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from meridian.application.development.integration import break_results, is_integration
 from meridian.application.development.ports import ACTIVE, CAP, DevRunRow
 from meridian.application.docmodel.placement import Placement, Step
 from meridian.application.docmodel.queue import INTEGRATION, Tier
@@ -22,9 +24,9 @@ GOING = frozenset({"waiting", "coding"})
 @dataclass(frozen=True)
 class Order:
     """A work order of a wave of the queue. `repo` is its component's repo, or why it has
-    none (None for an integration work order); `needs_ticket`: it has a ticket target and no
-    ticket there yet; `done`: its ticket reads done; `run`: its newest run; `waits`: why it is
-    in no wave (None: it is in one)."""
+    none (for an integration work order: `integration_repo`); `needs_ticket`: it has a ticket
+    target and no ticket there yet; `done`: its ticket reads done; `run`: its newest run; `waits`:
+    why it is in no wave (None: it is in one)."""
 
     plan_id: UUID
     component: str
@@ -32,7 +34,7 @@ class Order:
     title: str
     wave: int | None
     tier: Tier | None
-    repo: RepoRow | str | None
+    repo: RepoRow | str
     needs_ticket: bool
     done: bool
     run: DevRunRow | None
@@ -49,13 +51,16 @@ def lowest_wave(orders: Sequence[Order]) -> int | None:
     return min((o.wave for o in orders if o.wave is not None and not complete(o)), default=None)
 
 
+def by_hand(order: Order) -> bool:
+    """An integration work order with no repo: the owner builds it."""
+    return order.component == INTEGRATION and isinstance(order.repo, str)
+
+
 def to_start(orders: Sequence[Order], wave: int | None) -> list[Order]:
-    """The component work orders of `wave` that are not complete and have no run. A run whose
-    PR was closed on GitHub is not started again: the owner closes its ticket."""
+    """The work orders of `wave` that an agent can build, are not complete and have no run.
+    A run whose PR was closed on GitHub is not started again: the owner closes its ticket."""
     return [
-        o
-        for o in orders
-        if o.wave == wave and o.component != INTEGRATION and not complete(o) and o.run is None
+        o for o in orders if o.wave == wave and not by_hand(o) and not complete(o) and o.run is None
     ]
 
 
@@ -88,7 +93,7 @@ def start_reason(
         return f"A run of wave {wave} is going"
     todo = to_start(orders, wave)
     if not todo:
-        open_ = [o for o in orders if o.wave == wave and o.component != INTEGRATION]
+        open_ = [o for o in orders if o.wave == wave and not by_hand(o)]
         if any(not complete(o) for o in open_):
             return f"Each work order of wave {wave} has a run"
         return f"Wave {wave} has no work order that an agent can build"
@@ -100,9 +105,7 @@ def start_reason(
     return None
 
 
-def _repo_reason(repo: RepoRow | str | None, hosts: Collection[str]) -> str | None:
-    if repo is None:  # not a component work order: never started
-        return None
+def _repo_reason(repo: RepoRow | str, hosts: Collection[str]) -> str | None:
     if isinstance(repo, str):
         return repo
     if repo.check_confirmed_at is None:
@@ -129,6 +132,16 @@ def component_repo(component: str, place: Placement, repos: Sequence[RepoRow]) -
         return f"{name} names no repo"
     row = next((r for r in repos if r.name == repo), None)
     return row or f"The repo {repo} of {name} is not in Systems"
+
+
+def integration_repo(place: Placement, repos: Sequence[RepoRow]) -> RepoRow | str:
+    """The one repo of the TDD's system, with each component in it, or why an integration
+    work order has none. `repos`: the repos of the system."""
+    if len(repos) > 1:
+        return "the system has more than one repo"
+    found = [component_repo(c.id, place, repos) for c in place.components]
+    why = next((r for r in found if isinstance(r, str)), None)
+    return why or (repos[0] if repos else "the system has no repo")
 
 
 def ssh_host(url: str) -> str | None:
@@ -158,7 +171,7 @@ def repo_path(url: str) -> tuple[str, str]:
 def tag(
     run: DevRunRow | None,
     *,
-    integration: bool = False,
+    by_hand: str | None = None,
     done: bool = False,
     waits: int | None = None,
     profile: str | None = None,
@@ -166,6 +179,7 @@ def tag(
     queued: bool = True,
     gate_only: bool = False,
     skips_check: bool = False,
+    corrects: Literal["code", "test"] | None = None,
 ) -> Tag:
     """The state tag of a work order and the line under it. `waits`: the lowest wave that is
     not complete, when the work order is in a later one; `profile`: of a coding run's session
@@ -173,34 +187,41 @@ def tag(
     so the wave waits for the ticket of its `closed` run. A `fixing` run's round is `rounds_pre`, which
     counts the round from its start, or `rounds_post` after the PR; `gate_only`: the pass
     that runs only the gate on a new head, which is not a round; `skips_check`: the newest press
-    was "Start without the check"."""
+    was "Start without the check"; `corrects`: what the agent of an integration run's round works
+    on, when its session is open."""
     state = None if run is None else run.state
     if state == "merged":
         return Tag("ok", "merged")
     if done and state not in ACTIVE:
         return Tag("ok", "done outside Meridian")
     if run is None:
-        if integration:
-            return Tag("none", "not built yet", "integration work orders are built by hand")
+        if by_hand is not None:
+            return Tag("none", "not built yet", f"built by hand: {by_hand}")
         return Tag("none", "not started", None if waits is None else f"waits for wave {waits}")
     if state == "waiting":
         return Tag("none", "waiting for a slot", "Development is paused" if paused else None)
     if state == "coding":
         if run.base_sha is None and not skips_check:  # no session yet
             return Tag("work", "coding", f"the check command runs on {run.base_ref} first")
+        if is_integration(run):
+            return Tag("work", "coding", "the test agent")
         return Tag("work", "coding", " · ".join(p for p in (run.tier_now, profile) if p))
     if state == "coded":
         return Tag("work", "coded", "waits for a slot for the review")
     if state == "review":
+        if is_integration(run) and break_results(run) is None:
+            return Tag("work", "review", "the scenarios run")
         return Tag("work", "review", f"round {run.rounds_pre} of {CAP}" if run.rounds_pre else None)
     if state == "fixing":
         if run.pr_number is not None:  # a round after the PR
             if gate_only:
                 return Tag("work", "fixing", "the gate on the new head")
-            return Tag(
-                "work", "fixing", f"round {run.rounds_post} of {CAP} after the PR · {run.tier_now}"
-            )
-        return Tag("work", "fixing", f"round {run.rounds_pre} of {CAP} · {run.tier_now}")
+            count = f"round {run.rounds_post} of {CAP} after the PR"
+        else:
+            count = f"round {run.rounds_pre} of {CAP}"
+        if corrects is not None:
+            return Tag("work", "fixing", f"corrects the {corrects} · {count}")
+        return Tag("work", "fixing", f"{count} · {run.tier_now}")
     if state == "gate":
         return Tag("work", "gate", "the checks and the scans")
     if state == "pr_review":

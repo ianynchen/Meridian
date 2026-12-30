@@ -22,8 +22,10 @@ import {
   type WorkOrder,
   walkGroups,
   who,
+  whyLine,
 } from "@/lib/workOrder";
 import { useActions } from "./Actions";
+import { Breaks } from "./Breaks";
 import { Decisions } from "./Decisions";
 
 type Finding = WorkOrder["findings"][number];
@@ -135,6 +137,9 @@ function FindingView({ f, historyOpen }: { f: Finding; historyOpen: boolean }) {
       )}
       {f.quote && <pre className="wo-quote">{f.quote}</pre>}
       <p>{f.scenario}</p>
+      {f.handed_over && (
+        <p className="wo-refused">Given to the other agent: {f.handed_over}</p>
+      )}
       <Proof f={f} />
       {f.history.length > 0 && (
         <details open={historyOpen}>
@@ -186,6 +191,7 @@ function Head({
   );
   const waiting = waitingLine(v.decisions);
   const changed = changedLine(v);
+  const why = whyLine(v);
   const ticketError = ticketErrorLine(v);
   const checkOutput = baseCheckOutput(v);
   return (
@@ -207,9 +213,9 @@ function Head({
           {mergeButton}
         </div>
       </div>
-      {v.state === "failed" && v.tag.why && (
+      {why && (
         <p className="lead dev">
-          <span className="why">{v.tag.why}</span>
+          <span className="why">{why}</span>
         </p>
       )}
       {changed && <p className="lead">{changed}</p>}
@@ -593,6 +599,7 @@ function WorkOrderPage() {
       <Brief v={view} />
       <Walk v={view} />
       <Findings v={view} />
+      <Breaks breaks={view.breaks} />
       {view.calls.length > 0 && (
         <>
           <h2>Design calls the agent made</h2>

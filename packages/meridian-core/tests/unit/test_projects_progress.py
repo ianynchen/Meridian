@@ -246,6 +246,13 @@ CASES = {
         {"ready": step("Build WO-INT-01 by hand", wo="WO-INT-01"), "orders": 7,
          "orders_done": 6},
     ),
+    "integration-with-repo": (
+        facts(queue=standing(
+            0, order("INT-01", component="integration", unstarted=True),
+            start=StartButton(1, False, Step("Confirm the check")),
+        )),
+        {"ready": step("Confirm the check")},
+    ),
     "start-why": (
         facts(queue=standing(0, order(1, unstarted=True), start=StartButton(1, False, Step("Confirm the check")))),
         {"ready": step("Confirm the check")},

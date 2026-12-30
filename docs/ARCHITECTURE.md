@@ -800,7 +800,7 @@ The parts of a run. Each part has one input and one output:
    an unpaused queue to `coding`. It does this only when fewer than `parallel` runs are
    `coding`, so two callers never pass the limit. Each run is a background task. A poll (every
    60 s) stops a run whose work order left the plan. It also starts the next wave when one
-   completes. A design gap becomes a blocking item on the low-level TDD (`raise_items`, author
+   completes. A design gap becomes a blocking item on the low-level TDD, or on the TDD for an integration run (`raise_items`, author
    `agent:coder`). The final state write is tried again until it lands. At `meridian serve`
    start and stop, each `coding` run becomes `interrupted`.
 6. **Review and gate** (MERIDIAN-154). `findings.py`: the findings of a run and
@@ -885,6 +885,24 @@ The parts of a run. Each part has one input and one output:
    Meridian for the runs that a hard stop left, Meridian removes the containers, networks, volumes and built images of the Compose project
    `meridian-run-<run id>`, and nothing else: a pulled image stays. The next pass of a run waits for this. The gate does the same before its checks, and before each command of the red
    proof on the new and on the old code: a proof starts with nothing that an earlier command left. It gets this as one callable (`fresh`) and knows no Docker.
+   **An integration run** (MERIDIAN-158). A run of an integration work order uses the same states, loop, gate and poll. It has two agents
+   with the verb `code`, and a session for each. The test agent did not write the code. It writes one system test for each `proof` scenario, and one
+   break: a small change of the product code that the test must find. The correction agent changes the product code. `integration.py` has the
+   rules, with no store and no clone: which files each agent may change (`for_tests`, `protected_of`), and which agent has the next round (`next_taker`;
+   the test agent goes first). `agentround.py` (`AgentRound`) is one fix round of one agent: its session, its prompt and the check of its files.
+   The protected files are the files that the test agent committed, but not manifests, lock files and the configuration of the checks. Code compares their
+   blob ids before and after each round of the correction agent.
+   `scenariostep.py` (`scenario_step`) is the proof. Its input is the head, the tests and the breaks. It runs each test, and when all are green it
+   makes each break in the clone (`Workspaces.lent`: the clone goes back to its head) and runs the test of that scenario again, which must be red.
+   Its findings are a red test, a break that its test does not find, and a break that is not valid. It runs before the first review, after each
+   fix round, and in the gate, where it takes the place of the red proof. The finding of a red test keeps its head: at that head it stays
+   red, so a test that is not stable cannot hide its own red result. The exception is a finding with the owner's answer to a dispute. `systemtests.py` (`SystemTests`) connects the step to the loop and to the fix round after the PR.
+   The two agents share the 5 rounds before the PR. An agent can give a finding to the other one, one time for each finding.
+   `scenariodisputes.py`: a dispute about a red test stops the run before the PR and becomes a question on the TDD. After the PR it stays on the page of the PR.
+   `dev_run.integration` (migration 0059, `IntegrationRecord`) keeps the protected files, the plan revision, the last head that Meridian checked, the
+   session of the correction agent, and the head and the result of each break of the last scenario step (only for the page). After a stop or a
+   failed session, the next start puts the clone back to that head; after the PR, each round starts from the head of the PR.
+   A service that is missing (`ServicesMissing`) is no finding. After the PR, a round that it stops before an agent works does not count.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the
    test entries of the proof scenarios (`proof_tests`: each has the `command` of the agent's

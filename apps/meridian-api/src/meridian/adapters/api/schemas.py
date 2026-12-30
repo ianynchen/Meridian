@@ -1387,6 +1387,18 @@ class WorkFindingOut(BaseModel):
     history: list[HistoryOut]
     proof: ProofOut | None  # None: not proven by a run
     proof_refused: str | None  # why the proof did not pass the check
+    handed_over: str | None  # why an agent of an integration run gave it to the other one
+
+
+class BreakOut(BaseModel):
+    """A change of the code that the system test of `scenario` must find."""
+
+    scenario: str
+    path: str
+    old: str
+    new: str
+    why: str
+    result: Literal["found", "not_found", "not_tried"] | None  # None: no result yet
 
 
 class EventOut(BaseModel):
@@ -1445,6 +1457,7 @@ class DecisionFindingOut(BaseModel):
     dispute: str | None
     answer: str | None  # the reviewer's, to the dispute
     waits: bool  # for the person; else the agent acts first
+    handed_over: str | None  # as in `WorkFindingOut`
 
 
 class DecisionsOut(BaseModel):
@@ -1494,6 +1507,7 @@ class WorkOrderOut(BaseModel):
     findings: list[WorkFindingOut]
     unchecked: dict[str, list[str]]  # by lens, of the last review
     calls: list[str]
+    breaks: list[BreakOut] | None  # of an integration run; null: a component run
     gate: dict[str, Any] | None
     gate_sha: str | None
     events: list[EventOut]  # newest first

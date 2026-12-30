@@ -2,7 +2,7 @@
 runs: one `dev_run` for each work order that a coding agent works on, and its append-only
 `dev_event` trail."""
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Protocol
@@ -37,6 +37,10 @@ RED_PROOF = "gate:red-proof"
 PROOF_COMMAND = "gate:proof-command"
 #: The source of a planted bug that no test caught.
 PLANTED_BUG = "gate:planted-bug"
+#: The sources of the scenario step of an integration run: a system test that is red, and a
+#: break that its test does not find or that is not valid any more.
+SCENARIO_TEST = "gate:scenario-test"
+SCENARIO_BREAK = "gate:scenario-break"
 #: The findings of code whose dispute the reviewer answers from the run's own change.
 JUDGED_BY_CHANGE = frozenset({RED_PROOF, PLANTED_BUG})
 #: The source of a finding of the decision check.
@@ -88,6 +92,33 @@ class NewEvent:
     detail: Mapping[str, object] = field(default_factory=dict)
 
 
+#: What a scenario step gave for a break. "not_tried": a system test is red, or the break is not
+#: valid any more.
+BreakResult = Literal["found", "not_found", "not_tried"]
+
+
+@dataclass(frozen=True)
+class StepResult:
+    """The last scenario step that ended: its head, and the result of the break of each scenario."""
+
+    head: str
+    breaks: Mapping[str, BreakResult]
+
+
+@dataclass(frozen=True)
+class IntegrationRecord:
+    """What an integration run keeps from its first accepted report: the files that only the test
+    agent may change, the plan revision of the last accepted report, the head that Meridian
+    checked last, the session of the correction agent, and the last scenario step of this report
+    (None: no step ended)."""
+
+    protected: tuple[str, ...]
+    plan_revision_id: UUID
+    head: str
+    corrector_session: str | None = None
+    step: StepResult | None = None
+
+
 @dataclass(frozen=True)
 class DevRunRow:
     id: UUID
@@ -132,6 +163,7 @@ class DevRunRow:
     asked: bool = False  # the owner asked for a round, also past `CAP`; the taker clears it
     decisions_sha: str | None = None  # the head of the last full check against the decisions
     check_asked: bool = False  # a check is due; the taker clears it
+    integration: IntegrationRecord | None = None  # None: also for each component run
 
 
 @dataclass(frozen=True)
@@ -193,6 +225,10 @@ class DevelopmentDocuments(Protocol):
 
     async def document(self, document_id: UUID) -> DocumentRow:
         """The document's row, for the parents and the titles."""
+        ...
+
+    async def children_of(self, document_id: UUID) -> list[DocumentRow]:
+        """The document's children, in the order they were made."""
         ...
 
     async def document_view(self, document_id: UUID) -> DocumentView:
@@ -282,7 +318,7 @@ class DevelopmentStore(Protocol):
         finding as it was."""
         ...
 
-    async def take_waiting(self, parallel: int) -> DevRunRow | None:
+    async def take_waiting(self, parallel: int, *, skip: Collection[UUID] = ()) -> DevRunRow | None:
         """When fewer than `parallel` runs (of all queues) are in `ACTIVE`, the oldest run of a
         queue that is not paused moves, in this order: a `pr_open` run due for its PR review (a
         `pr_number`, `pr_review_sha` NULL, no `failed` event with `detail.pr_review` for its
@@ -301,7 +337,7 @@ class DevelopmentStore(Protocol):
         `pr_open` run that waits on you (a `passes` or `has_issues` verdict for its `head_sha`,
         nothing else due, not `check_asked`, `brief_sha` not its `head_sha`, no `failed` event with
         `detail.brief` for its `head_sha`) becomes `pr_brief` (`rounds_post` stays).
-        Two callers never take one run or pass the limit."""
+        Two callers never take one run or pass the limit. A run in `skip` is not taken."""
         ...
 
     async def change_run(

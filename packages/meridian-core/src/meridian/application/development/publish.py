@@ -6,7 +6,9 @@ import logging
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
+from meridian.application.development.integration import is_integration, product_changed
 from meridian.application.development.ports import (
+    SCENARIO_TEST,
     CodeHost,
     DevelopmentStore,
     DevRunRow,
@@ -43,12 +45,20 @@ def pr_body(
     findings: Sequence[FindingRow],
     link: str,
     run_id: UUID,
+    defects: Sequence[FindingRow] = (),
+    integration: bool = False,
 ) -> str:
     """The PR description. The agent's texts are cleaned; it ends with the key line. The open
-    findings are those in `FOR_OWNER`, each with its dispute and the reviewer's answer."""
+    findings are those in `FOR_OWNER`, each with its dispute and the reviewer's answer. `defects`: the
+    red system tests that a change of the product made green. `integration`: the report is of the
+    test agent, from before the corrections, so it can call a test red that is green now."""
     raw = report.get("calls")
     calls = [str(c) for c in raw] if isinstance(raw, list) else []
     goal = _text(order.get("goal") or "")
+    summary, made = "Summary by the coding agent", "Calls the agent made"
+    if integration:
+        summary = "Summary by the test agent, before the corrections"
+        made = "Calls of the test agent, before the corrections"
     parts = [
         f"## {_text(order.get('id', ''))}: {_text(order.get('title', ''))}",
     ]
@@ -57,10 +67,18 @@ def pr_body(
     parts += [
         f"## Proof\n\n{proof.strip()}",
         f"## Pre-PR review\n\n{review.strip()}",
-        f"## Summary by the coding agent\n\n{_text(report.get('summary', ''))}",
+        f"## {summary}\n\n{_text(report.get('summary', ''))}",
     ]
+    if defects:
+        # no code format: GitHub makes a link only of a bare commit
+        lines = [
+            f"- {_text(f.detail['scenario'])}: corrected in {str(f.closed_sha)[:7]}"
+            for f in defects
+        ]
+        found = "\n".join(dict.fromkeys(lines))
+        parts.append(f"## Defects that the system tests found\n\n{found}")
     if calls:
-        parts.append("## Calls the agent made\n\n" + "\n".join(f"- {_text(c)}" for c in calls))
+        parts.append(f"## {made}\n\n" + "\n".join(f"- {_text(c)}" for c in calls))
     if spec:
         rows = (f"- {'met' if e.met else 'NOT MET'} {e.ref}: {_text(e.note)}" for e in spec)
         parts.append("## Spec coverage\n\n" + "\n".join(rows))
@@ -85,6 +103,20 @@ def _finding(f: FindingRow) -> str:
         f"  - {k}: {_text(v)}" for k, v in (("Dispute", f.dispute), ("Answer", f.answer)) if v
     ]
     return "\n".join(lines)
+
+
+async def _defects(
+    workspaces: Workspaces, run: DevRunRow, findings: Sequence[FindingRow]
+) -> list[FindingRow]:
+    """The corrected red system tests. A repair of the test alone is no defect of the product. One that
+    closed with the owner's answer has no commit: a test that is red again has its own finding."""
+    return [
+        f for f in findings
+        if f.source == SCENARIO_TEST and f.state == "fixed" and f.raised_sha and f.closed_sha
+        and product_changed(
+            await workspaces.changed_files(run, f.raised_sha, f.closed_sha, deleted=True)
+        )
+    ]  # fmt: skip
 
 
 async def publish(
@@ -118,6 +150,7 @@ async def publish(
         body = pr_body(
             order=order, proof=proof, report=report, review=review, spec=spec,
             findings=findings, link=link, run_id=run.id,
+            defects=await _defects(workspaces, run, findings), integration=is_integration(run),
         )  # fmt: skip
         title = f"{_text(order.get('id', ''))}: {_text(order.get('title', ''))}"
         pull = await host.open_pull(

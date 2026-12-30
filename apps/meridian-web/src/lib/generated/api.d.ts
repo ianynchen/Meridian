@@ -2033,6 +2033,24 @@ export interface components {
             /** Markdown */
             markdown: string | null;
         };
+        /**
+         * BreakOut
+         * @description A change of the code that the system test of `scenario` must find.
+         */
+        BreakOut: {
+            /** New */
+            new: string;
+            /** Old */
+            old: string;
+            /** Path */
+            path: string;
+            /** Result */
+            result: ("found" | "not_found" | "not_tried") | null;
+            /** Scenario */
+            scenario: string;
+            /** Why */
+            why: string;
+        };
         /** BriefDecisionOut */
         BriefDecisionOut: {
             /** Background */
@@ -2293,6 +2311,8 @@ export interface components {
             decision_id: string;
             /** Dispute */
             dispute: string | null;
+            /** Handed Over */
+            handed_over: string | null;
             /**
              * Id
              * Format: uuid
@@ -5182,6 +5202,8 @@ export interface components {
         };
         /** WorkFindingOut */
         WorkFindingOut: {
+            /** Handed Over */
+            handed_over: string | null;
             /** History */
             history: components["schemas"]["HistoryOut"][];
             /**
@@ -5230,6 +5252,8 @@ export interface components {
             base_sha: string | null;
             /** Branch */
             branch: string;
+            /** Breaks */
+            breaks: components["schemas"]["BreakOut"][] | null;
             brief: components["schemas"]["BriefOut"] | null;
             /** Brief Due */
             brief_due: boolean;

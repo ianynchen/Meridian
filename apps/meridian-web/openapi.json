@@ -241,6 +241,57 @@
         "title": "BlockOut",
         "type": "object"
       },
+      "BreakOut": {
+        "description": "A change of the code that the system test of `scenario` must find.",
+        "properties": {
+          "new": {
+            "title": "New",
+            "type": "string"
+          },
+          "old": {
+            "title": "Old",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "found",
+                  "not_found",
+                  "not_tried"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario",
+          "path",
+          "old",
+          "new",
+          "why",
+          "result"
+        ],
+        "title": "BreakOut",
+        "type": "object"
+      },
       "BriefDecisionOut": {
         "properties": {
           "background": {
@@ -984,6 +1035,17 @@
             ],
             "title": "Dispute"
           },
+          "handed_over": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handed Over"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1034,7 +1096,8 @@
           "scenario",
           "dispute",
           "answer",
-          "waits"
+          "waits",
+          "handed_over"
         ],
         "title": "DecisionFindingOut",
         "type": "object"
@@ -9243,6 +9306,17 @@
       },
       "WorkFindingOut": {
         "properties": {
+          "handed_over": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handed Over"
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/HistoryOut"
@@ -9366,7 +9440,8 @@
           "open",
           "history",
           "proof",
-          "proof_refused"
+          "proof_refused",
+          "handed_over"
         ],
         "title": "WorkFindingOut",
         "type": "object"
@@ -9391,6 +9466,20 @@
           "branch": {
             "title": "Branch",
             "type": "string"
+          },
+          "breaks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BreakOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Breaks"
           },
           "brief": {
             "anyOf": [
@@ -9735,6 +9824,7 @@
           "findings",
           "unchecked",
           "calls",
+          "breaks",
           "gate",
           "gate_sha",
           "events",
@@ -9752,7 +9842,7 @@
   },
   "info": {
     "title": "Meridian",
-    "version": "0.19.0"
+    "version": "0.20.0"
   },
   "openapi": "3.1.0",
   "paths": {

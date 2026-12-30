@@ -76,7 +76,7 @@ def test_each_entry_of_the_queue_is_there() -> None:
         ("WO-3", None, False, True),  # a queue built again keeps what is done
     ]
     assert [o.run for o in orders] == [merged, None, None, None]
-    assert [o.repo for o in orders] == [API, API, None, API]
+    assert [o.repo for o in orders] == [API] * 4
 
 
 @pytest.mark.parametrize(
@@ -123,6 +123,32 @@ def test_an_order_that_needs_a_waiting_one_has_the_cause_of_that_one() -> None:
     orders = queue_orders(replace(given, queue=queue), [merged], lambda _: False)
     cause = "no flow builds CON-1.refund in Api"
     assert [o.waits for o in orders] == [cause, *[f"it needs WO-1, which waits: {cause}"] * 2]
+
+
+@pytest.mark.parametrize("members", [True, False])
+def test_an_integration_order_of_two_repos_has_no_repo(members: bool) -> None:
+    """The second repo comes from a module of the system, or from a component of the TDD."""
+    web = replace(API, id=uuid4(), name="web")
+    given = read(entry(INTEGRATION, "IWO-1", 1))
+    system = SystemRow(uuid4(), "Shop", None, NOW)
+    given = replace(given, found=(system, [API, web]))
+    if members:
+        given = replace(given, system_repos=[web])
+    else:
+        other = Component(C2, "Web", None, None, "web", None)
+        given = replace(
+            given, place=replace(given.place, components=[*given.place.components, other])
+        )
+    [order] = queue_orders(given, [], lambda _: False)
+    assert order.repo == "the system has more than one repo"
+
+
+def test_a_repo_of_another_system_does_not_count() -> None:
+    web = replace(API, id=uuid4(), name="web")
+    given = read(entry(INTEGRATION, "IWO-1", 1))
+    given = replace(given, found=(SystemRow(uuid4(), "Shop", None, NOW), [API, web]))
+    [order] = queue_orders(replace(given, system_repos=[API]), [], lambda _: False)
+    assert order.repo == API
 
 
 def test_the_standing_of_an_order() -> None:

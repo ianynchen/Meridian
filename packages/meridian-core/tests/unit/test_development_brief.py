@@ -1,11 +1,11 @@
 """The brief of a coding run: the one file that holds all that the agent may build from."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 
-from meridian.application.development.brief import brief, built_sections
+from meridian.application.development.brief import brief, built_sections, review_questions
 from meridian.application.development.workspace import NO_ACCESS, Access
 from meridian.application.docmodel import load_declaration
 from meridian.domain.authoring import StoredContent
@@ -475,3 +475,180 @@ def test_the_open_deferrals_are_known_exceptions_of_the_decisions_in_force() -> 
     assert held.index("The work must obey each decision.") < held.index("### Known exceptions")
     assert "Leave this code as it is." in held.rsplit("````", 1)[1]  # the rule is not in the fence
     assert "exception" not in body() and "Leave this code" not in body()
+
+
+# ---- an integration work order
+
+TDD = content(
+    "tdd",
+    "SHOP",
+    {
+        "key-flows": (
+            {
+                "id": "FLOW-SHOP-01",
+                "name": "Buy",
+                "uses": ["CON-SHOP-01.price"],
+                "steps": "Orders asks Billing for the price.",
+            },
+            {
+                "id": "FLOW-SHOP-02",
+                "name": "Refund",
+                "uses": ["CON-SHOP-01.refund"],
+                "steps": "Billing keeps the fee.",
+            },
+            {
+                "id": "FLOW-SHOP-03",
+                "name": "Report",
+                "uses": ["CON-SHOP-01.list"],
+                "steps": "The flow of the other order.",
+            },
+        ),
+        "contracts": (
+            {
+                "id": "CON-SHOP-01",
+                "name": "Prices",
+                "operations": [{"name": "price", "output": "The price in cents."}],
+            },
+            {"id": "CON-SHOP-02", "name": "The contract of no flow", "operations": []},
+        ),
+    },
+)
+
+
+def scenario(n: int, components: list[str], **over: object) -> dict:
+    return {
+        "id": f"SYS-SHOP-0{n}",
+        "name": f"Scenario {n}",
+        "flows": [f"FLOW-SHOP-0{n}"],
+        "criteria": [],
+        "components": components,
+        "given": f"Given {n}.",
+        "steps": f"Steps {n}.",
+        "expected": f"Expected {n}.",
+    } | over
+
+
+INTEGRATION_ORDER = {
+    "id": "IWO-SHOP-01",
+    "title": "Buy and refund",
+    "goal": "A buyer gets the money back.",
+    "proof": ["SYS-SHOP-01", "SYS-SHOP-02"],
+    "waits": ["WO-LIB3-01"],
+    "depends_on": [],
+}
+INTEGRATION_PLAN = content(
+    "integration-plan",
+    "SHOP",
+    {
+        "integration-summary": (
+            {"goal": "The shop sells.", "environment": "With PostgreSQL.", "checks": ["make e2e"]},
+        ),
+        "system-scenarios": (
+            scenario(1, ["COMP-SHOP-01", "COMP-SHOP-02"], criteria=["AC-LIB3-001.1"]),
+            scenario(2, ["COMP-SHOP-02"]),
+            scenario(3, ["COMP-SHOP-03"]),
+        ),
+        "integration-work-orders": (INTEGRATION_ORDER,),
+    },
+)
+SYSTEM = {
+    "tdd": TDD,
+    "frd": FRD,
+    "low-level-tdd-COMP-SHOP-01": LOW,
+    "low-level-tdd-COMP-SHOP-02": LOW,
+}
+
+
+def integration(**over: Any) -> str:
+    fields: dict[str, Any] = {"base_branch": "main", "check_command": "make test"}
+    return brief(D, INTEGRATION_ORDER, INTEGRATION_PLAN, SYSTEM, **(fields | over))
+
+
+def test_the_brief_of_an_integration_work_order_has_each_part() -> None:
+    text = integration(answers=(("Which fee?", "1.50."),), decisions=["- a: b (context: c)"])
+    assert text.startswith("# IWO-SHOP-01: Buy and refund\n")
+    assert [h for h in text.splitlines() if h.startswith("## ")] == [
+        "## Work order",
+        "## Scenarios",
+        "## Key flows",
+        "## Contracts",
+        "## Criteria",
+        "## Integration Summary",
+        "## Rules of the run",
+        "## Checks",
+        "## Answers",
+        "## Decisions in force",
+    ]
+    assert "Not found" not in text
+    scenarios = part(text, "Scenarios")
+    for n in (1, 2):
+        for field in ("Given", "Steps", "Expected"):
+            assert f"{field} {n}." in scenarios
+    flows = part(text, "Key flows")
+    assert "Orders asks Billing for the price." in flows and "Billing keeps the fee." in flows
+    assert "`low-level-tdd-COMP-SHOP-02.md`" in flows
+    assert "refuse" in part(text, "Criteria")
+    summary = part(text, "Integration Summary")
+    assert "The shop sells." in summary and "With PostgreSQL." in summary
+    for other in ("SYS-SHOP-03", "FLOW-SHOP-03", "The flow of the other order."):
+        assert other not in text
+
+
+def test_the_brief_of_an_integration_run_has_the_contracts_of_its_flows() -> None:
+    # the reviewer has only the clone and the brief: it must see which side of a contract is wrong
+    def low(contract: str, detail: str) -> StoredContent:
+        item = {"id": "CD-BILL-01", "contract": contract, "operations": [], "detail": detail}
+        return content("low-level-tdd", "BILL", {"contract-details": (item,)})
+
+    documents = SYSTEM | {
+        "low-level-tdd-COMP-SHOP-01": low("CON-SHOP-01", "An integer, never a float."),
+        "low-level-tdd-COMP-SHOP-02": low("CON-SHOP-02", "The detail of no flow."),
+    }
+    text = brief(D, INTEGRATION_ORDER, INTEGRATION_PLAN, documents, base_branch="main",
+                 check_command=None)  # fmt: skip
+    contracts = part(text, "Contracts")
+    assert contracts.count("The price in cents.") == 1 and "An integer, never a float." in contracts
+    assert "of no flow" not in text
+
+
+def test_the_checks_of_an_integration_work_order_come_from_the_summary() -> None:
+    checks = part(integration(), "Checks")
+    assert "`make test`" in checks and "- `make e2e`" in checks
+
+
+def test_the_rules_of_an_integration_run_keep_the_two_agents_apart() -> None:
+    rules = " ".join(part(integration(), "Rules of the run").split())
+    assert "The test agent changes only files that are for tests." in rules
+    assert "The correction agent" in rules and "changes no protected file" in rules
+    assert "write a failing test" not in rules
+
+
+def test_an_id_that_a_system_scenario_names_and_no_document_holds_is_not_found() -> None:
+    text = brief(D, INTEGRATION_ORDER, INTEGRATION_PLAN, {}, base_branch="main", check_command=None)
+    assert "Not found: FLOW-SHOP-01" in part(text, "Key flows")
+    assert "Not found: AC-LIB3-001.1" in part(text, "Criteria")
+
+
+def test_only_an_integration_plan_has_questions_for_the_review() -> None:
+    [asked] = review_questions(D, INTEGRATION_PLAN)["Questions for the review"]
+    questions = " ".join(asked.split())
+    for question in (
+        "Is each component of the scenario real?",
+        "Does the expected value come from the scenario?",
+        'When this brief has the part "The breaks that Meridian tried": does the break change what',
+        "change how a protected test runs",
+    ):
+        assert question in questions
+    assert "Questions for the review" not in integration()
+    assert review_questions(D, plan([])) == {}
+
+
+@pytest.mark.parametrize("base_check", ["passed", "skipped"])
+def test_the_checks_of_an_integration_run_permit_a_red_system_test(
+    base_check: Literal["passed", "skipped"],
+) -> None:
+    checks = " ".join(part(integration(base_check=base_check), "Checks").split())
+    assert "`make test` " + {"passed": "It passed", "skipped": "The owner"}[base_check] in checks
+    assert "A system test that shows a defect can make it red" in checks
+    assert "It must be green at the end of your work" not in checks
+    assert "A failure now comes from your change" not in checks

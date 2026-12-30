@@ -20,8 +20,17 @@ from uuid import UUID, uuid4
 import pytest
 from metric_recorder import MetricRecorder
 from test_development_store import make_tdd, new_run
-from test_integration_plan_checks import IWO, W1B, Integration, design  # noqa: F401
-from test_low_level_state import C1, service  # noqa: F401
+from test_frd import accept_all, latest
+from test_integration_plan_checks import (  # noqa: F401
+    IWO,
+    SYS,
+    W1B,
+    Integration,
+    design,
+    reviewed_all,
+)
+from test_low_level_state import C1, C2, service  # noqa: F401
+from test_tdd_ratify import add, ratify
 from test_ticket_service import Hub, drop, hub, press, queued, shop, systems, tickets  # noqa: F401
 from test_work_queue_service import W1, W2, W3
 
@@ -55,7 +64,7 @@ from meridian.application.development.ports import (
     PullText,
 )
 from meridian.application.development.readiness import NOT_SET_UP
-from meridian.application.development.report import FIX_SCHEMA, SCHEMA, FixOutcome
+from meridian.application.development.report import FIX_SCHEMA, SCHEMA, TESTER_SCHEMA, FixOutcome
 from meridian.application.development.review import (
     BRIEF_SCHEMA,
     LENS_SCHEMA,
@@ -66,6 +75,7 @@ from meridian.application.development.review import (
 )
 from meridian.application.development.service import (
     CLOSE_PR,
+    LEFT,
     DevelopmentLocked,
     DevelopmentRefused,
     DevelopmentService,
@@ -81,7 +91,8 @@ from meridian.application.development.settings import (
 from meridian.application.development.verdict import counted
 from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel import load_declaration
-from meridian.application.identity import operator
+from meridian.application.identity import agent, operator
+from meridian.application.ports import RepoRow
 from meridian.application.systems.service import SystemsService, Tag
 from meridian.application.tickets.service import TicketService
 
@@ -209,6 +220,15 @@ async def good(t: Turn) -> EngineTurn:
     if t.session.schema is FIX_SCHEMA:
         return fix_answer(t)
     commit(t.cwd)
+    if t.session.schema is TESTER_SCHEMA:
+        # red with the break, and there is no old code in the scenario step
+        green = entries(t.proof, command='grep -q "# " README.md')
+        tests = [e | {"services": "none"} for e in green]
+        breaks = [
+            {"scenario": p, "path": "README.md", "old": "# ", "new": "", "why": "w"}
+            for p in t.proof
+        ]
+        return answer([], tests=tests, breaks=breaks)
     return answer(t.proof)
 
 
@@ -699,7 +719,10 @@ async def test_a_wave_runs_each_work_order_through_coded_to_an_open_pr(
     }  # fmt: skip
     assert {wo: st for wo, st in states(view).items() if st[0] is None} == {
         W2: (None, Tag("none", "not started", "waits for wave 1")),
-        IWO: (None, Tag("none", "not built yet", "integration work orders are built by hand")),
+        IWO: (
+            None,
+            Tag("none", "not built yet", "built by hand: the system has more than one repo"),
+        ),
     }
     assert (view.started_from, view.paused, view.running, view.waiting, view.parallel) == (
         1, False, 0, 0, 2,
@@ -1446,6 +1469,86 @@ async def test_a_run_whose_work_order_left_the_plan_stops(
     assert (run.state, run.stop_reason) == ("stopped", "The work order left the plan")
     assert (await kinds(meridian_store, run.id))[-1] == "stopped"
     assert (await run_of(meridian_store, ready.tdd, W1)).state == "pr_open"
+
+
+async def drop_item(
+    service: AuthoringService, store: MeridianStore, plan: UUID, section: str, block: str,  # noqa: F811
+) -> None:  # fmt: skip
+    """Delete an item of the plan."""
+    base = await store.latest_revision(plan)
+    assert base is not None
+    run = await service.start_run(plan, "revise", base.id)
+    change = {"section": section, "action": "delete", "block_id": block}
+    await service.submit_suggestions(
+        plan, [("Not needed.", [change])], [], agent(), run_id=run.id, attempts=1, usage=None
+    )
+    await accept_all(service, plan)
+
+
+async def one_repo(store: MeridianStore) -> RepoRow:
+    """Each module that has a repo is in api. Systems has no action that moves one."""
+    api = next(r for r in await store.repos() if r.name == "api")
+    async with store._tx() as conn:
+        await conn.execute(
+            store._q("UPDATE {s}.module SET repo_id = %s WHERE repo_id IS NOT NULL"), (api.id,)
+        )
+    return api
+
+
+@pytest.mark.unreviewed
+async def test_the_integration_order_of_a_system_with_one_repo_runs_as_the_others(
+    make: Make, queued: Integration, tickets: TicketService, hub: Hub,  # noqa: F811
+    systems: SystemsService, remotes: Path, meridian_store: MeridianStore,  # noqa: F811
+    service: AuthoringService, tmp_path: Path, engine: FakeEngine,  # noqa: F811
+) -> None:  # fmt: skip
+    api = await one_repo(meridian_store)
+    await press(tickets, queued.tdd)
+    await systems.confirm_check(api.id, "make check", False)
+    decided = _Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")])
+    dev = make(**decided.parts)
+    view = await view_of(dev, queued.tdd)
+    assert states(view)[IWO] == (None, Tag("none", "not started", "waits for wave 1"))
+    await tickets_done(tickets, hub, queued.tdd, W1, W1B, W2, W3)
+    await dev.start_wave(queued.tdd, 3, operator())  # a wave with only the integration order
+    await dev.wait_idle()
+    run = await run_of(meridian_store, queued.tdd, IWO)
+    assert (run.component, run.repo_id, run.branch) == (
+        "integration", api.id, f"meridian/{IWO.lower()}",
+    )  # fmt: skip
+    root = folder_of(tmp_path, run)
+    brief = (root / "brief.md").read_text()
+    assert "## Scenarios" in brief and "Store asks Api for the orders." in brief
+    assert "- `make e2e`" in brief
+    assert "Not found" not in brief and "Questions for the review" not in brief
+    assert {f.name for f in (root / "record").iterdir()} == {
+        "tdd.md", "frd.md", "prd.md", f"low-level-tdd-{C1}.md", f"low-level-tdd-{C2}.md",
+    }  # fmt: skip
+    low = (root / "record" / f"low-level-tdd-{C2}.md").read_text()
+    header = (await latest(meridian_store, queued.low[C2])).document_header
+    assert header in low
+    assert dev._job is not None
+    coder = CodingRun(meridian_store, service, load_declaration(), run, api, dev._job)
+    made = await coder.read_brief(decisions=False)
+    assert "Questions for the review" not in made.text and made.checks == ["make e2e"]
+    asks = {(a.kind, "Questions for the review" in a.prompt) for a in engine.asks if a.wo == IWO}
+    assert asks == {("review", True), ("lens", True), ("check", False)}  # not the decision check
+    assert SYS in made.proof
+
+    await dev.poll_once()
+    assert (await run_of(meridian_store, queued.tdd, IWO)).stop_reason != LEFT
+
+    # the plan gets another integration work order in place of this one
+    plan = await latest(meridian_store, queued.plan)
+    [old] = plan.structured["integration-work-orders"]
+    await add(service, meridian_store, queued.plan, "integration-work-orders",
+              {"title": "Again", "goal": "Again.", "proof": [SYS], "waits": [W1, W1B, W2]})  # fmt: skip
+    await drop_item(service, meridian_store, queued.plan, "integration-work-orders",
+                    old["block_id"])  # fmt: skip
+    await reviewed_all(service, queued.plan)
+    await ratify(service, meridian_store, queued.plan)
+    await dev.poll_once()
+    run = await run_of(meridian_store, queued.tdd, IWO)
+    assert (run.state, run.stop_reason) == ("stopped", LEFT)
 
 
 # -- the open PRs

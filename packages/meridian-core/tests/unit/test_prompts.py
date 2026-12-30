@@ -741,7 +741,9 @@ def test_the_code_prompts_prove_a_rule_scenario_with_generated_inputs() -> None:
     assert "a `rule` scenario that is not met, is Important" in lens
 
 
-@pytest.mark.parametrize("name", ["code-system.md", "check-propose-system.md"])
+@pytest.mark.parametrize(
+    "name", ["code-system.md", "integration-test-system.md", "check-propose-system.md"]
+)
 def test_the_prompts_of_the_sandbox_name_nuget_and_the_command_for_the_testing_platform(
     name: str,
 ) -> None:
@@ -752,7 +754,9 @@ def test_the_prompts_of_the_sandbox_name_nuget_and_the_command_for_the_testing_p
     assert "`dotnet run --project <test project>`" in text
 
 
-@pytest.mark.parametrize("name", ["code-system.md", "check-propose-system.md"])
+@pytest.mark.parametrize(
+    "name", ["code-system.md", "integration-test-system.md", "check-propose-system.md"]
+)
 def test_the_prompts_of_the_sandbox_give_the_option_that_swift_needs(name: str) -> None:
     # Swift starts a sandbox of its own, and macOS refuses a sandbox in a sandbox (live check)
     text = " ".join(prompts._text(name).split())
@@ -778,7 +782,8 @@ def test_the_prompts_that_name_commands_give_the_rules_of_the_sandbox(name: str)
 # (MERIDIAN-280). Each place that names or runs a command must know how to build and test an app.
 @pytest.mark.parametrize(
     "name",
-    ["check-propose-system.md", "code-system.md", "plan.md", "integration-plan.md",
+    ["check-propose-system.md", "code-system.md", "integration-test-system.md", "plan.md",
+     "integration-plan.md",
      "code-review-system.md", "decision-check-system.md", "pr-review-system.md", "verify-system.md"],
 )  # fmt: skip
 def test_the_prompts_that_name_commands_say_how_an_app_builds_in_the_sandbox(name: str) -> None:
@@ -798,7 +803,8 @@ TEST_PLANS = "When the scheme has more than one test plan, add `-testPlan 'NAME'
 
 @pytest.mark.parametrize(
     "name",
-    ["code-system.md", "code-review-system.md", "decision-check-system.md", "pr-review-system.md",
+    ["code-system.md", "integration-test-system.md", "code-review-system.md",
+     "decision-check-system.md", "pr-review-system.md",
      "verify-system.md"],
 )  # fmt: skip
 def test_a_session_knows_how_to_test_an_app_and_what_a_refusal_means(name: str) -> None:
@@ -878,6 +884,24 @@ def test_the_code_system_prompt_has_the_rules_for_services() -> None:
     assert "`needs_services`" in services
 
 
+def test_the_test_agent_has_the_same_rules_for_services_as_the_coder() -> None:
+    def rules(text: str) -> dict[str, str]:
+        part = text.split("## Services")[1].split("\n## ")[0]
+        return {" ".join(r.split()[:3]): " ".join(r.split()) for r in part.split("\n- ")[1:]}
+
+    coder, tester = rules(prompts.code_system()), rules(prompts.integration_test_system())
+    for start in (
+        "Use a free", "Never use a", "Mount only folders", "Do not change", "Stop what the",
+    ):  # fmt: skip
+        assert tester[start] == coder[start]
+    services = " ".join(tester.values())
+    assert "Keep the Compose file and its data in the test folder" in services
+    assert "that Compose or Testcontainers can start on this machine" in services
+    # the code refuses `needs_services` when the run has Docker
+    assert "a private image" in services and "say so in `summary`" in services
+    assert "Never use a stand-in for a component of the scenario" in services
+
+
 def test_the_compose_file_of_the_example_is_there_for_the_red_proof() -> None:
     from meridian.application.assistants.prompts import code_system
     from meridian.application.development.languages import is_test
@@ -903,8 +927,8 @@ def test_a_reviewer_never_uses_a_service_of_the_machine_also_without_docker(name
 
 @pytest.mark.parametrize(
     "name",
-    ["code-system.md", "code-review-system.md", "decision-check-system.md", "pr-review-system.md",
-     "verify-system.md"],
+    ["code-system.md", "integration-test-system.md", "code-review-system.md",
+     "decision-check-system.md", "pr-review-system.md", "verify-system.md"],
 )  # fmt: skip
 def test_a_session_with_docker_knows_what_it_must_not_touch(name: str) -> None:
     text = " ".join(prompts._text(name).split())
@@ -1005,3 +1029,156 @@ def test_the_decisions_apply_part_gives_the_lines_and_the_rule() -> None:
     assert "The work must obey each decision." in part
     assert "No promoted decision applies." not in part
     assert "No promoted decision applies." in prompts.decisions_apply_part("")
+
+
+def integration_prompts() -> dict[str, str]:
+    run = ("/r/brief.md", "/r/report.md", "main", '[{"id": "f1"}]')
+    return {
+        "system": prompts.integration_test_system(),
+        "first": prompts.integration_test_prompt(
+            "acme/shop", "meridian/iwo-1", "main", "/r/brief.md", "/r/report.md"
+        ),
+        "fix": prompts.integration_test_fix_prompt(2, 5, *run, "", "Docker: no."),
+        "correct": prompts.integration_correct_prompt(
+            2,
+            5,
+            *run,
+            "- a.py:1, decision d1",
+            "Docker: no.",
+            ["tests/system/test_refund.py", "pytest.ini"],
+        ),
+    }
+
+
+def test_the_integration_prompts_fill_the_run_facts() -> None:
+    texts = integration_prompts()
+    for name in ("first", "fix", "correct"):
+        text = texts[name]
+        assert "`/r/brief.md`" in text and "`/r/report.md`" in text and "origin/main" in text
+        assert "$" not in text
+    assert "acme/shop" in texts["first"] and "`meridian/iwo-1`" in texts["first"]
+    for name in ("fix", "correct"):
+        assert "ound 2 of 5" in texts[name] and '[{"id": "f1"}]' in texts[name]
+        assert "\nDocker: no. This replaces the line in the brief" in texts[name]
+    assert "\nNone.\n" in texts["fix"] and "- a.py:1, decision d1" in texts["correct"]
+    assert "\n- `tests/system/test_refund.py`\n- `pytest.ini`\n" in texts["correct"]
+
+
+def test_the_test_agent_knows_that_a_red_test_is_a_good_result() -> None:
+    text = " ".join(integration_prompts()["system"].split())
+    assert "You did not write the code" in text and "A red test is a good result" in text
+    assert "The expected value comes from the scenario" in text
+    assert "a free port that Docker chooses" in text and "`needs_services`" in text
+
+
+def test_the_test_agent_gets_the_rules_that_code_checks() -> None:
+    from meridian.application.development.integration import for_tests
+
+    text = " ".join(integration_prompts()["system"].split())
+    [mine] = re.findall(r"These files are for tests, for example: (.+?)\. ", text)
+    [product] = re.findall(r"These files are the product, for example: (.+?)\. ", text)
+    mine_paths, product_paths = (re.findall(r"`([^`]+)`", x) for x in (mine, product))
+    assert len(mine_paths) >= 8 and all(map(for_tests, mine_paths))
+    assert len(product_paths) >= 4 and not any(map(for_tests, product_paths))
+    [words] = re.findall(r"one of these words: ([^.]+)\.", text)
+    for word in re.findall(r"`([^`]+)`", words):
+        assert for_tests(f"src/{word}/a.py"), word
+    assert "is in that file exactly one time" in text and "one break for each scenario" in text
+
+
+def test_each_agent_can_give_a_finding_to_the_other_one_time() -> None:
+    texts = integration_prompts()
+    for name in ("fix", "correct"):
+        text = " ".join(texts[name].split())
+        assert "`other_agent`" in text and "one time for each finding" in text
+        assert "A `decision` finding" in text
+        assert "You may not dispute it or give it to the other agent." in text
+        assert "`proven_by`" in text
+
+
+def test_the_correction_agent_changes_no_protected_file_and_can_dispute_a_test() -> None:
+    text = " ".join(integration_prompts()["correct"].split())
+    assert "Do not change, move or delete a protected file" in text
+    assert "`gate:scenario-test`" in text and "Meridian asks the owner" in text
+    assert "What the test expects" in text and "what the code does" in text
+    assert "When it shows that the test is wrong, change nothing in the product" in text
+    assert "the test agrees with the answer" not in text
+
+
+def test_the_correction_agent_knows_what_its_answer_about_a_wrong_test_does() -> None:
+    text = " ".join(integration_prompts()["correct"].split())
+    assert "After the pull request, Meridian accepts the answer the first time" in text
+
+
+def test_the_test_agent_has_the_same_rules_for_git_and_the_sandbox_as_the_coding_agent() -> None:
+    code, mine = prompts.code_system(), prompts.integration_test_system()
+
+    def sandbox(text: str) -> str:
+        return text.split("## The sandbox\n")[1].split("\n## ")[0]
+
+    [commands] = [p for p in code.split("\n\n") if p.startswith("You may run `git status`")]
+    assert commands in mine and sandbox(code) == sandbox(mine)
+    rules = [
+        " ".join(r.split())
+        for r in code.split(commands)[1].split("\n## ")[0].strip().removeprefix("- ").split("\n- ")
+    ]
+    assert len(rules) == 5
+    said = " ".join(mine.split())
+    # not the rule of a commit with a red test: the test agent commits it
+    assert [r for r in rules if r not in said] == [r for r in rules if "each complete step" in r]
+
+
+def test_the_test_agent_runs_the_checks_and_corrects_only_what_its_files_cause() -> None:
+    text = " ".join(prompts.integration_test_system().split())
+    assert "Run the check command and the checks of the plan" in text
+    assert "Correct each failure that your files cause" in text
+    assert "A red system test that shows a defect stays red" in text
+
+
+def test_the_test_agent_checks_a_scenario_test_that_it_gets_from_the_other_agent() -> None:
+    text = " ".join(integration_prompts()["fix"].split())
+    [entry] = [e for e in text.split(" - ") if e.startswith("`gate:scenario-test`")]
+    assert "says that the test has a fault. Check this first" in entry
+    assert "do not change it" in entry and "dispute the finding" in entry
+
+
+def test_each_agent_resolves_the_conflict_that_it_gets() -> None:
+    texts = integration_prompts()
+
+    def entry(name: str) -> str:
+        [found] = [e for e in texts[name].split("\n- ") if e.startswith("`conflict`")]
+        return " ".join(found.split())
+
+    for name in ("fix", "correct"):
+        assert "Never answer `other_agent`" in entry(name)
+        assert "the only finding of this round" in entry(name)
+    assert "No file with a conflict is protected" in entry("correct")
+    assert "the base changed a protected file" in entry("correct")
+    assert "keep the change of the base and the correction of this run" in entry("fix")
+    assert "add nothing else" in entry("fix") and "use step 5" in entry("fix")
+    for step in ("`git diff HEAD...MERGE_HEAD -- <path>`", "`git commit --no-edit`", "the product"):
+        assert step in entry("fix")
+    assert "You finish that merge" in " ".join(texts["system"].split())
+
+
+def test_both_agents_dispute_an_unstable_test_and_may_run_the_command_of_a_scenario() -> None:
+    for name in ("fix", "correct"):
+        text = " ".join(integration_prompts()[name].split())
+        [entry] = [e for e in text.split(" - ") if e.startswith("The test is green in one run")]
+        assert "dispute the finding" in entry and "the output of both runs" in entry
+        assert "There are two exceptions" in text
+        assert "the `command` in the `detail` of a `gate:scenario-test` finding" in text
+
+
+def test_the_test_agent_keeps_the_project_name_of_compose() -> None:
+    text = " ".join(prompts.integration_test_system().split())
+    assert "`--project-name`" in text and "`name:`" in text
+
+
+def test_the_test_agent_can_answer_a_finding_about_a_system_test_that_the_owner_answered() -> None:
+    text = " ".join(integration_prompts()["fix"].split())
+    assert "There is one exception, for a `gate:scenario-test`" in text
+    assert (
+        "After the pull request, answer `other_agent`, or dispute it when it has `handed_over`"
+        in text
+    )

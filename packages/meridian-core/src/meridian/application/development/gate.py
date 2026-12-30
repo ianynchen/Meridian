@@ -11,26 +11,33 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from meridian.application.development.plantedbugs import Adapter, Stats, planted_bugs
 from meridian.application.development.ports import (
     PROOF_COMMAND,
+    SCENARIO_BREAK,
+    SCENARIO_TEST,
     DevRunRow,
     FindingRow,
     NewFinding,
 )
-from meridian.application.development.redproof import ProofTest, red_proof
+from meridian.application.development.redproof import Call, ProofTest, red_proof
 from meridian.application.development.sandbox import (
     GateUnavailable as GateUnavailable,  # noqa: PLC0414 (the callers of the gate import it here)
 )
 from meridian.application.development.sandbox import call, clean_output, exe, shell
+from meridian.application.development.scenariostep import (
+    Scenarios,
+    check_services,
+    scenario_step,
+    untried_breaks,
+)
 from meridian.application.development.services import no_access, nothing
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.workspace import (
     Access,
-    Permissions,
     RunFolder,
     Workspaces,
     hide_of,
@@ -47,8 +54,8 @@ type Keyed = list[tuple[object, NewFinding]]  # a key that is the same at the ba
 
 @dataclass(frozen=True)
 class GateResult:
-    """`untried`: the known planted bugs that this gate did not test, with the reason; `planted`:
-    the numbers of that step, for each language."""
+    """`untried`: the known planted bugs and breaks that this gate did not test, with the reason;
+    `planted`: the numbers of the planted bugs step, for each language."""
 
     findings: list[NewFinding]
     notes: list[str]
@@ -80,44 +87,17 @@ class _Gate:
         workspaces: Workspaces,
         tools: dict[str, str],
         deadline: float,
-        permissions: Permissions,
-        allowed_domains: Sequence[str],
-        access: Callable[[], Awaitable[Access]],
     ) -> None:
         self.run, self.folder, self.ws, self.tools = run, folder, workspaces, tools
         self.deadline = deadline
-        self.permissions, self.allowed_domains = permissions, allowed_domains
-        self.access = access
         self.hide = hide_of(folder)
         self.env = {k: os.environ[k] for k in _OUTSIDE_ENV if k in os.environ}
 
     async def call(self, argv: Sequence[str], cwd: Path) -> tuple[int, str, str]:
         return await call(argv, cwd=cwd, env=self.env, deadline=self.deadline)
 
-    async def shell(
-        self, command: str, until: float, local_ports: bool = False, sockets: Path | None = None
-    ) -> tuple[int, str]:
-        """A settings file for each command: only one that asks for ports or sockets gets them, and
-        the switch for local services acts at once."""
-        permissions = self.permissions.with_access(await self.access())
-        with tempfile.TemporaryDirectory() as own:  # outside every folder that a check can write
-            settings = self.ws.srt_settings(
-                self.run, Path(own), allowed_domains=self.allowed_domains, sockets=sockets,
-                permissions=replace(permissions, local_ports=permissions.local_ports or local_ports),
-            )  # fmt: skip
-            return await shell(
-                command,
-                srt=self.tools["srt"],
-                settings=settings,
-                folder=self.folder,
-                hide=self.hide,
-                deadline=until,
-                lines=40,
-                more_env=permissions.env,
-            )
-
-    async def check(self, command: str) -> NewFinding | None:
-        code, tail = await self.shell(command, self.deadline)
+    async def check(self, command: str, sandboxed: Call) -> NewFinding | None:
+        code, tail = await sandboxed(command, self.deadline)
         if not code:
             return None
         failed = clean_output(f"`{command}` failed (exit {code}):", self.hide)
@@ -239,6 +219,39 @@ class _Gate:
         return found
 
 
+class Sandboxed(Protocol):
+    async def __call__(
+        self, command: str, until: float, local_ports: bool = False, sockets: Path | None = None
+    ) -> tuple[int, str]: ...
+
+
+async def run_sandbox(
+    run: DevRunRow, workspaces: Workspaces, settings: DevelopmentSettings, deadline: float,
+    *, access: Callable[[], Awaitable[Access]] = no_access,
+) -> Sandboxed:  # fmt: skip
+    """Runs a command in the clone with the sandbox profile of the agent, none past `deadline`. A
+    settings file for each command: only one that asks for ports or sockets gets them, and the
+    switch for local services (`access`) acts at once."""
+    folder = workspaces.folder(run.id)
+    own = await workspaces.permissions(run, swift_temp=settings.swift_temp_folder)
+
+    async def sandboxed(
+        command: str, until: float, local_ports: bool = False, sockets: Path | None = None
+    ) -> tuple[int, str]:
+        permissions = own.with_access(await access())
+        with tempfile.TemporaryDirectory() as tmp:  # outside every folder that a check can write
+            path = workspaces.srt_settings(
+                run, Path(tmp), allowed_domains=settings.allowed_domains, sockets=sockets,
+                permissions=replace(permissions, local_ports=permissions.local_ports or local_ports),
+            )  # fmt: skip
+            return await shell(
+                command, srt=exe("srt"), settings=path, folder=folder, hide=hide_of(folder),
+                deadline=min(until, deadline), lines=40, more_env=permissions.env,
+            )  # fmt: skip
+
+    return sandboxed
+
+
 async def run_gate(
     *,
     run: DevRunRow,
@@ -254,63 +267,65 @@ async def run_gate(
     known: Sequence[FindingRow] = (),
     adapters: Sequence[Adapter] = (),
     app_tests: AbstractAsyncContextManager[None] | None = None,
+    scenarios: Scenarios | None = None,
     access: Callable[[], Awaitable[Access]] = no_access,
     fresh: Callable[[], Awaitable[None]] = nothing,
 ) -> GateResult:
     """The gate's findings and notes. `deadline` is a `loop.time()` value: the gate shares the
     time cap of the verb `code`. `base` starts the range of the run's own change (default: the
     run's base commit). `tests`: the tests of the proof scenarios, for the red proof. `known`:
-    the run's findings of planted bugs; `adapters`: the tools that plant them.
-    `app_tests`: open for the checks and the red proof, not for the planted bugs. `access`:
-    what the switch for local services gives, read for each command. `fresh`:
-    removes what the earlier commands of the run left running. It is called before the checks and
-    before the planted bugs, not between two checks: one can start the services of the next.
-    A missing tool raises `GateUnavailable` before any step runs."""
+    the run's findings of planted bugs and of breaks; `adapters`: the tools that plant bugs.
+    `app_tests`: open for the checks and the red proof, not for the planted bugs. `scenarios`: the
+    scenario step runs in place of the red proof, or its last green result stands. `access`: what
+    the switch for local services gives, read for each command. `fresh`: removes what the earlier
+    commands of the run left running. It is called before the checks and before the planted bugs,
+    not between two checks: one can start the services of the next. A missing tool raises
+    `GateUnavailable`, and a missing service of a scenario raises `ServicesMissing`, before any
+    step runs."""
     base = base or run.base_sha
     if base is None:
         raise RuntimeError("The run has no base commit.")
     commands = [c for c in (check_command, *plan_checks) if c.strip()]
     planting = bool(adapters) and settings.planted_bugs.severity != "off"
-    sandbox = bool(commands or tests or planting)
+    sandbox = bool(commands or tests or scenarios or planting)
     tools = {n: exe(n) for n in (*(["srt"] if sandbox else []), "gitleaks", "semgrep")}
     locks = [n for n in _LOCKS if await workspaces.text_at(run, head, n) is not None]
     if "uv.lock" in locks:
         tools |= {n: exe(n) for n in ("uv", "pip-audit")}
     if "package-lock.json" in locks:
         tools["npm"] = exe("npm")
-    permissions = (
-        await workspaces.permissions(run, swift_temp=settings.swift_temp_folder)
-        if sandbox
-        else Permissions()
-    )
-    gate = _Gate(
-        run, folder, workspaces, tools, deadline, permissions, settings.allowed_domains, access
-    )
+    if scenarios and not scenarios.last:
+        check_services(scenarios.tests, scenarios.missing)
+    gate = _Gate(run, folder, workspaces, tools, deadline)
+    sandboxed = await run_sandbox(run, workspaces, settings, deadline, access=access)
+
     findings: list[NewFinding] = []
+    note: str | None
     async with app_tests or nullcontext():
         if commands:
             await fresh()
         for command in commands:
-            if finding := await gate.check(command):
+            if finding := await gate.check(command, sandboxed):
                 findings.append(finding)
-        proof, note = await red_proof(
-            run,
-            workspaces,
-            tests,
-            base=base,
-            head=head,
-            deadline=deadline,
-            call=gate.shell,
-            fresh=fresh,
-        )
+        if scenarios:
+            result = scenarios.last or await scenario_step(
+                run, workspaces, scenarios.tests, scenarios.breaks, head=head,
+                missing=lambda _: None, call=sandboxed, deadline=deadline, fresh=fresh,
+            )  # fmt: skip
+            proof, note = result.findings, result.note
+        else:
+            proof, note = await red_proof(
+                run, workspaces, tests, base=base, head=head, deadline=deadline,
+                call=sandboxed, fresh=fresh,
+            )  # fmt: skip
     findings += proof
-    if planting:  # the last proof left the services of the old code
+    if planting:  # the last proof left the services of other code
         await fresh()
     planted = await planted_bugs(
         run, workspaces, adapters, settings.planted_bugs, base=base, head=head, tests=tests,
-        known=known,
-        checks_pass=not any(f.source in (_CHECK, PROOF_COMMAND) for f in findings),
-        shell=gate.shell, deadline=deadline,
+        known=[f for f in known if f.source != SCENARIO_BREAK],
+        checks_pass=not any(f.source in (_CHECK, PROOF_COMMAND, SCENARIO_TEST) for f in findings),
+        shell=sandboxed, deadline=deadline,
     )  # fmt: skip
     findings += planted.findings
 
@@ -324,4 +339,5 @@ async def run_gate(
             old = {key for key, _ in await gate.scans(tree, changed, base)}
         findings += [replace(f, severity="pre_existing") if k in old else f for k, f in new.items()]
     notes = [x for x in (note, *planted.notes, None if locks else _NO_LOCK) if x]
-    return GateResult(findings, notes, planted.untried, planted.stats)
+    untried = {**planted.untried, **untried_breaks(proof, known)}
+    return GateResult(findings, notes, untried, planted.stats)

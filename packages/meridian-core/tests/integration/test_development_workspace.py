@@ -376,10 +376,47 @@ async def test_start_again_keeps_the_commits(ws: Workspaces, origin: Path) -> No
 
 
 def commit_in(path: Path, name: str, text: str = "x\n") -> str:
+    (path / name).parent.mkdir(exist_ok=True)
     (path / name).write_text(text)
     sh(path, "add", name)
     sh(path, "commit", "-q", "-m", name)
     return sh(path, "rev-parse", "HEAD")
+
+
+async def test_put_back_takes_the_clone_to_a_checked_head(ws: Workspaces, origin: Path) -> None:
+    """A session stopped on another branch, with a commit and with open changes."""
+    repo = make_repo(origin)
+    run = make_run(repo)
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    clone = ws.folder(run.id).repo
+    checked = commit_in(clone, "tests/test_a.py")
+    sh(clone, "checkout", "-q", "-b", "other")
+    commit_in(clone, "src/b.py")
+    (clone / "tests" / "test_a.py").write_text("changed\n")
+    (clone / "left.txt").write_text("x\n")
+    await ws.put_back(run, checked)
+    state = await ws.state(run)
+    assert (state.branch, state.head, state.dirty) == (run.branch, checked, ())
+    assert not (clone / "src" / "b.py").exists()
+
+
+async def test_blobs_shows_each_change_of_a_file(ws: Workspaces, origin: Path) -> None:
+    repo = make_repo(origin)
+    run = make_run(repo)
+    await ws.prepare(run, repo)
+    clone = ws.folder(run.id).repo
+    names = ["tests/a [1].py", "tests/b.py", "tests/c.py"]
+    for name in names:
+        commit_in(clone, name, f"{name}\n")
+    before = await ws.blobs(run, await ws.head(run), names)
+    assert before.keys() == set(names)
+    commit_in(clone, names[0], "changed\n")
+    sh(clone, "mv", names[1], "tests/moved.py")
+    sh(clone, "commit", "-q", "-m", "move")
+    after = await ws.blobs(run, await ws.head(run), names)
+    assert after.keys() == {names[0], names[2]}
+    assert after[names[0]] != before[names[0]] and after[names[2]] == before[names[2]]
+    assert await ws.blobs(run, "HEAD", []) == {}
 
 
 async def test_start_again_with_no_session_goes_to_the_new_base(

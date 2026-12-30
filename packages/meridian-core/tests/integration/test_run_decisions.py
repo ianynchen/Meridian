@@ -25,6 +25,7 @@ from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.docmodel import load_declaration
+from meridian.application.docmodel.queue import INTEGRATION
 from meridian.application.identity import operator
 from meridian.application.placement.step import PlacementStep
 from meridian.application.systems.service import SystemsService
@@ -79,6 +80,14 @@ async def test_a_work_order_gets_the_module_of_its_component(
     got = await runs.for_work_order(world.design.tdd, C1)
     assert ids(got) == ids(await runs.for_document(world.design.low[C1]))
     assert placed["store"] not in ids(got)
+
+
+async def test_an_integration_work_order_gets_the_scope_of_the_whole_tdd(
+    world: World, runs: RunDecisions, placed: dict[str, UUID]
+) -> None:
+    got = await runs.for_work_order(world.design.tdd, INTEGRATION)
+    assert {placed["api"], placed["store"]} <= ids(got)  # the modules of two components
+    assert ids(got) == set(placed.values())
 
 
 async def test_a_prd_with_no_design_gets_only_the_not_pinned(

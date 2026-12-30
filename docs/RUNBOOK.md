@@ -2027,7 +2027,8 @@ is called: it checks that the script runs.
 ## The coding run (MERIDIAN-153)
 
 The design is in `docs/superpowers/specs/2026-12-09-development-stage-design.md`. On the Plans
-page, "Start wave N" starts one coding agent for each work order of the wave. Each agent works
+page, "Start wave N" starts one coding agent for each work order of the wave, also for the integration work orders of a system
+with one repo (see "Integration runs"). Each agent works
 in its own clone. It builds the work order test first, and it commits. It never pushes. When
 the agent is done, a reviewer reads the change, the agent fixes what the reviewer finds, a gate
 checks and scans the result, and Meridian opens the pull request (MERIDIAN-154). Then Meridian
@@ -2163,7 +2164,7 @@ next command of a check, a gate or a reviewer, and each next session, then runs 
 access until it ends.
 
 **Containers of a run.** Each run has its own Compose project, `meridian-run-<run id>`. Meridian removes the containers, networks,
-volumes and built images of that project before the checks of a gate, before each command of the red proof, before the planted bugs, when the run
+volumes and built images of that project before the checks of a gate, before each command of the red proof or of the scenario step, before the planted bugs, when the run
 stops to work for any reason, and when `meridian serve` starts (for runs that a hard stop left). It does not touch another
 project. An image that Compose built for the project (`build:` in the Compose file) goes too, so that old code never runs in
 the image of new code. A pulled image stays, because the next run uses it. The build cache of Docker also stays. To find
@@ -2180,6 +2181,68 @@ its services without `--volumes`, a volume with no name can stay: `docker volume
   development of each TDD, wait for the runs, switch it on, press "Resume development" on the Plans page, then press "Start
   again".
 - "SYS-… needs PostgreSQL, and Docker does not answer. Start Docker, then press Start again." Do that.
+
+After the pull request is open, the run does not fail: its next fix round waits, and it does not count as a round. The line under the
+tag is "SYS-… needs Docker, and Docker does not answer. Start Docker. Meridian then goes on by itself." or "SYS-… needs Docker. Switch
+on 'Docker and local services in runs' on the Settings page. Meridian then goes on by itself." Start Docker, or switch it on. Meridian
+tries again each minute, so press nothing else.
+
+### Integration runs (MERIDIAN-158)
+
+An integration work order (`IWO-…`) builds the system tests of its scenarios (`SYS-…`). The design is in
+`docs/superpowers/specs/2026-12-29-integration-work-orders-design.md`. Example: Orders sends a price in dollars, and Billing reads it
+as cents. The tests of each component are green. Only a test that uses both finds the defect.
+
+**When Meridian builds it.** The system of the TDD has exactly one repo in Systems, and each component of the TDD is in it. Then
+"Start wave N" starts it as each other work order. Else the Plans page shows "not built yet" with the reason, for example "built by
+hand: the system has more than one repo", and you build it. It does not stop the other work orders of its wave.
+
+**Two agents.** The test agent writes the tests. It did not write the code, and it changes only files for tests. When a test is red, a
+second agent corrects the code in the same pull request. It cannot change the protected files: the files that the test agent committed,
+but not the package manifests, the lock files and the configuration of the checks. Code compares them, and a round that leaves one
+changed fails with "The correction agent changed the protected file <path>".
+
+**The steps.** The line under the tag, on the Plans page and on the work order page, says what goes on:
+
+| Tag | Line | What happens |
+|---|---|---|
+| coding | the test agent | It writes one test for each scenario. For each scenario it also gives a break: a small change of the code that the test must find |
+| review | the scenarios run | Meridian runs each test. When all are green, it makes each break in the code and runs the test of its scenario again: the test must fail |
+| review | (empty), or round 1 of 5 | The scenario step ended. The reviewer reads the change |
+| fixing | corrects the code · round 1 of 5 | A test is red, or there is a finding about the code |
+| fixing | corrects the test · round 1 of 5 | A test does not find its break, a break is not valid any more, or there is a finding about the files of the test agent |
+
+The 5 rounds are for the two agents together. When a test is still red after them, the pull request opens with "has issues" and names the
+scenario. After the pull request is open, the line ends with "after the PR". The scenario step takes
+the place of the red proof in the gate. After the pull request it runs in each fix round before the push, also in a repo with CI.
+
+**The breaks on the work order page.** The section "Breaks that the tests must find" has each break with its result:
+
+- **found**: the test failed with the break, so it proves the scenario.
+- **not found**: the test passed also with the break. A finding is open, and the test agent corrects the test.
+- **not tried**: a system test is red, so the breaks wait. Or the code changed and the break does not fit any more: a finding then asks
+  the test agent for a new one.
+- **no result yet**: no scenario step ended at the last commit with this test and this break. Example: Meridian merged
+  the base branch, so the last commit is a new one.
+
+A break that does not compile makes each test red. Code cannot see this, so the reviewer reads the output of each break.
+
+**A finding for the other agent.** An agent can give a finding to the other agent, one time. The finding stays open and shows "Given to
+the other agent: <reason>". The audit trail has no event for it.
+
+**A dispute about a test.** When the correction agent says that a red test is wrong, the run stops with a blocking question on the TDD:
+"Which one is right, the system test or the code?". Answer it on the TDD, close the item, and press "Start again". The test agent reads
+your answer first. Before the pull request, no agent can dispute this scenario again or give it to the other agent. After the pull request the run does not stop:
+the finding is "disputed" on the work order page. Merge with it, or add a note.
+
+**Services.** A test that needs a database or Docker needs the switch of "Docker and local services in runs". When the service is not there, see
+"When a run says that it needs a service" in "Docker and local services in runs (MERIDIAN-158)".
+
+**Known limits.**
+
+- Each scenario runs its test two times, and again when the head changes, so a slow start of a service costs that time each time.
+- In a repo with CI, Meridian runs no scenario after a merge of the base branch that has no conflict. So the CI of the repo must
+  run the system tests.
 
 ### The tests of iPhone and Mac apps (MERIDIAN-280)
 
@@ -2736,7 +2799,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | State | What it means | What you do |
 |---|---|---|
 | waiting | All slots are full (`parallel`), or development is paused | Nothing. Resume, if it is paused |
-| coding | The agent works. The page shows the tier, the profile, the minutes and the commits. Before the first session it shows "the check command runs on main first" | Nothing |
+| coding | The agent works. The page shows the tier, the profile, the minutes and the commits. Before the first session it shows "the check command runs on main first". The lines of an integration work order are in "Integration runs" | Nothing |
 | coded | The agent gave its report and the commits are there. It waits for a slot for the review | Nothing |
 | review | The reviewer reads the change. After the first fix round, the page shows the round | Nothing |
 | fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round). After the PR is open it shows "fixing - round n of 5 after the PR · <tier>". With nothing to fix, in a repo with no CI, it shows "fixing - the gate on the new head": this is no round | Nothing |
@@ -2767,7 +2830,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 - **A design gap.** The agent stops with `design_gap` when the gap touches another component, a
   contract or a failure path, or when it cannot do the work order and also obey a decision in force
   (the question then names the decision, with the text of its rule). The run is `stopped`, with "Waiting on the
-  low-level TDD: <question>". Meridian raises one blocking question on the low-level TDD. The page links to
+  low-level TDD: <question>". For an integration run, read "TDD" for "low-level TDD" here. Meridian raises one blocking question on the low-level TDD. The page links to
   it. Answer it there. When the item is closed, "Start again" turns on. The new brief has the
   question and your answer. If you close the item with no text, the agent reads "The low-level
   TDD has the answer."
@@ -3718,6 +3781,9 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   outside, the second through the gate: a pass, a failure, the switch off, and two runs at the same time. They need Xcode, an iOS
   simulator and `MERIDIAN_RUN_SANDBOX_LIVE=1`; the second also needs `gitleaks` and `semgrep`. Use at most `-n 3`.
   The second leaves the folder `~/Library/Containers/com.example.demo` (36 KB); each run uses it again.
+- `test_integration_run_live.py` has two tests of an integration work order. The first calls no model: the scenario step in `srt` with
+  a real PostgreSQL in Docker (`MERIDIAN_RUN_SANDBOX_LIVE=1`). The second goes from the start to an open pull request with real agents:
+  Orders gives dollars, Billing reads cents, and the test agent finds it (`MERIDIAN_RUN_AGENT_LIVE=1`). Both need Docker.
 - `test_app_session_live.py` proves that a real coder (Sonnet) builds and tests an iPhone app with only what its prompt says. It
   needs the tools of the test above. It stops after 3600 seconds. Add `-s` to read each tool call of the coder.
 - `test_traces_live.py` proves that a real describe run writes the row of its session (tokens, cost,

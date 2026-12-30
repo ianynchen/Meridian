@@ -387,7 +387,7 @@ async def test_the_page_shows_the_proof_of_a_finding(
         [
             NewFinding("reviewer", "important", "proven", detail={"proof": proof}),
             NewFinding("reviewer", "important", "refused", detail={"proof_refused": refused}),
-            NewFinding("reviewer", "important", "old"),
+            NewFinding("reviewer", "important", "old", detail={"handed_over": "It is the test."}),
         ],
         round=1, sha=None, actor="agent:x", stage="pr",
     )  # fmt: skip
@@ -397,6 +397,10 @@ async def test_the_page_shows_the_proof_of_a_finding(
         "refused": (None, refused),
         "old": (None, None),
     }
+    assert {f["scenario"]: f["handed_over"] for f in body["findings"]} == {
+        "proven": None, "refused": None, "old": "It is the test.",
+    }  # fmt: skip
+    assert body["breaks"] is None  # a component run
 
 
 async def test_get_work_order_404(
@@ -585,7 +589,8 @@ async def missed(app: AppDeps, run: DevRunRow) -> tuple[str, str]:
     [f] = await store.add_findings(
         run.id,
         [NewFinding("decision", "important", "no retry", path="store.py", line=88, quote="call()",
-                    detail={"decision_id": decision, "decision": "- x", "seen": [decision]})],
+                    detail={"decision_id": decision, "decision": "- x", "seen": [decision],
+                            "handed_over": "It is a rule for the test."})],
         round=0, sha=HEAD, actor="agent:opus", stage="pr",
     )  # fmt: skip
     await store.set_finding(f.id, "dispute_rejected", dispute="one-off", answer="kept")
@@ -615,6 +620,7 @@ async def test_the_read_holds_the_decisions(
             named | {
                 "id": finding, "path": "store.py", "line": 88, "scenario": "no retry",
                 "dispute": "one-off", "answer": "kept", "waits": True,
+                "handed_over": "It is a rule for the test.",
             }
         ],
     }  # fmt: skip

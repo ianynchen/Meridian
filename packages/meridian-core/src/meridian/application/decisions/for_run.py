@@ -9,6 +9,7 @@ from binnacle_core import Decision
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.scopes import PLAN_TYPES, DocumentScope, DocumentScopes
+from meridian.application.docmodel.queue import INTEGRATION
 from meridian.application.subjects import BOTH, Work, readers_of
 from meridian.application.sweep import DecisionSweep
 from meridian.application.systems.service import SystemsService
@@ -58,7 +59,10 @@ class RunDecisions:
 
     async def for_work_order(self, tdd_id: UUID, component: str) -> list[Decision]:
         """The work order of one component of a ratified TDD: the scope of that
-        component, the decisions for code."""
+        component, the decisions for code. An integration work order: the scope of the whole
+        TDD."""
+        if component == INTEGRATION:
+            return await self._read(await self._scopes.of(tdd_id), _CODE)
         return await self._read(await self._scopes.of_component(tdd_id, component), _CODE)
 
     async def module_of(self, tdd_id: UUID, component: str) -> UUID | None:

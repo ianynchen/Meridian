@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 
 from meridian.application.development.coding import CodingRun, first_line
+from meridian.application.development.integration import at_head
 from meridian.application.development.ports import (
     DevEventRow,
     FindingRow,
@@ -134,7 +135,8 @@ class PrBrief(PrStep):
         repo = await self._read_repo()
         if (tip := await ws.reset(run, repo, head)) != head:
             # the owner pushed after the take: the next take reads the new head
-            await self._end(NewEvent("meridian", "push", tip, {"outside": True}), head_sha=tip)
+            event = NewEvent("meridian", "push", tip, {"outside": True})
+            await self._end(event, head_sha=tip, **at_head(run, tip))
             return
         coder = CodingRun(
             self._store, self._documents, self._declaration, run, repo, self._job,

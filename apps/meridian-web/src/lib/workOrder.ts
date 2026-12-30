@@ -70,6 +70,14 @@ export function ticketErrorLine(v: WorkOrder): string | null {
     : `The ticket did not get the comment: ${error}. Close the ticket when the work is merged in another PR.`;
 }
 
+/** The line under the title: why the run failed, or which agent or step of an integration run works.
+ * The page shows the line of each other run in its facts or its reasons. */
+export function whyLine(v: WorkOrder): string | null {
+  const works =
+    v.breaks !== null && ["coding", "review", "fixing"].includes(v.state);
+  return v.state === "failed" || works ? v.tag.why : null;
+}
+
 export function changedLine(v: WorkOrder): string | null {
   return v.changed === null
     ? null

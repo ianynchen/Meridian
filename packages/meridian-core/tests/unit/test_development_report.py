@@ -1,11 +1,15 @@
 """The check of a coding agent's report, and the cleaning of the texts that the page shows."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from meridian.application.development.report import (
+    FIX_SCHEMA,
+    INTEGRATION_FIX_SCHEMA,
     SCHEMA,
+    TESTER_SCHEMA,
     clean,
     fix_problems,
     in_clone,
@@ -56,6 +60,21 @@ def problems(
     access: Access = NO_ACCESS,
 ) -> list[str]:
     return report_problems(report, state, BRANCH, proof, found, CLONE, access=access)
+
+
+def test_the_test_agent_also_gives_the_services_and_the_breaks() -> None:
+    of_tester: Any = TESTER_SCHEMA
+    fields = dict(of_tester["properties"])
+    breaks, tests = fields.pop("breaks")["items"], fields.pop("tests")["items"]
+    of_coder = dict(SCHEMA["properties"])  # type: ignore[call-overload]
+    test = of_coder.pop("tests")["items"]
+    assert fields == of_coder
+    services = tests["properties"]["services"]
+    assert services["enum"] == ["none", "local", "docker"]
+    assert tests["properties"] == test["properties"] | {"services": services}
+    assert tests["required"] == [*test["required"], "services"]
+    assert breaks["required"] == ["scenario", "path", "old", "new", "why"]
+    assert of_tester["required"] == [*SCHEMA["required"], "breaks"]  # type: ignore[misc]
 
 
 def test_a_good_report_has_no_problem() -> None:
@@ -324,3 +343,49 @@ def test_a_proof_finding_is_fixed_without_a_commit_when_its_command_changed() ->
     assert _fix(answer, {"a": None}) == [
         "The finding a is `fixed` with no commit, which is not a commit of this round."
     ]
+
+
+def test_a_round_of_an_integration_run_can_also_give_a_finding_away_and_a_break() -> None:
+    mine: Any = INTEGRATION_FIX_SCHEMA
+    of_tester: Any = TESTER_SCHEMA
+    fields = dict(mine["properties"])
+    assert fields.pop("breaks") == of_tester["properties"]["breaks"]
+    assert fields.pop("proof") == of_tester["properties"]["tests"]
+    action = fields["answers"]["items"]["properties"]["action"]
+    assert action == {"enum": ["fixed", "disputed", "other_agent"]}
+    usual: Any = FIX_SCHEMA
+    assert usual["properties"]["answers"]["items"]["properties"]["action"] == {
+        "enum": ["fixed", "disputed"]
+    }
+    assert mine["required"] == [*usual["required"], "breaks"]
+
+
+def test_a_finding_goes_to_the_other_agent_once_and_with_a_reason() -> None:
+    def ask(action: str, evidence: str, **over: tuple[str, ...]) -> list[str]:
+        entry = {"id": "a", "action": action, "commit": "", "evidence": evidence}
+        answer = {"answers": [entry], "tests": [], "proof": []}
+        return fix_problems(
+            answer, {"a": None}, set(), GOOD, ("S1",), set(), CLONE, refused=(), **over
+        )
+
+    assert ask("other_agent", "a wrong import") == []
+    assert ask("other_agent", " ") == ["The finding a is `other_agent` without evidence."]
+    [twice] = ask("other_agent", "a wrong import", handed=("a",))
+    assert "was given already" in twice
+    [settled] = ask("other_agent", "a wrong import", answered=("a",))
+    assert "the owner answered" in settled and "is right" not in settled
+    [again] = ask("disputed", "the test is wrong", answered=("a",))
+    assert "the owner answered" in again and "exception" not in again
+
+
+def test_a_new_break_alone_fixes_its_finding() -> None:
+    fixed = {"id": "a", "action": "fixed", "commit": "", "evidence": ""}
+    answer: dict[str, object] = {"answers": [fixed], "proof": []}
+    assert _fix({**answer, "breaks": [{"scenario": "S1"}]}, {"a": "S1"}) == []
+    assert _fix({**answer, "breaks": []}, {"a": "S1"}) != []
+
+
+def test_a_new_break_takes_the_place_of_the_old_one() -> None:
+    old = [{"scenario": "S1", "old": "a"}, {"scenario": "S2", "old": "b"}]
+    new = {"scenario": "S1", "old": "c"}
+    assert merge_proof({"breaks": old}, [new], "breaks") == {"breaks": [old[1], new]}

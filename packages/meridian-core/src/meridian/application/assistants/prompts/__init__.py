@@ -1125,6 +1125,47 @@ def code_fresh_prompt(
     )  # fmt: skip
 
 
+def integration_test_system() -> str:
+    """The system prompt of the test agent of an integration run: it writes the system tests and
+    never the product code (MERIDIAN-158). The correction agent has `code_system`."""
+    return _text("integration-test-system.md")
+
+
+def integration_test_prompt(
+    repo: str, branch: str, base: str, brief_path: str, report_path: str
+) -> str:
+    """The first prompt of the test agent, also on a new start of the run."""
+    return Template(_text("integration-test.md")).substitute(
+        repo=repo, branch=branch, base=base, brief_path=brief_path, report_path=report_path
+    )
+
+
+def integration_test_fix_prompt(
+    round: int, cap: int, brief_path: str, report_path: str, base: str, findings: str,
+    exceptions: str, services: str,
+) -> str:  # fmt: skip
+    """The prompt of a fix round of the test agent, in its own session or in a new one.
+    `base`: the base branch; `exceptions`: the open deferrals; `services`: the line that says if the
+    session has Docker."""
+    return Template(_text("integration-test-fix.md")).substitute(
+        round=round, cap=cap, brief_path=brief_path, report_path=report_path, base=base,
+        findings=findings, exceptions=exceptions or "None.", services=services,
+    )  # fmt: skip
+
+
+def integration_correct_prompt(
+    round: int, cap: int, brief_path: str, report_path: str, base: str, findings: str,
+    exceptions: str, services: str, protected: Sequence[str],
+) -> str:  # fmt: skip
+    """The prompt of a round of the correction agent, in its own session or in a new one.
+    `protected`: the paths of the files that it cannot change."""
+    return Template(_text("integration-correct.md")).substitute(
+        round=round, cap=cap, brief_path=brief_path, report_path=report_path, base=base,
+        findings=findings, exceptions=exceptions or "None.", services=services,
+        protected="\n".join(f"- `{path}`" for path in protected),
+    )  # fmt: skip
+
+
 def pin_propose_system() -> str:
     """The pin-propose verb's system prompt: what a decision applies to, the domain and the
     reason (MERIDIAN-234)."""

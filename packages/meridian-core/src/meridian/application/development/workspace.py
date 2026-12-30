@@ -304,7 +304,7 @@ class Workspaces:
                 await self._bring(run, repo, run.base_ref)
                 ref = f"refs/heads/{run.base_ref}^{{commit}}"
                 sha = (await self._git(self._mirror(repo), "rev-parse", ref, bare=True)).strip()
-            await self.to_base(run, sha)
+            await self.put_back(run, sha)
             return sha
         hide = [repo.url] if repo.url.startswith("/") else []
         name, email = await self._identity()
@@ -360,9 +360,9 @@ class Workspaces:
             raise
         return sha
 
-    async def to_base(self, run: DevRunRow, sha: str) -> None:
-        """The clone of a run with no session on the run's branch at `sha`: the check command can
-        leave another branch checked out, and the reset moves only ours."""
+    async def put_back(self, run: DevRunRow, sha: str) -> None:
+        """The clone of a run with no session on the run's branch at `sha`, without what came after
+        it. A command can leave another branch checked out, and the reset moves only ours."""
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
         await self._git(repo, "symbolic-ref", "HEAD", f"refs/heads/{run.branch}")
@@ -448,6 +448,20 @@ class Workspaces:
                 return True
         return False
 
+    async def blobs(self, run: DevRunRow, ref: str | None, paths: Sequence[str]) -> dict[str, str]:
+        """The id of the content of each of `paths` at a commit, or in the index with None; one that
+        is not there is left out."""
+        if not paths:
+            return {}
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        if ref is None:
+            out, at = await self._git(repo, "ls-files", "--stage", "-z", "--", *paths), 1
+        else:
+            out, at = await self._git(repo, "ls-tree", "-z", ref, "--", *paths), 2
+        entries = (entry.partition("\t") for entry in out.split("\0") if entry)
+        return {path: meta.split()[at] for meta, _, path in entries}
+
     async def _bring(self, run: DevRunRow, repo: RepoRow, branch: str) -> None:
         """Fetch `branch` of the repo's URL into the mirror, then into the clone's
         `origin/<branch>`. The caller holds the repo's lock and has checked the clone."""
@@ -529,6 +543,15 @@ class Workspaces:
         clone = self.folder(run.id).repo
         await self._check_clone(clone)
         return (clone / ".git" / "MERGE_HEAD").exists()
+
+    async def brought(self, run: DevRunRow) -> list[str]:
+        """The files that the merge in progress brings from the base branch, also the deleted ones;
+        none when there is no merge."""
+        if not await self.merging(run):
+            return []
+        repo = self.folder(run.id).repo
+        since = (await self._git(repo, "merge-base", "HEAD", "MERGE_HEAD")).strip()
+        return await self.changed_files(run, since, "MERGE_HEAD", deleted=True)
 
     async def abort_merge(self, run: DevRunRow) -> None:
         if await self.merging(run):
@@ -613,11 +636,13 @@ class Workspaces:
     async def diff0(self, run: DevRunRow, since: str, head: str) -> str:
         return await self._diff(run, since, head, "-U0")
 
-    async def changed_files(self, run: DevRunRow, since: str, head: str) -> list[str]:
-        """The files added or changed (a rename counts as its new name); the deleted are left out."""
-        out = await self._diff(
-            run, since, head, "--name-only", "-z", "--no-renames", "--diff-filter=d"
-        )
+    async def changed_files(
+        self, run: DevRunRow, since: str, head: str, *, deleted: bool = False
+    ) -> list[str]:
+        """The files added or changed (a rename counts as its new name). With `deleted` also the
+        deleted ones, so a rename gives both names."""
+        only = () if deleted else ("--diff-filter=d",)
+        out = await self._diff(run, since, head, "--name-only", "-z", "--no-renames", *only)
         return [x for x in out.split("\0") if x]
 
     async def numstat(self, run: DevRunRow, since: str, head: str) -> dict[str, tuple[int, int]]:
@@ -801,10 +826,25 @@ class Workspaces:
         finally:
             lock.release()
 
+    def change(self, run: DevRunRow, path: str, old: str, new: str) -> None:
+        """In a lent clone: `old`, which is in the file `path` one time, becomes `new`. A ValueError
+        says why not, and then nothing changes."""
+        target = self._inside(self.folder(run.id).repo, path)
+        if target.is_symlink() or not target.is_file():
+            raise ValueError(f"{path} is not a file")
+        data, mode = target.read_bytes(), target.stat().st_mode & 0o777
+        if (times := data.count(old.encode())) != 1:
+            raise ValueError(f"`old` is {times} times in {path}")
+        data = data.replace(old.encode(), new.encode())
+        target.unlink()  # a new file: the old one can have a second name outside the clone
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+
     @staticmethod
-    def _new_path(repo: Path, path: str) -> Path:
-        """The place of a new file in the clone, or a ValueError that says why not. `.git` at any
-        level is outside: a file there is a hook or a setting, never a test."""
+    def _inside(repo: Path, path: str) -> Path:
+        """The place of `path` in the clone, or a ValueError that says why not. `.git` at any
+        level is outside: a file there is a hook or a setting, never code or a test."""
         parts = PurePosixPath(path).parts
         if (
             not parts
@@ -818,11 +858,16 @@ class Workspaces:
             here /= part
             if here.is_symlink():
                 raise ValueError(f"{path} goes through a link")
-            if here.exists() and not here.is_dir():
-                raise ValueError(f"{path} exists: give the path of a new file")
-        if os.path.lexists(here / parts[-1]):
-            raise ValueError(f"{path} exists: give the path of a new file")
         return here / parts[-1]
+
+    @classmethod
+    def _new_path(cls, repo: Path, path: str) -> Path:
+        """The place of a new file in the clone, or a ValueError that says why not."""
+        target = cls._inside(repo, path)
+        folders = [repo / p for p in target.relative_to(repo).parents]
+        if os.path.lexists(target) or any(p.exists() and not p.is_dir() for p in folders):
+            raise ValueError(f"{path} exists: give the path of a new file")
+        return target
 
     @contextlib.asynccontextmanager
     async def _lent(self, folder: RunFolder, head: str, own: list[Path]) -> AsyncIterator[None]:

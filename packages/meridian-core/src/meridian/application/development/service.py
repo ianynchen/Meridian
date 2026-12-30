@@ -61,6 +61,7 @@ from meridian.application.development.coding import (
     Outcome,
     RunGone,
     first_line,
+    owner_answer,
     skips_check,
     work_orders,
 )
@@ -71,11 +72,14 @@ from meridian.application.development.decisionview import (
     DecisionsView,
     failed_check,
 )
+from meridian.application.development.findings import end_hand_over
+from meridian.application.development.integration import break_results, corrects, is_integration
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
     ACTIVE,
     CAP,
     DECISION,
+    BreakResult,
     CodeHost,
     DevelopmentDocuments,
     DevelopmentStore,
@@ -100,6 +104,7 @@ from meridian.application.development.publish import FOR_OWNER
 from meridian.application.development.readiness import (
     NOT_SET_UP,
     Order,
+    by_hand,
     complete,
     lowest_wave,
     no_code_host,
@@ -110,6 +115,7 @@ from meridian.application.development.readiness import (
     to_start,
 )
 from meridian.application.development.report import clean
+from meridian.application.development.scenariodisputes import close_disputes
 from meridian.application.development.services import LocalServices
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.standing import (
@@ -122,8 +128,9 @@ from meridian.application.development.standing import (
 from meridian.application.development.verdict import counted
 from meridian.application.development.watch import PrWatch
 from meridian.application.development.workspace import Workspaces, hide_of
-from meridian.application.docmodel.queue import INTEGRATION, Tier
-from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
+from meridian.application.docmodel.integration import any_work_order_section, system_scenarios_id
+from meridian.application.docmodel.queue import Tier
+from meridian.application.docmodel.work_orders import refs, with_ids
 from meridian.application.identity import coder
 from meridian.application.ports import RepoRow, TicketLinkRow
 from meridian.application.systems.git import GitError
@@ -140,7 +147,7 @@ LEFT = "The work order left the plan"
 PAUSED = "Development is paused"
 NOT_STARTED = "Development has not started"
 WORKING = "An agent works on a work order now"
-GAP_CLOSED = "The item on the low-level TDD is closed"
+GAP_CLOSED = "The item on the {} is closed"
 LOCKED = "Another meridian serve uses this database: development does not start here."
 NOT_ON_CHECK = "The run did not stop on the check command"
 SETTLED = "This finding does not wait now. Read the page again."
@@ -232,6 +239,20 @@ class FindingView:
     history: tuple[HistoryView, ...]
     proof: object  # of `Runs.check`; None: not proven by a run
     proof_refused: object  # the reason that a given proof did not pass the check
+    handed_over: object  # why an agent of an integration run gave it to the other one
+
+
+@dataclass(frozen=True)
+class BreakView:
+    """A break of the report of an integration run; `result`: None when no
+    scenario step ended at the head of the run."""
+
+    scenario: str
+    path: str
+    old: str
+    new: str
+    why: str
+    result: BreakResult | None
 
 
 @dataclass(frozen=True)
@@ -298,6 +319,7 @@ class WorkOrderView:
     findings: tuple[FindingView, ...]
     unchecked: Mapping[str, Sequence[str]]
     calls: tuple[str, ...]
+    breaks: tuple[BreakView, ...] | None  # None: a component run
     gate: Mapping[str, object] | None
     gate_sha: str | None
     events: tuple[EventView, ...]
@@ -381,6 +403,8 @@ class DevelopmentService:
         self._working = 0  # the runs that hold a slot now
         self._passes: dict[UUID, asyncio.Lock] = {}  # one pass of a run at a time
         self._fixes: dict[UUID, PrFixLoop] = {}  # the running rounds after the PR, by run
+        #: The runs whose round waits for Docker or the local ports: not taken before the next poll.
+        self._no_services: set[UUID] = set()
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
         self._look = asyncio.Event()  # the next poll comes now
@@ -573,7 +597,8 @@ class DevelopmentService:
             run_id=run.id, plan_id=run.plan_id, work_order=run.work_order, title=run.title,
             state=run.state,
             tag=tag(
-                run, queued=queued, gate_only=self._gate_only(run), skips_check=skips_check(events)
+                run, queued=queued, gate_only=self._gate_only(run), skips_check=skips_check(events),
+                corrects=corrects(run, events),
             ),
             repo="" if repo is None else repo.name,
             branch=run.branch, pr_url=pr,
@@ -592,11 +617,13 @@ class DevelopmentService:
                     f.scenario, f.state in FOR_OWNER,
                     tuple(HistoryView(e.at, e.actor, e.kind, e.sha, history_text(e)) for e in history(f, events)),
                     f.detail.get("proof"), f.detail.get("proof_refused"),
+                    f.detail.get("handed_over"),
                 )
                 for f in shown
             ),
             unchecked=unchecked if isinstance(unchecked, dict) else {},
             calls=tuple(str(c) for c in calls) if isinstance(calls, list) else (),
+            breaks=_breaks(run),
             gate=None if last["gate"] is None else last["gate"].detail,
             gate_sha=None if last["gate"] is None else last["gate"].sha,
             events=tuple(
@@ -631,13 +658,14 @@ class DevelopmentService:
     ) -> tuple[Tag, datetime | None, int]:
         """The tag of a row, the start of its run's session, and the commits of its run."""
         order, run = (of, of.run) if isinstance(of, Order) else (None, of)
-        commits, profile, started_at, skips = 0, None, None, False
+        commits, profile, started_at, skips, works_on = 0, None, None, False, None
         gate_only = run is not None and self._gate_only(run)
         # a fix round has a session too; the gate-only pass has none
         if run is not None and run.state in ("coding", "fixing") and not gate_only:
             events = await self._store.dev_events(run.id)
             commits = sum(e.kind == "commit" for e in events)
             skips = skips_check(events)
+            works_on = corrects(run, events)
             # the session's own "started" event names the profile it started with; before the
             # session opens (the clone), the current settings and the run's start
             session = next(
@@ -652,7 +680,7 @@ class DevelopmentService:
         later = wave is not None and read.lowest is not None and wave > read.lowest
         shown = tag(
             run,
-            integration=order is not None and order.component == INTEGRATION,
+            by_hand=str(order.repo) if order is not None and by_hand(order) else None,
             done=order is not None and order.done,
             waits=read.lowest if later else None,
             profile=profile,
@@ -660,10 +688,12 @@ class DevelopmentService:
             queued=wave is not None,
             gate_only=gate_only,
             skips_check=skips,
+            corrects=works_on,
         )
         gap = None if run is None else run.gap_thread_id
-        if gap is not None and not await self._open(gap):
-            shown = replace(shown, why=GAP_CLOSED)
+        if run is not None and gap is not None and not await self._open(gap):
+            document = "TDD" if is_integration(run) else "low-level TDD"
+            shown = replace(shown, why=GAP_CLOSED.format(document))
         return shown, started_at, commits
 
     async def _row(self, read: _Read, of: Order | DevRunRow, paused: bool) -> OrderView:
@@ -765,6 +795,9 @@ class DevelopmentService:
         )
         latest = await self._documents.latest_ratification(run.plan_id)
         assert latest is not None  # a queued plan is ratified
+        if run.gap_thread_id is not None:
+            answer = await owner_answer(self._documents, run, run.gap_thread_id)
+            await close_disputes(self._store, await self._store.findings(run.id), answer or "")
         detail: dict[str, object] = {"base_check": "skipped"} if skip_check else {}
         changed = await self._store.change_run(
             run.id, run.state, "waiting", NewEvent(actor.as_str(), "again", detail=detail),
@@ -866,6 +899,9 @@ class DevelopmentService:
             has_ci = None if repo is None else repo.has_ci
             for f in await self._store.findings(run.id):
                 if counted(f) and retried(f.source, has_ci=has_ci):
+                    # as in `send_back`: possibly the agent that has it cannot correct it
+                    if f.state != "open":
+                        await end_hand_over(self._store, f)
                     await self._store.set_finding(f.id, "open", stage="pr")
             await self._store.ask_round(run.id, NewEvent(actor.as_str(), "again", run.head_sha))
         self._fill_soon()
@@ -955,7 +991,9 @@ class DevelopmentService:
             run, read, job = await self._decision_pressed(tdd_id, work_order)
             f = await self._left_finding(run, finding_id)
             # the refusal first: a round never takes the open finding without it
-            await self._store.set_finding_detail(f.id, f.scenario, {**f.detail, "refused": True})
+            # with no `taker`: the agent that got the finding possibly cannot correct it
+            detail = {k: v for k, v in f.detail.items() if k != "taker"} | {"refused": True}
+            await self._store.set_finding_detail(f.id, f.scenario, detail)
             await self._store.set_finding(f.id, "open", stage="pr")
             event = NewEvent(actor.as_str(), "again", run.head_sha, {"finding": str(f.id)})
             await self._store.ask_round(run.id, event)
@@ -1194,6 +1232,7 @@ class DevelopmentService:
         """One poll of the PR of `run` under the lock. The run is read again there: a press or the
         taker may have changed it."""
         async with self._prs:
+            self._no_services.discard(run.id)
             now = await self._store.dev_run(run.id)
             if now is not None and _polled(now):
                 await self._watch(now, read, job)
@@ -1368,7 +1407,7 @@ class DevelopmentService:
         revisions: dict[UUID, UUID] = {}
         new = []
         for order in to_start(read.orders, wave):
-            assert order.repo is not None and not isinstance(order.repo, str)  # `_why` holds
+            assert not isinstance(order.repo, str)  # `_why` holds
             if order.plan_id not in revisions:
                 latest = await self._documents.latest_ratification(order.plan_id)
                 assert latest is not None  # a queue that is not out of date has it
@@ -1410,7 +1449,7 @@ class DevelopmentService:
         limit, so two fills at once are safe."""
         while (job := self._job) is not None and not self._closed.is_set():
             async with self._prs:
-                run = await self._store.take_waiting(job.settings.parallel)
+                run = await self._store.take_waiting(job.settings.parallel, skip=self._no_services)
             if run is None:
                 return
             self._spawn(self._run(run, job))
@@ -1447,8 +1486,7 @@ class DevelopmentService:
             return None if await self._fix(run, job) else "failed"
         elif run.state == "review":
             if (end := await self._review(run, job)) is not None:
-                await _whole(self._close(run, job, end))
-                return end.state
+                return await _whole(self._close(run, job, end))
         elif run.state in ("pr_review", "pr_decisions", "pr_brief"):
             return None if await self._pr_step(run, job) else "failed"
         elif (outcome := await self._code(run, job)) is not None:
@@ -1494,6 +1532,8 @@ class DevelopmentService:
             logger.warning("fix run %s changed state: it ends here", run.id)
             return True
         finally:
+            if loop.waits:
+                self._no_services.add(run.id)
             del self._fixes[run.id]
 
     def _gate_only(self, run: DevRunRow) -> bool:
@@ -1528,10 +1568,19 @@ class DevelopmentService:
             project = parent
         return f"{self._origin}/projects/{project}/plans"
 
-    async def _close(self, run: DevRunRow, job: Job, end: LoopOutcome) -> None:
+    async def _close(self, run: DevRunRow, job: Job, end: LoopOutcome) -> RunState:
         """The loop's last state change: `pr_open` with its `pr_opened` event, its head and its
-        tier then (`tier_pr`, the base of the rounds after the PR), or `failed`. A run with an open
-        PR has not ended: its `ended_at` (of the coding session) is cleared."""
+        tier then (`tier_pr`, the base of the rounds after the PR), `stopped` with its question, or
+        `failed`. A run with an open PR has not ended: its `ended_at` (of the coding session) is
+        cleared. Returns the state."""
+        if end.gap is not None:
+            asked = await self._ask(run, end.gap, hide_of(job.workspaces.folder(run.id)))
+            if not isinstance(asked, str):
+                stopped, question = asked
+                question["ended_at"] = _now()
+                await self._write(run, end.expect, "stopped", stopped, question)
+                return "stopped"
+            end = replace(end, state="failed", reason=asked)
         if end.pull is not None and end.opened is not None:
             event = end.opened
             fields: dict[str, object] = {
@@ -1542,6 +1591,7 @@ class DevelopmentService:
             event = NewEvent("meridian", "failed", detail={"reason": end.reason})
             fields = {"ended_at": _now(), "error": end.reason}
         await self._write(run, end.expect, end.state, event, fields)
+        return end.state
 
     async def _code(self, run: DevRunRow, job: Job) -> Outcome | None:
         """The outcome to write; None when the run is not `coding` now."""
@@ -1573,23 +1623,23 @@ class DevelopmentService:
         event = NewEvent("meridian", "coded")
         if outcome.state == "stopped":
             assert outcome.gap is not None
-            try:
-                event, gap_fields = await self._raise_gap(run, outcome.gap, hide)
-                fields |= gap_fields
-            except Exception as error:
-                logger.exception("coding run %s: the design gap cannot be raised", run.id)
-                outcome = Outcome(
-                    "failed",
-                    f"Meridian cannot raise the design gap: {clean(first_line(error), hide)}",
-                    outcome.report,
-                )
+            asked = await self._ask(run, outcome.gap, hide)
+            if isinstance(asked, str):
+                outcome = replace(outcome, state="failed", reason=asked)
                 state = "failed"
+            else:
+                event, gap_fields = asked
+                fields |= gap_fields
         if outcome.state == "failed":
             detail: dict[str, object] = {"reason": outcome.reason}
             if outcome.red_base is not None:
                 detail |= {"base_check": "failed", "output": outcome.red_base.output}
             event = NewEvent("meridian", "failed", detail=detail)
             fields["error"] = outcome.reason
+        if outcome.integration is not None:
+            fields["integration"] = outcome.integration
+        if state != "coded" and run.integration is not None:
+            del fields["report"]  # the accepted one stays: "Start again" can go on with it
         await self._write(run, "coding", state, event, fields)
         return state
 
@@ -1611,43 +1661,67 @@ class DevelopmentService:
             if self._closed.is_set():
                 return
 
+    async def _ask(
+        self, run: DevRunRow, gap: Mapping[str, str], hide: tuple[str, ...]
+    ) -> tuple[NewEvent, dict[str, object]] | str:
+        """The event and the fields of a run that stops with a question, or why the question
+        cannot be raised."""
+        try:
+            return await self._raise_gap(run, gap, hide)
+        except Exception as error:
+            logger.exception("run %s: the design gap cannot be raised", run.id)
+            return f"Meridian cannot raise the design gap: {clean(first_line(error), hide)}"
+
     async def _raise_gap(
         self, run: DevRunRow, gap: Mapping[str, str], hide: tuple[str, ...]
     ) -> tuple[NewEvent, dict[str, object]]:
-        """One blocking question on the low-level TDD of the plan, by `agent:coder`."""
+        """One blocking question on the parent of the plan, by `agent:coder`: the low-level TDD, or
+        the TDD for an integration run. A dispute about a system test names its `scenarios`,
+        and the question is then on a flow of them."""
         plan = (await self._documents.document_view(run.plan_id)).document
-        assert plan.parent_id is not None  # a component plan's parent is its low-level TDD
+        assert plan.parent_id is not None  # a plan has a parent
         low = await self._documents.document_view(plan.parent_id)
         row = low.live_proposal or low.latest_revision
         assert row is not None  # a ratified document has a revision
         content = StoredContent.model_validate(row.content)
         stored = await self._documents.stored_revision(run.plan_revision_id)
-        section = work_order_section(self._declaration.document_type(stored.document_type))
+        plan_type = self._declaration.document_type(stored.document_type)
+        section = any_work_order_section(plan_type)
         order = (
             with_ids(stored.structured.get(section.id, ())).get(run.work_order, {})
             if section
             else {}
         )
+        held = with_ids(stored.structured.get(system_scenarios_id(plan_type) or "", ()))
+        disputed = [i for i in gap.get("scenarios", "").split(", ") if i in held]
         place = {
             str(e.get("id")): s for s, items in content.structured.items() for e in items
             if isinstance(e, Mapping)
         }  # fmt: skip
-        built = next((b for b in refs(order, "builds") if b in place), None)
+        flows = [f for i in disputed for f in refs(held[i], "flows")]
+        named = flows if disputed else refs(order, "builds")
+        built = next((b for b in named if b in place), None)
         gate = next(
             s.id for s in self._declaration.document_type(content.document_type).sections
             if s.role == "gate"
         )  # fmt: skip
         text = {k: clean(v, hide, limit=None, prose=True) for k, v in gap.items()}
-        note = (
-            f"{text['question']}\n\nWhat is missing: {text['missing']}\n"
-            f"What it touches: {text['touches']}\nThe work order: {run.work_order} ({run.title})"
-        )
+        if disputed:
+            lines = [
+                f"The scenario: {i}\nWhat it expects: {held[i].get('expected', '')}"
+                for i in disputed
+            ]
+            about = "\n".join([*lines, f"What the test gives now:\n{gap['output']}"])
+        else:
+            about = f"What is missing: {text['missing']}\nWhat it touches: {text['touches']}"
+        note = f"{text['question']}\n\n{about}\nThe work order: {run.work_order} ({run.title})"
         item = ReviewItem.model_validate(
             {"kind": "question", "rating": "blocking", "note": note,
              "section": place[built] if built else gate, "item": built}
         )  # fmt: skip
         [thread] = await self._documents.raise_items(plan.parent_id, [item], coder())
-        reason = clean(f"Waiting on the low-level TDD: {text['question']}", (), prose=True)
+        document = "TDD" if is_integration(run) else "low-level TDD"
+        reason = clean(f"Waiting on the {document}: {text['question']}", (), prose=True)
         detail = {
             "reason": reason, "question": text["question"],
             "document_id": str(plan.parent_id), "thread_id": str(thread.id),
@@ -1656,6 +1730,16 @@ class DevelopmentService:
             "stop_reason": reason, "gap_document_id": plan.parent_id, "gap_thread_id": thread.id,
         }  # fmt: skip
         return NewEvent("meridian", "stopped", detail=detail), fields
+
+
+def _breaks(run: DevRunRow) -> tuple[BreakView, ...] | None:
+    """None for a component run; () before Meridian accepted a report."""
+    if not is_integration(run):
+        return None
+    if run.integration is None or not isinstance(run.report, Mapping):
+        return ()
+    results = break_results(run) or {}
+    return tuple(BreakView(**b, result=results.get(b["scenario"])) for b in run.report["breaks"])
 
 
 def _now() -> datetime:

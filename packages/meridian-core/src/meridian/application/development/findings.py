@@ -11,6 +11,7 @@ from types import MappingProxyType
 from typing import Literal
 from uuid import UUID
 
+from meridian.application.development.integration import Taker
 from meridian.application.development.languages import (
     check_sections,
     is_config,
@@ -24,6 +25,8 @@ from meridian.application.development.ports import (
     JUDGED_BY_CHANGE,
     PROOF_COMMAND,
     RED_PROOF,
+    SCENARIO_BREAK,
+    SCENARIO_TEST,
     DevelopmentStore,
     DevRunRow,
     FindingRow,
@@ -44,6 +47,8 @@ KNOWN: frozenset[FindingState] = frozenset({"open", "disputed"})
 #: The reviewer answered the dispute of these: a later check never raises them again either.
 _ANSWERED: frozenset[FindingState] = frozenset({"dispute_accepted", "dispute_rejected"})
 LIVE = KNOWN | _ANSWERED
+#: What an agent wrote in the detail of a finding that it gave to the other one.
+_HANDED = ("taker", "handed_over")
 #: The end of the text of a finding that its check did not test again.
 _NOT_TRIED = re.compile(r"\nNot tried again: [^\n]*\Z")
 
@@ -225,8 +230,9 @@ async def add_reviewer_findings(
 
 def finding_key(f: NewFinding | FindingRow) -> tuple[object, ...]:
     """A finding of code on a later head: its line moves, its quote (or first line) stays.
-    One of the red proof step is the test's: its command and its exit code can change."""
-    if f.source in (RED_PROOF, PROOF_COMMAND):
+    One of the red proof step or of a system test is the test's: its command and its exit code can
+    change. One of a break is the scenario's, which can get another break."""
+    if f.source in (RED_PROOF, PROOF_COMMAND, SCENARIO_TEST, SCENARIO_BREAK):
         return (f.source, f.path, f.detail.get("scenario"), f.detail.get("name"))
     return (f.source, f.path, f.quote or f.scenario.split("\n", 1)[0])
 
@@ -270,10 +276,11 @@ async def sync_findings(
             await store.set_finding_detail(f.id, text, {**f.detail, "not_tried": why})
             continue
         if "not_tried" in f.detail:  # it was tested now
-            detail = {x: v for x, v in f.detail.items() if x != "not_tried"}
-            f = replace(f, scenario=_NOT_TRIED.sub("", f.scenario), detail=detail)
+            tried = {x: v for x, v in f.detail.items() if x != "not_tried"}
+            f = replace(f, scenario=_NOT_TRIED.sub("", f.scenario), detail=tried)
             await store.set_finding_detail(f.id, f.scenario, f.detail)
         n = now.get(k)
+        detail = {x: f.detail[x] for x in _HANDED if x in f.detail} | dict(n.detail if n else {})
         if n is None:
             if f.state == "dispute_accepted" or f.state == "disputed" and not settled:
                 continue
@@ -285,10 +292,10 @@ async def sync_findings(
         elif (
             (refresh or f.source.startswith("gate:"))
             and f.state in KNOWN
-            and (n.scenario, dict(n.detail)) != (f.scenario, dict(f.detail))
+            and (n.scenario, detail) != (f.scenario, dict(f.detail))
             and not (f.detail.get("retried") and n.detail.get("log") == f.detail.get("log"))
         ):
-            await store.set_finding_detail(f.id, n.scenario, n.detail)
+            await store.set_finding_detail(f.id, n.scenario, detail)
     known = {k for k, _ in live}
     new = [f for k, f in keyed(found) if k not in known]
     if new:
@@ -309,15 +316,26 @@ async def weakened_findings(
     return weakened_checks(diff, text_at)
 
 
+async def end_hand_over(store: DevelopmentStore, f: FindingRow) -> None:
+    """The agent that got the finding says that it is fixed. When the check is red again, the usual
+    rules say who takes it; `handed_over` stays, so no agent gives it away a second time."""
+    if "taker" in f.detail:
+        detail = {k: v for k, v in f.detail.items() if k != "taker"}
+        await store.set_finding_detail(f.id, f.scenario, detail)
+
+
 async def record_answers(
     store: DevelopmentStore, run_id: UUID, outcome: FixOutcome, todo: Sequence[FindingRow],
     head: str, *, actor: str, round: int, clean: Callable[[str], str],
     answer: Callable[[FindingRow, str], Awaitable[tuple[bool, str, str]]] | None,
+    other: Taker | None = None, hand_back: bool = True,
 ) -> set[UUID]:  # fmt: skip
     """The events of the fix answers of `todo`. A dispute of a reviewer or lens finding, of one in
     `JUDGED_BY_CHANGE` or of a decision finding gets `answer` (accepted, reason, the reviewer's
     actor); a dispute of another finding of code or of an owner's note, or any dispute with no
-    `answer`, goes to the owner (`disputed`). Returns the fixed ids."""
+    `answer`, goes to the owner (`disputed`). A finding for the `other` agent of an integration run
+    stays open, with the reason, and belongs to that agent until it answers `fixed`. Without
+    `hand_back`, the caller ends the hand-overs of the fixed ones. Returns the fixed ids."""
     rows, fixed = {f.id: f for f in todo}, set[UUID]()
     for fid, (action, said) in outcome.answers.items():
         if (f := rows.get(fid)) is None:
@@ -326,7 +344,13 @@ async def record_answers(
         detail: dict[str, object] = {"finding": str(fid), "round": round}
         if action == "fixed":
             fixed.add(fid)
+            if hand_back:
+                await end_hand_over(store, f)
             await store.add_event(run_id, NewEvent(actor, "fix", head, detail | {"commit": text}))
+            continue
+        if action == "other_agent":
+            handed = {"taker": other, "handed_over": text}
+            await store.set_finding_detail(fid, f.scenario, {**f.detail, **handed})
             continue
         await store.add_event(run_id, NewEvent(actor, "dispute", head, detail | {"evidence": text}))
         judged = f.source in JUDGED_BY_CHANGE or f.source in ("reviewer", DECISION)

@@ -12,6 +12,9 @@ MARK = "<!-- meridian-verdict -->"
 LOG_LINES = 80
 LOG_CHARS = 6000
 REVIEW_PENDING = "The PR review has not run yet"
+#: The kind of the reason that a round after the PR waits for Docker: not of the verdict, so the poll
+#: keeps it while the verdict is the same.
+SERVICES = "services"
 GOOD = {"success", "neutral", "skipped"}
 
 

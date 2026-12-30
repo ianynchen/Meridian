@@ -246,6 +246,42 @@ def test_the_pr_body_lists_each_finding_for_the_owner_with_its_dispute() -> None
     ]
 
 
+def test_the_pr_body_names_the_defects_that_the_system_tests_found_one_time() -> None:
+    def fixed(scenario: str, sha: str) -> FindingRow:
+        return FindingRow(
+            id=uuid4(), run_id=uuid4(), stage="pre_pr", round=1, source="gate:scenario-test",
+            severity="important", path=None, line=None, quote=None, scenario="red", why="",
+            detail={"scenario": scenario}, state="fixed", raised_sha=None, closed_sha=sha,
+            dispute=None, answer=None,
+        )  # fmt: skip
+
+    def body(*defects: FindingRow) -> str:
+        return pr_body(
+            order={"id": "IWO-1", "title": "Test it"}, proof="- SYS-1", report={}, review="R",
+            spec=[], link="https://portal/p", run_id=uuid4(), findings=[], defects=defects,
+        )  # fmt: skip
+
+    two = fixed("SYS-1", "a" * 40), fixed("SYS-1", "a" * 40), fixed("SYS-2", "b" * 40)
+    part = body(*two).split("## Defects that the system tests found\n\n")[1].split("\n\n")[0]
+    assert part.splitlines() == ["- SYS-1: corrected in aaaaaaa", "- SYS-2: corrected in bbbbbbb"]
+    assert "Defects" not in body()
+
+
+def test_the_pr_body_of_an_integration_run_says_whose_words_from_before_the_corrections() -> None:
+    def body(integration: bool) -> str:
+        return pr_body(
+            order={"id": "IWO-1", "title": "Test it"}, proof="- SYS-1", review="R", spec=[],
+            report={"summary": "The test is red.", "calls": ["One test."]}, findings=[],
+            link="https://portal/p", run_id=uuid4(), integration=integration,
+        )  # fmt: skip
+
+    of_two, of_one = body(True), body(False)
+    assert "## Summary by the test agent, before the corrections\n\nThe test is red." in of_two
+    assert "## Calls of the test agent, before the corrections\n\n- One test." in of_two
+    assert "## Summary by the coding agent\n\n" in of_one
+    assert "## Calls the agent made\n\n" in of_one
+
+
 def test_the_pr_body_says_how_an_open_finding_was_proven() -> None:
     run_id = uuid4()
 

@@ -44,6 +44,7 @@ class DecisionFindingView:
     dispute: str | None
     answer: str | None
     waits: bool
+    handed_over: object  # as in `FindingView`
 
 
 @dataclass(frozen=True)
@@ -145,7 +146,7 @@ def decisions_view(
         findings=tuple(
             DecisionFindingView(
                 f.id, *about(_decision_of(f)), f.path, f.line, f.scenario, f.dispute, f.answer,
-                waits(f, run),
+                waits(f, run), f.detail.get("handed_over"),
             )
             for f in findings if unsettled(f)
         ),

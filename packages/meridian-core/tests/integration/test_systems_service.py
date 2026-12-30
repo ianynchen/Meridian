@@ -546,6 +546,18 @@ async def test_a_tdd_names_a_repo_of_any_system(service: SystemsService) -> None
     assert await service.system_named("nope") is None
 
 
+async def test_the_repos_of_a_system_are_those_of_its_modules(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    shop = await service.create_system("Shop", None)
+    repo = await service.add_repo("git@h:o/meridian.git", "main", None)
+    await service.add_repo("git@h:o/binnacle.git", "main", None)
+    [a] = await confirmed(meridian_store, repo, "a")
+    assert await service.repos_of(shop.id) == []
+    await service.add_modules(shop.id, [a.id])
+    assert await service.repos_of(shop.id) == [repo]
+
+
 async def test_the_systems_text_has_members_by_name_and_all_repos(
     service: SystemsService, meridian_store: MeridianStore
 ) -> None:

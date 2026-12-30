@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Agents build an integration work order when its system has one repo and each component of the TDD is in it (MERIDIAN-158). "Start wave N" starts it as each other work order. A
+  test agent, which did not write the code, writes a system test for each scenario, and gives a small change of the code that the test must find.
+  Meridian runs the tests and tries these changes. When a test is red, a second agent corrects the code in the same pull request; it cannot
+  change the test files of the first one. Before the pull request, a dispute about a test stops the run with a question on the TDD. The work order page shows which agent works and
+  if each test found its small change. Migration 0059. A system with more than one repo stays "built by hand". RUNBOOK, "Integration
+  runs". Core 0.39.0, API 0.20.0, web 0.27.0.
 - A switch "Docker and local services in runs" on the Settings page (`local_services` in `[development]`, off by default, macOS
   only; MERIDIAN-158). With it, the commands of each run can use Docker and each program that listens on this machine. With Docker,
   an agent can read, change and delete each file of the account: turn it on only for repos that you trust. It goes on only when no

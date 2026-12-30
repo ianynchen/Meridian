@@ -4,104 +4,131 @@ page shows (pure)."""
 
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Literal
 from uuid import UUID
 
+from meridian.application.development.integration import Break, IntegrationRecord
 from meridian.application.development.workspace import Access, CloneState
 from meridian.application.systems.model import strip_userinfo
 
 _TEXT: dict[str, object] = {"type": "string"}
-_TEST: dict[str, object] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["scenario", "path", "name", "command"],
-    "properties": {
+
+
+def _object(fields: Mapping[str, object]) -> dict[str, object]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(fields),
+        "properties": dict(fields),
+    }
+
+
+_TEST_FIELDS: dict[str, object] = {
+    "scenario": _TEXT,
+    "path": {
+        "type": "string",
+        "description": "The test file, relative to the root of the clone.",
+    },
+    "name": _TEXT,
+    "command": {
+        "type": "string",
+        "description": "The shell command that runs only this test, from the root of the clone.",
+    },
+}
+_TEST = _object(_TEST_FIELDS)
+_FIELDS: dict[str, object] = {
+    "status": {"enum": ["done", "design_gap", "needs_services"]},
+    "summary": _TEXT,
+    "calls": {"type": "array", "items": _TEXT},
+    "tests": {"type": "array", "items": _TEST},
+    "gap": {
+        "anyOf": [
+            _object({"missing": _TEXT, "touches": _TEXT, "question": _TEXT}),
+            {"type": "null"},
+        ]
+    },
+    "needs": {
+        "anyOf": [
+            _object(
+                {
+                    "scenario": _TEXT,
+                    "service": {
+                        "type": "string",
+                        "description": "Only the name of the service, such as PostgreSQL.",
+                    },
+                }
+            ),
+            {"type": "null"},
+        ]
+    },
+}
+SCHEMA = _object(_FIELDS)
+_SYSTEM_TEST = _object(
+    {
+        **_TEST_FIELDS,
+        "services": {
+            "enum": ["none", "local", "docker"],
+            "description": "What the test needs: `local` is a port of this machine.",
+        },
+    }
+)
+_BREAK = _object(
+    {
         "scenario": _TEXT,
         "path": {
             "type": "string",
-            "description": "The test file, relative to the root of the clone.",
+            "description": "A file of the product, relative to the root of the clone.",
         },
-        "name": _TEXT,
-        "command": {
-            "type": "string",
-            "description": "The shell command that runs only this test, from the root of the clone.",
-        },
-    },
-}
-SCHEMA: dict[str, object] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["status", "summary", "calls", "tests", "gap", "needs"],
-    "properties": {
-        "status": {"enum": ["done", "design_gap", "needs_services"]},
-        "summary": _TEXT,
-        "calls": {"type": "array", "items": _TEXT},
-        "tests": {"type": "array", "items": _TEST},
-        "gap": {
-            "anyOf": [
-                {
-                    "type": "object",
-                    "additionalProperties": False,
-                    "required": ["missing", "touches", "question"],
-                    "properties": {"missing": _TEXT, "touches": _TEXT, "question": _TEXT},
-                },
-                {"type": "null"},
-            ]
-        },
-        "needs": {
-            "anyOf": [
-                {
-                    "type": "object",
-                    "additionalProperties": False,
-                    "required": ["scenario", "service"],
-                    "properties": {
-                        "scenario": _TEXT,
-                        "service": {
-                            "type": "string",
-                            "description": "Only the name of the service, such as PostgreSQL.",
-                        },
-                    },
-                },
-                {"type": "null"},
-            ]
-        },
-    },
+        "old": {"type": "string", "description": "The text to change, one time in the file."},
+        "new": _TEXT,
+        "why": _TEXT,
+    }
+)
+#: The report of the test agent of an integration run.
+TESTER_SCHEMA = _object(
+    {
+        **_FIELDS,
+        "tests": {"type": "array", "items": _SYSTEM_TEST},
+        "breaks": {"type": "array", "items": _BREAK},
+    }
+)
+
+
+def _answer(*actions: str) -> dict[str, object]:
+    return _object(
+        {
+            "id": _TEXT,
+            "action": {"enum": list(actions)},
+            "commit": {"type": "string", "description": "The short SHA; empty if disputed."},
+            "evidence": {"type": "string", "description": "Empty if fixed."},
+        }
+    )
+
+
+_RUNS: dict[str, object] = {
+    "type": "array",
+    "items": _object({"command": _TEXT, "result": _TEXT}),
 }
 FIX_SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
     "required": ["answers", "tests", "proof"],
     "properties": {
-        "answers": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["id", "action", "commit", "evidence"],
-                "properties": {
-                    "id": _TEXT,
-                    "action": {"enum": ["fixed", "disputed"]},
-                    "commit": {
-                        "type": "string",
-                        "description": "The short SHA; empty if disputed.",
-                    },
-                    "evidence": {"type": "string", "description": "Empty if fixed."},
-                },
-            },
-        },
-        "tests": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["command", "result"],
-                "properties": {"command": _TEXT, "result": _TEXT},
-            },
-        },
+        "answers": {"type": "array", "items": _answer("fixed", "disputed")},
+        "tests": _RUNS,
         "proof": {"type": "array", "items": _TEST},
     },
 }
+#: The answer of a round of either agent of an integration run.
+INTEGRATION_FIX_SCHEMA = _object(
+    {
+        "answers": {"type": "array", "items": _answer("fixed", "disputed", "other_agent")},
+        "tests": _RUNS,
+        "proof": {"type": "array", "items": _SYSTEM_TEST},
+        "breaks": {"type": "array", "items": _BREAK},
+    }
+)
 _GAP_FIELDS = ("missing", "touches", "question")
 _NEEDS_FIELDS = ("scenario", "service")
 _SHOWN = 3  # the uncommitted files that a problem names
@@ -109,12 +136,15 @@ _SHOWN = 3  # the uncommitted files that a problem names
 
 @dataclass(frozen=True)
 class FixOutcome:
-    """The answer of a fix round: for each finding `fixed` with its commit or `disputed` with
-    its evidence; `failed` is one clean line when the round gave no valid answer."""
+    """The answer of a fix round: for each finding `fixed` with its commit, or `disputed` or
+    `other_agent` with its evidence; `failed` is one clean line when the round gave no valid answer.
+    `integration`: what an integration run keeps from now on."""
 
-    answers: dict[UUID, tuple[Literal["fixed", "disputed"], str]]
+    answers: dict[UUID, tuple[Literal["fixed", "disputed", "other_agent"], str]]
     failed: str | None
     proof: tuple[dict[str, object], ...] = ()  # the test entries that the round changed
+    breaks: tuple[Break, ...] = ()  # the breaks that the round changed
+    integration: IntegrationRecord | None = None
 
 
 def gap_of(report: Mapping[str, object]) -> dict[str, str] | None:
@@ -226,16 +256,28 @@ def _entry_problems(
 
 
 def merge_proof(
-    report: Mapping[str, object], entries: Sequence[Mapping[str, object]]
+    report: Mapping[str, object],
+    entries: Sequence[Mapping[str, object]],
+    key: Literal["tests", "breaks"] = "tests",
 ) -> dict[str, object]:
-    """`report` with the test entries of each scenario in `entries` replaced by `entries`."""
+    """`report` with the entries of `key` of each scenario in `entries` replaced by `entries`."""
     changed = {e.get("scenario") for e in entries}
     kept = [
         t
-        for t in _list(report.get("tests"))
+        for t in _list(report.get(key))
         if not isinstance(t, Mapping) or t.get("scenario") not in changed
     ]
-    return {**report, "tests": [*kept, *entries]}
+    return {**report, key: [*kept, *entries]}
+
+
+def merge_round(report: object, outcome: FixOutcome) -> dict[str, object] | None:
+    """`report` with the tests and the breaks that a fix round changed; None when it changed none."""
+    if not (outcome.proof or outcome.breaks):
+        return None
+    merged = merge_proof(report if isinstance(report, Mapping) else {}, outcome.proof)
+    if outcome.breaks:
+        merged = merge_proof(merged, [asdict(b) for b in outcome.breaks], "breaks")
+    return merged
 
 
 def fix_problems(
@@ -248,12 +290,17 @@ def fix_problems(
     clone: Sequence[str],
     *,
     refused: Collection[str],
+    answered: Collection[str] = (),
+    handed: Collection[str] = (),
+    conflicts: Collection[str] = (),
 ) -> list[str]:
     """What is wrong with a fix round's `answer`, one line each; [] when nothing is.
     `findings`: the id of each finding of the round and its test scenario (None if it has
     none); `commits`: the short and full SHAs since the round began; `proof`, `found`, `clone`:
     as for `report_problems`, for the entries of `proof`; `refused`: the ids of the findings whose
-    exception the owner refused."""
+    exception the owner refused. In an integration run, `answered`: those of the system tests about
+    which the owner answered a question; `handed`: those that an agent gave away already;
+    `conflicts`: those of a merge conflict, which Meridian gave to the agent of its files."""
     ids = findings.keys()
     entries_of = [e for e in _list(answer.get("proof")) if isinstance(e, Mapping)]
     problems = []
@@ -265,7 +312,8 @@ def fix_problems(
             problems.append(
                 f"`proof` has an entry for {scenario}, which is not a scenario of the work order."
             )
-    given = {e.get("scenario") for e in entries_of}
+    changed = [e for e in _list(answer.get("breaks")) if isinstance(e, Mapping)]
+    given = {e.get("scenario") for e in (*entries_of, *changed)}
     entries = [e for e in _list(answer.get("answers")) if isinstance(e, Mapping)]
     seen: set[str] = set()
     for entry in entries:
@@ -281,17 +329,35 @@ def fix_problems(
         seen.add(fid)
         if entry.get("action") == "fixed":
             sha = str(entry.get("commit", ""))
-            # a wrong command needs no commit: its new `proof` entry is the fix
+            # a wrong command or break needs no commit: its new entry is the fix
             if sha not in commits and not (not sha and findings[fid] in given - {None}):
                 problems.append(
                     f"The finding {fid} is `fixed` with {sha or 'no commit'}, which is not a commit of this round."
                 )
+        elif entry.get("action") == "other_agent" and fid in conflicts:
+            problems.append(
+                f"The finding {fid} is `other_agent`, but Meridian gave this conflict to you because"
+                " of its files. Resolve the whole merge, or dispute the finding."
+            )
+        elif entry.get("action") == "other_agent" and fid in handed:
+            problems.append(
+                f"The finding {fid} is `other_agent`, but it was given already, one time. Answer it"
+                " yourself."
+            )
+        elif fid in answered:
+            problems.append(
+                f"The finding {fid} is `{entry.get('action')}`, but the owner answered the question"
+                " about this system test: read the answer. When it shows that the product is wrong,"
+                " correct the product. When it shows that the test is wrong, give the same answer"
+                " again."
+            )
         elif fid in refused:
             problems.append(
-                f"The finding {fid} is `disputed`, but the owner refused the exception: fix the code."
+                f"The finding {fid} is `{entry.get('action')}`, but the owner refused the exception:"
+                " fix the code."
             )
         elif not str(entry.get("evidence", "")).strip():
-            problems.append(f"The finding {fid} is `disputed` without evidence.")
+            problems.append(f"The finding {fid} is `{entry.get('action')}` without evidence.")
     problems += [f"`answers` has no entry for the finding {i}." for i in sorted(set(ids) - seen)]
     if state.dirty:
         shown = ", ".join(state.dirty[:_SHOWN])
@@ -319,6 +385,10 @@ def in_clone(path: str, clone: Sequence[str]) -> str | None:
 
 def test_paths(report: Mapping[str, object]) -> set[str]:
     return {str(t.get("path", "")) for t in _list(report.get("tests")) if isinstance(t, Mapping)}
+
+
+def break_paths(report: Mapping[str, object]) -> set[str]:
+    return {str(b.get("path", "")) for b in _list(report.get("breaks")) if isinstance(b, Mapping)}
 
 
 def _list(value: object) -> list[object]:

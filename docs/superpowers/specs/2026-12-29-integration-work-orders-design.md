@@ -142,13 +142,17 @@ Docker or local services. And it gives one break for each scenario: `scenario`, 
 Code checks the report before Meridian accepts it. A problem goes back to the agent, as today:
 
 - each scenario has a test, and its file is in the last commit;
-- the commits of this session change no product code. Product code is a file of a language that Meridian knows that is not a test
-  (`is_test`), not a configuration file (`is_config`) and not a package manifest such as `Package.swift`;
-- each scenario has one break. Its `path` is product code, `old` is in that file exactly once, and `new` is different.
+- the commits of this session change only files that are for tests. A file is for tests when it is a test (`is_test`), when a folder or
+  a file name says so (the words test, tests, testing, testutil, testutils, e2e, fixture, fixtures, mock or mocks as a part of the name,
+  or `conftest.py`), or when it is a Compose file, a configuration file (`is_config`), a configuration or set-up file of a test
+  runner, a package manifest or a lock file. Each other file is part of the product, in each format: SQL, a schema, a template, `application.yml`;
+- each scenario has one break. Its `path` is a file of the product, in any format (not a file that is for tests),
+  `old` is in that file exactly once, and `new` is different.
 
-The files that the test agent committed are the **protected files** of the run: the tests, their data and the Compose file. Package
-manifests, lock files and configuration files are not protected, because a correction or a merge of the base branch can need them. The
-existing "weakened check" findings watch the configuration files.
+The files that the test agent committed are the **protected files** of the run: the tests, their data, the Compose file and the
+configuration and set-up files of test runners, because a changed retry count or ignore list can hide a red test. Package manifests, lock files and
+other configuration files (`is_config`) are not protected, because a correction or a merge of the base branch can need them. The existing
+"weakened check" findings watch the configuration files.
 
 **On "Start again"** the test agent gets a session only when it has work: no accepted report yet, an answer of the owner, or an open
 finding of its own. Its brief lists only its own findings. Else the run goes on with the scenario step.
@@ -193,7 +197,7 @@ of 5 rounds is for both agents together. The tier rule stays: rounds 1 and 2 res
 session one tier higher. An agent never resumes the session of the other one. The first round of the correction agent is a new session
 that reads the brief.
 
-**The test agent in a round** can change the protected files and add new ones. The code check on product code is the same.
+**The test agent in a round** can change the protected files and add new ones. The code check on the files that are for tests is the same.
 
 **The correction agent in a round** can change product code and add new tests. It cannot change, move or delete a protected file. Code
 compares these files with the start of its session (after a merge of the base branch). A difference goes back to it as a problem, as
