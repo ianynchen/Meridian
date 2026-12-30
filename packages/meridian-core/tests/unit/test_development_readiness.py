@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import uuid4
 
 import pytest
@@ -266,6 +267,26 @@ def test_tags() -> None:
     assert tag(run("failed", error="The session reached its limit of 400 tool calls.")) == Tag(
         "you", "failed", "The session reached its limit of 400 tool calls."
     )
+
+
+def test_the_line_of_an_integration_run_says_who_works() -> None:
+    def line(
+        state: RunState, corrects: Literal["code", "test"] | None = None, **f: object
+    ) -> str | None:
+        one = run(state, component="integration", **f)
+        return tag(one, profile="sonnet", corrects=corrects).why
+
+    assert line("coding") == "the check command runs on main first"
+    assert line("coding", base_sha="a1") == "the test agent"
+    # no field of the run says when the scenario step ends and the review starts
+    assert line("review") == "the scenarios run, then the review"
+    assert line("review", rounds_pre=2) == "the scenarios run, then the review · round 2 of 5"
+    assert line("fixing", "code", rounds_pre=1) == "corrects the code · round 1 of 5"
+    assert line("fixing", "test", rounds_pre=1) == "corrects the test · round 1 of 5"
+    after = {"pr_number": 7, "rounds_pre": 4, "rounds_post": 2}
+    assert line("fixing", "code", **after) == "corrects the code · round 2 of 5 after the PR"
+    # before the session of the first round opens
+    assert line("fixing", rounds_pre=1) == "round 1 of 5 · standard"
 
 
 def test_the_pr_review_tag() -> None:

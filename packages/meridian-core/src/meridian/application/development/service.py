@@ -72,7 +72,7 @@ from meridian.application.development.decisionview import (
     DecisionsView,
     failed_check,
 )
-from meridian.application.development.integration import is_integration
+from meridian.application.development.integration import corrects, is_integration
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
     ACTIVE,
@@ -114,6 +114,7 @@ from meridian.application.development.readiness import (
 )
 from meridian.application.development.report import clean
 from meridian.application.development.scenariodisputes import close_disputes
+from meridian.application.development.scenariostep import BreakResult, break_result
 from meridian.application.development.services import LocalServices
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.standing import (
@@ -145,7 +146,7 @@ LEFT = "The work order left the plan"
 PAUSED = "Development is paused"
 NOT_STARTED = "Development has not started"
 WORKING = "An agent works on a work order now"
-GAP_CLOSED = "The item on the low-level TDD is closed"
+GAP_CLOSED = "The item on the {} is closed"
 LOCKED = "Another meridian serve uses this database: development does not start here."
 NOT_ON_CHECK = "The run did not stop on the check command"
 SETTLED = "This finding does not wait now. Read the page again."
@@ -237,6 +238,19 @@ class FindingView:
     history: tuple[HistoryView, ...]
     proof: object  # of `Runs.check`; None: not proven by a run
     proof_refused: object  # the reason that a given proof did not pass the check
+    handed_over: object  # why an agent of an integration run gave it to the other one
+
+
+@dataclass(frozen=True)
+class BreakView:
+    """A break of the report of an integration run; `result`: see `break_result`."""
+
+    scenario: str
+    path: str
+    old: str
+    new: str
+    why: str
+    result: BreakResult | None
 
 
 @dataclass(frozen=True)
@@ -303,6 +317,7 @@ class WorkOrderView:
     findings: tuple[FindingView, ...]
     unchecked: Mapping[str, Sequence[str]]
     calls: tuple[str, ...]
+    breaks: tuple[BreakView, ...] | None  # None: a component run
     gate: Mapping[str, object] | None
     gate_sha: str | None
     events: tuple[EventView, ...]
@@ -578,7 +593,8 @@ class DevelopmentService:
             run_id=run.id, plan_id=run.plan_id, work_order=run.work_order, title=run.title,
             state=run.state,
             tag=tag(
-                run, queued=queued, gate_only=self._gate_only(run), skips_check=skips_check(events)
+                run, queued=queued, gate_only=self._gate_only(run), skips_check=skips_check(events),
+                corrects=corrects(run, events),
             ),
             repo="" if repo is None else repo.name,
             branch=run.branch, pr_url=pr,
@@ -597,11 +613,13 @@ class DevelopmentService:
                     f.scenario, f.state in FOR_OWNER,
                     tuple(HistoryView(e.at, e.actor, e.kind, e.sha, history_text(e)) for e in history(f, events)),
                     f.detail.get("proof"), f.detail.get("proof_refused"),
+                    f.detail.get("handed_over"),
                 )
                 for f in shown
             ),
             unchecked=unchecked if isinstance(unchecked, dict) else {},
             calls=tuple(str(c) for c in calls) if isinstance(calls, list) else (),
+            breaks=_breaks(run, found),
             gate=None if last["gate"] is None else last["gate"].detail,
             gate_sha=None if last["gate"] is None else last["gate"].sha,
             events=tuple(
@@ -636,13 +654,14 @@ class DevelopmentService:
     ) -> tuple[Tag, datetime | None, int]:
         """The tag of a row, the start of its run's session, and the commits of its run."""
         order, run = (of, of.run) if isinstance(of, Order) else (None, of)
-        commits, profile, started_at, skips = 0, None, None, False
+        commits, profile, started_at, skips, works_on = 0, None, None, False, None
         gate_only = run is not None and self._gate_only(run)
         # a fix round has a session too; the gate-only pass has none
         if run is not None and run.state in ("coding", "fixing") and not gate_only:
             events = await self._store.dev_events(run.id)
             commits = sum(e.kind == "commit" for e in events)
             skips = skips_check(events)
+            works_on = corrects(run, events)
             # the session's own "started" event names the profile it started with; before the
             # session opens (the clone), the current settings and the run's start
             session = next(
@@ -665,10 +684,12 @@ class DevelopmentService:
             queued=wave is not None,
             gate_only=gate_only,
             skips_check=skips,
+            corrects=works_on,
         )
         gap = None if run is None else run.gap_thread_id
-        if gap is not None and not await self._open(gap):
-            shown = replace(shown, why=GAP_CLOSED)
+        if run is not None and gap is not None and not await self._open(gap):
+            document = "TDD" if is_integration(run) else "low-level TDD"
+            shown = replace(shown, why=GAP_CLOSED.format(document))
         return shown, started_at, commits
 
     async def _row(self, read: _Read, of: Order | DevRunRow, paused: bool) -> OrderView:
@@ -1699,6 +1720,19 @@ class DevelopmentService:
             "stop_reason": reason, "gap_document_id": plan.parent_id, "gap_thread_id": thread.id,
         }  # fmt: skip
         return NewEvent("meridian", "stopped", detail=detail), fields
+
+
+def _breaks(run: DevRunRow, found: Sequence[FindingRow]) -> tuple[BreakView, ...] | None:
+    """None for a component run; () before Meridian accepted a report."""
+    if not is_integration(run):
+        return None
+    if run.integration is None or not isinstance(run.report, Mapping):
+        return ()
+    reviewed = run.reviewed_sha is not None
+    return tuple(
+        BreakView(**b, result=break_result(b["scenario"], found, reviewed=reviewed))
+        for b in run.report["breaks"]
+    )
 
 
 def _now() -> datetime:

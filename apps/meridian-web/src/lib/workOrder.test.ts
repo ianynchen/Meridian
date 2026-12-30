@@ -18,6 +18,7 @@ import {
   tierLine,
   walkGroups,
   who,
+  whyLine,
   workOrderHref,
 } from "./workOrder";
 
@@ -252,6 +253,27 @@ describe("ticketErrorLine", () => {
     ).toBe("The ticket was not closed: Not allowed. Close it by hand.");
     expect(
       ticketErrorLine(wo({ state: "merged", ticket_error: null })),
+    ).toBeNull();
+  });
+});
+
+describe("whyLine", () => {
+  const tag = (why: string) => ({ kind: "work" as const, text: "fixing", why });
+  const why = "corrects the code · round 1 of 5";
+  it("says what goes on in an integration run", () => {
+    for (const state of ["coding", "review", "fixing"] as const)
+      expect(whyLine(wo({ state, breaks: [], tag: tag(why) }))).toBe(why);
+  });
+  it("says why a run failed", () => {
+    const failed = { state: "failed", tag: tag("No report.") } as const;
+    expect(whyLine(wo({ ...failed, breaks: null }))).toBe("No report.");
+  });
+  it("is null when the page says it in another place", () => {
+    expect(
+      whyLine(wo({ state: "fixing", breaks: null, tag: tag("round 1 of 5") })),
+    ).toBeNull();
+    expect(
+      whyLine(wo({ state: "pr_open", breaks: [], tag: tag("CI is running") })),
     ).toBeNull();
   });
 });

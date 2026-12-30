@@ -25,6 +25,8 @@ from meridian.application.development.sandbox import clean_output, duration
 from meridian.application.development.services import nothing
 from meridian.application.development.workspace import Workspaces, hide_of
 
+BreakResult = Literal["found", "not_found", "not_tried"]
+
 
 @dataclass(frozen=True)
 class ScenarioTest(ProofTest):
@@ -76,6 +78,25 @@ def untried_breaks(found: Sequence[NewFinding], known: Sequence[FindingRow]) -> 
         for f in known
         if f.source == SCENARIO_BREAK and f.state in UNSETTLED
     }
+
+
+def break_result(
+    scenario: str, rows: Sequence[FindingRow], *, reviewed: bool
+) -> BreakResult | None:
+    """What the last step gave for the break of `scenario`, from the findings of the run; None: no
+    result yet. The step writes nothing when each test and break is right, so `reviewed` (a review
+    of the run ended) shows that it ran.
+    shortcut: a new report after "Start again" shows the old results until its first step ends;
+    upgrade when the step writes an event."""
+    own = [f for f in rows if f.source in (SCENARIO_TEST, SCENARIO_BREAK)]
+    left = [f for f in own if f.state != "fixed"]
+    if any(f.source == SCENARIO_TEST for f in left):
+        return "not_tried"
+    for f in left:
+        if f.detail["scenario"] == scenario:
+            # only a break that is not valid any more starts with the test agent
+            return "not_tried" if f.detail.get("taker") == "tester" else "not_found"
+    return "found" if reviewed or left or any(f.closed_sha for f in own) else None
 
 
 def _code(text: str, hide: Sequence[str]) -> str:

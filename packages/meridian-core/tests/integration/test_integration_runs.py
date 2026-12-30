@@ -76,7 +76,7 @@ from meridian.application.development.ports import (
     NewFinding,
 )
 from meridian.application.development.report import INTEGRATION_FIX_SCHEMA, TESTER_SCHEMA
-from meridian.application.development.service import DevelopmentService
+from meridian.application.development.service import BreakView, DevelopmentService
 from meridian.application.development.workspace import Workspaces
 from meridian.application.identity import operator
 from meridian.application.ports import RepoRow
@@ -147,6 +147,12 @@ class World:
         host.states[run.pr_number] = replace(green(run), **pull)  # type: ignore[arg-type]
         await self.dev.add_note(self.tdd, IWO, "Say more.", operator())
         return await self.end()
+
+    async def page(self) -> tuple[str | None, list[str | None]]:
+        """The line under the tag on the work order page, and the result of each break."""
+        view = await self.dev.work_order(self.tdd, IWO)
+        assert view is not None and view.breaks is not None
+        return view.tag.why, [b.result for b in view.breaks]
 
     async def rows(self, source: str) -> list[FindingRow]:
         run = await self.run()
@@ -454,6 +460,10 @@ async def test_an_answer_of_the_owner_opens_one_session(
     run = await world.start(writes("tests/helper.py", turn=stops))
     assert run.integration is None  # no accepted report
     await answered(world, service, "Yes, it is kept.")
+    shown = await world.dev.view(world.tdd)
+    assert shown is not None
+    [row] = [r for r in shown.runs if r.work_order == IWO]
+    assert row.tag.why == "The item on the TDD is closed"
     run = await world.again(writes(TEST))
     assert "Answer: Yes, it is kept." in brief_of(world.tmp_path, run)
     assert run.integration == record(run, "tests/helper.py", TEST)
@@ -540,6 +550,8 @@ async def test_green_tests_go_to_the_review_the_gate_and_the_pull_request(
     assert f"{SYS}, in `{PRICE}`. Why: Too much." in part and "return 3" in part
     checks = [a for a in full.engine.asks if a.kind == "check"]
     assert checks == []  # no decisions in this service
+    view = await full.dev.work_order(full.tdd, IWO)
+    assert view is not None and view.breaks == (BreakView(**BREAK, result="found"),)
 
 
 async def test_a_red_test_gets_a_correction_from_another_agent(full: World) -> None:
@@ -590,6 +602,11 @@ async def test_the_test_agent_repairs_a_test_that_does_not_find_its_break(full: 
 
 async def test_a_better_test_that_is_red_goes_to_the_correction_agent(full: World) -> None:
     async def better(t: Turn) -> EngineTurn:
+        assert await full.page() == ("corrects the test · round 1 of 5", ["not_found"])
+        shown = await full.dev.view(full.tdd)
+        assert shown is not None
+        [row] = [r for r in shown.runs if r.work_order == IWO]
+        assert row.tag.why == "corrects the test · round 1 of 5"
         changed = report(prices(5)).structured_output
         assert changed is not None
         return answers(t, proof=changed["tests"], breaks=[RENAMED])
@@ -598,6 +615,7 @@ async def test_a_better_test_that_is_red_goes_to_the_correction_agent(full: Worl
 
     async def later(t: Turn) -> EngineTurn:
         assert (await full.sources())[SCENARIO_BREAK] == ["open"]  # it waits for a green test
+        assert await full.page() == ("corrects the code · round 2 of 5", ["not_tried"])
         return await corrects(t)
 
     run = await full.start(turns(writes(TEST, turn=lambda: report(weak)), better, later))
@@ -671,6 +689,9 @@ async def test_the_correction_agent_gives_a_finding_to_the_test_agent_one_time(
 
     async def takes(t: Turn) -> EngineTurn:
         if t.n == 1:
+            view = await full.dev.work_order(full.tdd, IWO)
+            assert view is not None
+            assert [f.handed_over for f in view.findings] == ["other_agent: the fee is kept"]
             return answers(t, "other_agent")
         right = report(prices(2)).structured_output
         assert right is not None

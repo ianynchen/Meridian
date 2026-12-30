@@ -4,9 +4,11 @@ service reads the rows."""
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from meridian.application.development.integration import is_integration
 from meridian.application.development.ports import ACTIVE, CAP, DevRunRow
 from meridian.application.docmodel.placement import Placement, Step
 from meridian.application.docmodel.queue import INTEGRATION, Tier
@@ -177,6 +179,7 @@ def tag(
     queued: bool = True,
     gate_only: bool = False,
     skips_check: bool = False,
+    corrects: Literal["code", "test"] | None = None,
 ) -> Tag:
     """The state tag of a work order and the line under it. `waits`: the lowest wave that is
     not complete, when the work order is in a later one; `profile`: of a coding run's session
@@ -184,7 +187,8 @@ def tag(
     so the wave waits for the ticket of its `closed` run. A `fixing` run's round is `rounds_pre`, which
     counts the round from its start, or `rounds_post` after the PR; `gate_only`: the pass
     that runs only the gate on a new head, which is not a round; `skips_check`: the newest press
-    was "Start without the check"."""
+    was "Start without the check"; `corrects`: what the agent of an integration run's round works
+    on, when its session is open."""
     state = None if run is None else run.state
     if state == "merged":
         return Tag("ok", "merged")
@@ -199,19 +203,26 @@ def tag(
     if state == "coding":
         if run.base_sha is None and not skips_check:  # no session yet
             return Tag("work", "coding", f"the check command runs on {run.base_ref} first")
+        if is_integration(run):
+            return Tag("work", "coding", "the test agent")
         return Tag("work", "coding", " · ".join(p for p in (run.tier_now, profile) if p))
     if state == "coded":
         return Tag("work", "coded", "waits for a slot for the review")
     if state == "review":
-        return Tag("work", "review", f"round {run.rounds_pre} of {CAP}" if run.rounds_pre else None)
+        # no field of the run says when the scenario step ends and the review starts
+        steps = "the scenarios run, then the review" if is_integration(run) else None
+        count = f"round {run.rounds_pre} of {CAP}" if run.rounds_pre else None
+        return Tag("work", "review", " · ".join(p for p in (steps, count) if p) or None)
     if state == "fixing":
         if run.pr_number is not None:  # a round after the PR
             if gate_only:
                 return Tag("work", "fixing", "the gate on the new head")
-            return Tag(
-                "work", "fixing", f"round {run.rounds_post} of {CAP} after the PR · {run.tier_now}"
-            )
-        return Tag("work", "fixing", f"round {run.rounds_pre} of {CAP} · {run.tier_now}")
+            count = f"round {run.rounds_post} of {CAP} after the PR"
+        else:
+            count = f"round {run.rounds_pre} of {CAP}"
+        if corrects is not None:
+            return Tag("work", "fixing", f"corrects the {corrects} · {count}")
+        return Tag("work", "fixing", f"{count} · {run.tier_now}")
     if state == "gate":
         return Tag("work", "gate", "the checks and the scans")
     if state == "pr_review":

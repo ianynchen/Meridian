@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 
 from meridian.application.development.integration import (
+    corrects,
     for_tests,
     is_integration,
     next_taker,
@@ -22,10 +23,13 @@ from meridian.application.development.integration import (
 from meridian.application.development.ports import (
     SCENARIO_BREAK,
     SCENARIO_TEST,
+    DevEventRow,
     DevRunRow,
     FindingRow,
+    IntegrationRecord,
 )
 from meridian.application.development.scenariodisputes import dispute_gap
+from meridian.application.development.scenariostep import break_result
 
 PROTECTED = ("tests/test_shop.py", "tests/data/orders.json", "compose.yaml")
 
@@ -142,18 +146,20 @@ def test_each_other_file_is_not_for_tests(path: str) -> None:
     assert "not for tests" in problem and path in problem and "test_shop" not in problem
 
 
+RUN = DevRunRow(
+    id=uuid4(), tdd_id=uuid4(), plan_id=uuid4(), plan_revision_id=uuid4(),
+    component="integration", work_order="IWO-1", title="T", repo_id=uuid4(), branch="b",
+    base_ref="main", base_sha=None, head_sha=None, state="waiting", tier_start="standard",
+    tier_now="standard", session_id=None, report=None, gap_document_id=None,
+    gap_thread_id=None, stop_reason=None, error=None, created_at=datetime.now(UTC),
+    started_at=None, ended_at=None, rounds_pre=0, reviewed_sha=None, pr_number=None,
+    pr_url=None,
+)  # fmt: skip
+
+
 def test_only_the_integration_component_is_an_integration_run() -> None:
-    run = DevRunRow(
-        id=uuid4(), tdd_id=uuid4(), plan_id=uuid4(), plan_revision_id=uuid4(),
-        component="integration", work_order="IWO-1", title="T", repo_id=uuid4(), branch="b",
-        base_ref="main", base_sha=None, head_sha=None, state="waiting", tier_start="standard",
-        tier_now="standard", session_id=None, report=None, gap_document_id=None,
-        gap_thread_id=None, stop_reason=None, error=None, created_at=datetime.now(UTC),
-        started_at=None, ended_at=None, rounds_pre=0, reviewed_sha=None, pr_number=None,
-        pr_url=None,
-    )  # fmt: skip
-    assert is_integration(run) and run.integration is None
-    assert not is_integration(replace(run, component="orders"))
+    assert is_integration(RUN) and RUN.integration is None
+    assert not is_integration(replace(RUN, component="orders"))
 
 
 TEXTS = {"shop/billing.py": "cents = price\ntax = 1\ntax = 1\n", "tests/test_shop.py": "x = 1\n"}
@@ -251,3 +257,38 @@ def test_the_question_of_a_dispute_has_the_words_of_both_agents() -> None:
     asked = dispute_gap([replace(back, state="disputed", dispute="The fee is kept.")])
     assert asked is not None
     assert asked["question"].endswith("SYS-1 is red. The correction agent says: The fee is kept.")
+
+
+def started(**detail: object) -> DevEventRow:
+    return DevEventRow(1, uuid4(), datetime.now(UTC), "meridian", "started", None, detail)
+
+
+def test_the_session_of_the_round_says_what_it_corrects() -> None:
+    own = replace(RUN, session_id="t", integration=IntegrationRecord((), uuid4(), "h", "c"))
+    first = [started(wave=1), started(session="t", profile="sonnet")]
+    assert corrects(own, first) is None  # the first round has no session yet
+    assert corrects(own, [*first, started(session="t", round=1)]) == "test"
+    assert corrects(own, [*first, started(session="c", round=1)]) == "code"
+    assert corrects(replace(own, integration=None), [started(session="t", round=1)]) is None
+
+
+def test_the_result_of_a_break() -> None:
+    weak = finding(SCENARIO_BREAK, scenario="SYS-1")
+    red = finding(SCENARIO_TEST, scenario="SYS-2")
+
+    def result(scenario: str, *rows: FindingRow, reviewed: bool = False) -> str | None:
+        return break_result(scenario, rows, reviewed=reviewed)
+
+    assert result("SYS-1") is None  # no result yet
+    assert result("SYS-1", finding("reviewer")) is None
+    assert result("SYS-1", reviewed=True) == "found"
+    assert (result("SYS-1", weak), result("SYS-2", weak)) == ("not_found", "found")
+    assert result("SYS-1", replace(weak, state="disputed"), reviewed=True) == "not_found"
+    # a red test: no break is tried, also not that of a green test
+    assert (result("SYS-1", red, weak), result("SYS-2", red)) == ("not_tried", "not_tried")
+    # its text is not in the file any more
+    assert result("SYS-1", finding(SCENARIO_BREAK, scenario="SYS-1", taker="tester")) == "not_tried"
+    corrected = replace(red, state="fixed", closed_sha="a1")
+    assert result("SYS-2", corrected) == "found"
+    # the owner answered a dispute: the test did not run again
+    assert result("SYS-2", replace(red, state="fixed")) is None

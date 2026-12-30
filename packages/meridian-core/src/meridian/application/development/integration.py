@@ -18,6 +18,7 @@ from meridian.application.development.languages import (
 from meridian.application.development.ports import (
     SCENARIO_BREAK,
     SCENARIO_TEST,
+    DevEventRow,
     DevRunRow,
     FindingRow,
     IntegrationRecord,
@@ -29,6 +30,7 @@ __all__ = [
     "IntegrationRecord",
     "Taker",
     "at_head",
+    "corrects",
     "for_tests",
     "is_integration",
     "next_taker",
@@ -132,6 +134,19 @@ def next_taker(
     findings = [f for f in findings if f.source != SCENARIO_BREAK or "not_tried" not in f.detail]
     of_tester = [f for f in findings if taker(f, protected, code_changed) == "tester"]
     return ("tester", of_tester) if of_tester else ("corrector", list(findings))
+
+
+def corrects(run: DevRunRow, events: Sequence[DevEventRow]) -> Literal["code", "test"] | None:
+    """What the agent of the newest round of an integration run works on; None before a round has a
+    session, and for a component run. `events`: oldest first."""
+    if run.integration is None:
+        return None
+    last = next(
+        (e for e in reversed(events) if e.kind == "started" and "session" in e.detail), None
+    )
+    if last is None or "round" not in last.detail:
+        return None
+    return "test" if last.detail["session"] == run.session_id else "code"
 
 
 def tester_problems(
