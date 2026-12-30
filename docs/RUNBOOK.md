@@ -2216,7 +2216,7 @@ Notifications, which is in `messages`: the test has a local fake of Notification
 **When you build it.** The components are in more than one repo, or one of them has no repo. The Plans page then shows "not built yet"
 with the reason, for example "built by hand: its components are in more than one repo (mobile, shop)". It does not stop the other work
 orders of its wave, and it does not hold the later waves. The Projects page says "build IWO-… by hand" only when
-nothing waits on you, no agent works, and there is no other next step and no reason that stops the start of a wave. When the test is
+nothing waits on you, no agent works, there is no other next step, and nothing stops the start of a work order that an agent can build. When the test is
 merged, close the ticket of the work order: it is then "done outside Meridian".
 
 **A plan from before MERIDIAN-299.** One work order can have scenarios in one repo and scenarios in more repos: you build it by hand. Its
