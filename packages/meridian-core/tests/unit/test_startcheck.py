@@ -7,11 +7,12 @@ from uuid import uuid4
 import pytest
 from test_development_readiness import order, run
 
-from meridian.application.development.ports import DevRunRow, StartCheckRow, StartState
+from meridian.application.development.ports import DevRunRow, RunState, StartCheckRow, StartState
 from meridian.application.development.startcheck import (
     RepoStart,
     barrier_open,
     repo_starts,
+    unrecorded,
     wait_reason,
 )
 from meridian.application.docmodel.placement import Step
@@ -66,6 +67,40 @@ def test_the_barrier_is_open_between_two_waves(
         order("WO-3", 2),
     ]
     assert barrier_open(orders, lowest) is is_open
+
+
+OPEN = "The pull request of WO-API-02 is not merged or closed yet"
+
+
+@pytest.mark.parametrize(
+    ("state", "pr", "done", "of", "lowest", "next_run", "why"),
+    [
+        ("pr_open", 7, True, SHOP, 2, None, OPEN),
+        ("fixing", 7, True, SHOP, 2, None, OPEN),
+        ("stopped", 7, True, SHOP, 2, None, OPEN),
+        ("pr_open", 7, True, SHOP, None, "merged", OPEN),  # the last wave
+        ("merged", 7, True, SHOP, 2, None, None),
+        ("closed", 7, True, SHOP, 2, None, None),
+        ("failed", None, True, SHOP, 2, None, None),  # no pull request
+        ("pr_open", 7, False, SHOP, 1, None, None),  # its wave holds
+        ("pr_open", 7, True, SHOP, 1, None, None),  # another order of its wave holds
+        ("pr_open", 7, True, SHOP, 2, "coding", None),  # the middle of wave 2
+        ("pr_open", 7, True, repo(command=None), 2, None, None),
+        ("pr_open", 7, True, "The TDD names no system", 2, None, None),
+    ],
+)
+def test_the_next_wave_waits_for_a_merge_that_is_not_recorded(
+    state: RunState, pr: int | None, done: bool, of: RepoRow | str, lowest: int | None,
+    next_run: RunState | None, why: str | None,
+) -> None:  # fmt: skip
+    orders = [
+        order("WO-API-01", run=run("merged"), repo=SHOP),
+        order("WO-API-02", run=run(state, pr_number=pr), done=done, repo=of),
+        order("WO-WEB-01", 2, run=run(next_run) if next_run else None),
+    ]
+    reason = unrecorded(orders, lowest)
+    assert reason == why
+    assert not isinstance(reason, Step)
 
 
 @pytest.mark.parametrize(

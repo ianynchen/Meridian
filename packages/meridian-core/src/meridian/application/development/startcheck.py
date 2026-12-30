@@ -25,6 +25,22 @@ def barrier_open(orders: Sequence[Order], lowest: int | None) -> bool:
     return lowest is None or all(o.run is None for o in orders if o.wave == lowest)
 
 
+def unrecorded(orders: Sequence[Order], lowest: int | None) -> str | None:
+    """Why the next wave waits for the end of a pull request whose ticket is done: the ticket is
+    completed before the run is `merged`, and GitHub can close it too. Without this the wave is
+    complete, and no check of the repo is due yet. None while the barrier is closed."""
+    if not barrier_open(orders, lowest):
+        return None
+    for order in orders:
+        run, repo = order.run, order.repo
+        over = order.wave is not None and (lowest is None or order.wave < lowest)
+        if not (over and order.done and isinstance(repo, RepoRow) and repo.start_command):
+            continue
+        if run is not None and run.pr_number is not None and run.state not in ("merged", "closed"):
+            return f"The pull request of {order.work_order} is not merged or closed yet"
+    return None
+
+
 def repo_starts(
     repos: Sequence[RepoRow],
     runs: Sequence[DevRunRow],

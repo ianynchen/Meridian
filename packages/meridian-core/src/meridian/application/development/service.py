@@ -135,6 +135,7 @@ from meridian.application.development.startcheck import (
     RepoStart,
     barrier_open,
     repo_starts,
+    unrecorded,
     wait_reason,
 )
 from meridian.application.development.startslot import StartSlot
@@ -361,6 +362,7 @@ class _Read:
     lowest: int | None
     starts: tuple[RepoStart, ...]
     open: bool  # the barrier: no wave is in its middle
+    unrecorded: str | None  # see `unrecorded`
 
 
 class DevelopmentService:
@@ -415,6 +417,7 @@ class DevelopmentService:
         self._no_services: set[UUID] = set()
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
+        self._cleaning = False  # `_clean_left` goes: a port can still be in use
         self._start_slot = StartSlot(store, tickets, self._closed, poll_seconds)
         self._look = asyncio.Event()  # the next poll comes now
         self._pausing = asyncio.Lock()  # a pause never lands between a poll's check and start
@@ -1116,6 +1119,7 @@ class DevelopmentService:
                 logger.exception("the clones that a hard stop left were not repaired")
             # with the lock: no other Meridian has a run here. A task: simctl can be slow
             self._spawn(self._app_tests[self._job.settings.work_dir].remove_left_simulators())
+            self._cleaning = True
             self._spawn(
                 self._clean_left(self._services[self._job.settings.work_dir], self._job.workspaces)
             )
@@ -1123,16 +1127,20 @@ class DevelopmentService:
         self._poll = asyncio.create_task(self._polling())
 
     async def _clean_left(self, local: LocalServices, workspaces: Workspaces) -> None:
-        queues = await self._store.started_queues()
-        runs = [r.id for q in queues for r in await self._store.dev_runs(q.tdd_id)]
-        # a waiting check can start while this goes
-        checks = [
-            c.id for q in queues for c in await self._store.start_checks(q.tdd_id)
-            if c.state not in ("waiting", "running")
-        ]  # fmt: skip
-        await local.clean_left([*runs, *checks])
-        for check_id in checks:
-            await workspaces.remove(check_id)
+        """No start check goes before the end of this, also after an error."""
+        try:
+            queues = await self._store.started_queues()
+            runs = [r.id for q in queues for r in await self._store.dev_runs(q.tdd_id)]
+            checks = [
+                c.id for q in queues for c in await self._store.start_checks(q.tdd_id)
+                if c.state != "waiting"
+            ]  # fmt: skip
+            await local.clean_left([*runs, *checks])
+            for check_id in checks:
+                await workspaces.remove(check_id)
+        finally:
+            self._cleaning = False
+            self._fill_soon()
 
     async def wait_idle(self) -> None:
         """Wait until no run task of this instance goes (tests, shutdown)."""
@@ -1203,9 +1211,11 @@ class DevelopmentService:
 
     async def _advance(self, tdd_id: UUID) -> None:
         """After the end of one PR or start check: the next wave of its TDD when it can start, then
-        the slots."""
-        await self._step(tdd_id)
-        await self._fill()
+        the slots, also after an error: a check of another TDD can wait."""
+        try:
+            await self._step(tdd_id)
+        finally:
+            await self._fill()
 
     async def _step(self, tdd_id: UUID) -> None:
         """Make a start check for each repo that needs one, or start the lowest wave of the TDD that
@@ -1353,8 +1363,10 @@ class DevelopmentService:
         is_open = barrier_open(orders, lowest)
         repos = queue.found[1] if queue.found else ()
         checks = await self._store.start_checks(tdd_id)
-        starts = repo_starts(repos, runs, checks, open=is_open)
-        return _Read(queue, orders, waiting, runs, lowest, starts, is_open)
+        pending = unrecorded(orders, lowest)
+        # a check that starts before a merge is recorded has to run again after it
+        starts = repo_starts(repos, runs, checks, open=is_open and pending is None)
+        return _Read(queue, orders, waiting, runs, lowest, starts, is_open, pending)
 
     async def _fresh(self, read: QueueRead, orders: list[Order], max_age: float) -> list[Order]:
         """`orders` with the tickets read, wave by wave up to the first that holds."""
@@ -1429,7 +1441,7 @@ class DevelopmentService:
             set_up=self._job is not None,
             out_of_date=bool(read.queue.queue.notices),
             hosts=self._hosts,
-            starts=wait_reason(read.starts) if read.open else None,
+            starts=(wait_reason(read.starts) or read.unrecorded) if read.open else None,
         )
 
     async def _again_reason(self, read: _Read, run: DevRunRow, paused: bool) -> str | None:
@@ -1518,7 +1530,7 @@ class DevelopmentService:
             if run is None:
                 break
             self._spawn(self._run(run, job))
-        if job is None or self._closed.is_set():
+        if job is None or self._closed.is_set() or self._cleaning:
             return
         if (check := await self._store.take_start_check()) is not None:
             self._spawn(self._check_start(check, job))

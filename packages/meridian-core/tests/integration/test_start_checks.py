@@ -23,6 +23,7 @@ from test_development_service import (  # noqa: F401
     engine,
     gate_tools,
     git,
+    green,
     host,
     make,
     merge_all,
@@ -31,6 +32,7 @@ from test_development_service import (  # noqa: F401
     reviewed_prs,
     run_of,
     run_wave,
+    tickets_done,
     tools,
     view_of,
     with_services,
@@ -38,7 +40,7 @@ from test_development_service import (  # noqa: F401
 from test_development_store import new_run
 from test_integration_plan_checks import W1B, Integration, design  # noqa: F401
 from test_low_level_state import service  # noqa: F401
-from test_ticket_service import hub, queued, shop, systems, tickets  # noqa: F401
+from test_ticket_service import Hub, hub, queued, shop, systems, tickets  # noqa: F401
 from test_work_queue_service import W1, W2, W3
 
 from meridian.adapters.store import MeridianStore
@@ -49,7 +51,7 @@ from meridian.application.development.service import (
     DevelopmentRefused,
     DevelopmentService,
 )
-from meridian.application.development.services import project_name
+from meridian.application.development.services import LocalServices, project_name
 from meridian.application.development.standing import Standing, StartView
 from meridian.application.development.startrun import SWITCH_OFF
 from meridian.application.development.workspace import Workspaces
@@ -57,6 +59,7 @@ from meridian.application.docmodel.placement import Step
 from meridian.application.identity import operator
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import SystemsService
+from meridian.application.tickets.service import TicketService
 
 ME = operator()
 RED = "echo port 8080 is in use\nexit 1\n"
@@ -267,6 +270,86 @@ async def test_a_paused_tdd_makes_no_check_until_it_goes_on(world: World) -> Non
     assert [c.state for c in await world.checks()] == ["passed"]
 
 
+@pytest.mark.parametrize(("body", "state"), [(RED, "red"), (GREEN, "passed")])
+async def test_a_merge_that_is_not_recorded_yet_holds_the_next_wave(
+    world: World, monkeypatch: pytest.MonkeyPatch, body: str, state: str
+) -> None:
+    """The owner merges two PRs one after the other: the step after the first one reads the ticket
+    of the second one as done, while the run of the second one is still `pr_open`."""
+    await world.command("web")
+    world.app("web", body)
+    for run in await world.store.dev_runs(world.tdd):
+        assert run.pr_number is not None
+        world.host.states[run.pr_number] = green(run)
+    await world.polled()
+
+    async def merge(wo: str) -> None:
+        run = await run_of(world.store, world.tdd, wo)
+        assert run.head_sha is not None
+        await world.dev.merge(world.tdd, wo, sha=run.head_sha, overrule=True, actor=ME)
+
+    await merge(W1)
+    await world.dev.wait_idle()
+    web = (await run_of(world.store, world.tdd, W3)).id
+    window, stepped = asyncio.Event(), asyncio.Event()
+    remove, read_status, step = Workspaces.remove, TicketService.read_status, world.dev._step
+
+    async def slow_remove(self: Workspaces, run_id: UUID) -> None:
+        if run_id == web:  # its ticket is done, `merged` is not written
+            window.set()
+            await stepped.wait()
+        await remove(self, run_id)
+
+    async def late_status(self: TicketService, row: Any) -> Any:
+        if row.work_order == W3:
+            await window.wait()
+        return await read_status(self, row)
+
+    async def the_step(tdd_id: UUID) -> None:
+        await step(tdd_id)
+        assert (await run_of(world.store, world.tdd, W3)).state == (
+            "merged" if stepped.is_set() else "pr_open"
+        )
+        stepped.set()
+
+    monkeypatch.setattr(Workspaces, "remove", slow_remove)
+    monkeypatch.setattr(TicketService, "read_status", late_status)
+    monkeypatch.setattr(world.dev, "_step", the_step)
+    async with asyncio.timeout(60):
+        await merge(W1B)
+        await merge(W3)
+        await world.dev.wait_idle()
+    [check] = await world.checks()
+    assert check.state == state
+    wave_2 = await world.wave_2()
+    if state == "red":
+        assert wave_2 is None
+    else:
+        assert wave_2 is not None and check.ended_at is not None
+        assert wave_2.created_at > check.ended_at
+
+
+async def test_a_ticket_that_github_closed_first_holds_the_next_wave(
+    world: World, tickets: TicketService, hub: Hub,  # noqa: F811
+) -> None:  # fmt: skip
+    await world.command("api")
+    world.app("api", GREEN)
+    await merge_all(world.store, world.host, world.tdd)
+    run = await run_of(world.store, world.tdd, W1B)
+    assert run.pr_number is not None
+    world.host.states[run.pr_number] = green(run)  # Meridian reads it before the merge
+    await tickets_done(tickets, hub, world.tdd, W1, W1B, W3)
+    await world.polled()
+    line = f"The pull request of {W1B} is not merged or closed yet"
+    with pytest.raises(DevelopmentRefused, match=f"^{line}$"):
+        await world.dev.start_wave(world.tdd, 2, ME)
+    # W1 of the same repo is merged: its check would not have the code of W1B
+    assert (await world.checks(), await world.wave_2()) == ([], None)
+    await world.merged()
+    assert [c.state for c in await world.checks()] == ["passed"]
+    assert await world.wave_2() is not None
+
+
 # -- the presses
 
 
@@ -361,6 +444,52 @@ async def test_the_start_cleans_the_check_that_a_hard_stop_left(
     assert (await world.checks())[0].state == "interrupted"
     assert not world.folder(left.id).exists()
     assert docker.downs(left.id) == 1
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_no_check_starts_before_the_old_containers_are_gone(
+    world: World, monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    await world.command("api")
+    world.app("api", GREEN)
+    await world.dev.aclose()
+    api = await world.repo("api")
+    assert await world.store.add_start_check(world.tdd, api.id, "meridian") is not None
+    entered, go = asyncio.Event(), asyncio.Event()
+
+    async def clean_left(*_: object) -> None:
+        entered.set()
+        await go.wait()
+        if fails:
+            raise OSError("no answer")
+
+    monkeypatch.setattr(LocalServices, "clean_left", clean_left)
+    world.dev = world.make()
+    await world.dev.start()
+    await asyncio.wait_for(entered.wait(), 30)
+    await world.dev._fill()
+    assert [c.state for c in await world.checks()] == ["waiting"]
+    go.set()
+    await asyncio.wait_for(world.dev.wait_idle(), 60)  # with no poll
+    assert [c.state for c in await world.checks()] == ["passed"]
+
+
+async def test_the_next_check_starts_also_when_the_step_after_one_fails(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("api", "web"):
+        await world.command(name)
+        world.app(name, GREEN)
+        repo = await world.repo(name)
+        assert await world.store.add_start_check(world.tdd, repo.id, "meridian") is not None
+
+    async def fails(_: UUID) -> None:
+        raise OSError("the store is down")
+
+    monkeypatch.setattr(world.dev, "_step", fails)
+    world.dev._fill_soon()
+    await asyncio.wait_for(world.dev.wait_idle(), 60)
+    assert [c.state for c in await world.checks()] == ["passed", "passed"]
 
 
 async def test_a_waiting_check_that_cannot_run_now_does_not_block_the_next(world: World) -> None:
