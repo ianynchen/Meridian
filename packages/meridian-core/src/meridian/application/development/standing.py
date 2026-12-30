@@ -65,6 +65,7 @@ class StartView:
     check_id: UUID | None
     output: str
     ended_at: datetime | None
+    branch: str
 
 
 @dataclass(frozen=True)
@@ -82,7 +83,7 @@ def start_view(start: RepoStart) -> StartView:
     going = check is not None and check.state in ("waiting", "running")
     if check is None or (start.due and not going):
         text = f"Meridian starts {repo.name} on {repo.branch}"
-        return StartView(repo.id, repo.name, "due", text, None, "", None)
+        return StartView(repo.id, repo.name, "due", text, None, "", None, repo.branch)
     place = repo.branch + (f" ({check.sha[:7]})" if check.sha else "")
     if check.state == "passed":
         text = f"{repo.name} starts on {place}"
@@ -92,7 +93,9 @@ def start_view(start: RepoStart) -> StartView:
         text = f"{repo.name}: continued without the start check"
     else:  # also `interrupted` in the middle of a wave: it runs again after the wave
         text = f"Meridian starts {repo.name} on {repo.branch}"
-    return StartView(repo.id, repo.name, check.state, text, check.id, check.output, check.ended_at)
+    return StartView(
+        repo.id, repo.name, check.state, text, check.id, check.output, check.ended_at, repo.branch
+    )
 
 
 def order_standing(order: Order, tag: Tag) -> OrderStanding:

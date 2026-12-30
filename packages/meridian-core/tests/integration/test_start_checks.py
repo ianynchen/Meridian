@@ -176,7 +176,7 @@ async def test_a_green_check_starts_the_next_wave_with_no_press(world: World) ->
     api = await world.repo("api")
     assert await world.starts() == (
         StartView(api.id, "api", "passed", f"api starts on main ({sha})", check.id, check.output,
-                  check.ended_at),
+                  check.ended_at, "main"),
     )  # fmt: skip
     assert (await world.standing()).starts == ()
     await world.polled()

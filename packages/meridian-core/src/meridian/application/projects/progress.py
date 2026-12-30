@@ -16,7 +16,7 @@ from meridian.application.projects.facts import (
     chain,
     tdd_id,
 )
-from meridian.application.projects.ready import ready
+from meridian.application.projects.ready import holding_start, ready
 
 State = Literal["done", "stopped", "in_progress", "not_started"]
 StageState = Literal["ok", "work", "none"]
@@ -126,6 +126,7 @@ def _state(facts: Facts, open_: list[Open], done: int, orders: int) -> State:
         and not facts.standing.out_of_date
         and done == orders
         and not open_
+        and holding_start(facts.standing) is None
     )
     return "done" if complete else "in_progress"
 
@@ -232,4 +233,10 @@ def _why_not(facts: Facts, state: State, open_: list[Open], done: int, orders: i
         return f"the {open_[0].words} is not ratified"
     if facts.standing is None:
         return "the work queue is not built"
-    return "the work queue is out of date"
+    if facts.standing.out_of_date:
+        return "the work queue is out of date"
+    held = holding_start(facts.standing)
+    assert held is not None  # nothing else is left that keeps a project from done
+    if held.state == "red":
+        return f"{held.repo} does not start on {held.branch}"
+    return f"the start check of {held.repo} is not complete"
