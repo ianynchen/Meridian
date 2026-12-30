@@ -1,8 +1,8 @@
 ---
 description: The prompt of a round of the correction agent of an integration run, in its own session or in a new one. It gives the findings, and the protected files that the agent cannot change.
-version: 6
+version: 7
 updated: 2026-12-29
-hash: 360002e97f5a
+hash: 808860e0bebd
 ---
 # Round $round of $cap: correct the product
 
@@ -88,17 +88,17 @@ the part "Services" of the system prompt.
 - A `gate:scenario-test` with `refused`: the owner answered the question about this system test. Read the
   answer in the finding. When it shows that the product is wrong, correct the product. When it shows that
   the test is wrong, change nothing in the product, answer `other_agent` and say what is wrong in the
-  test. Meridian refuses this answer. Do not write `fixed`, but give the same answer again. The run then
-  ends, and on "Start again" the test agent corrects the test.
+  test. Before the pull request, Meridian refuses this answer. Do not write `fixed`, but give the same
+  answer again. The run then ends, and on "Start again" the test agent corrects the test. After the pull
+  request, Meridian accepts the answer the first time, and gives the finding to the test agent.
 - `conflict`: Meridian began a merge of the base branch, and it stopped on conflicts in the files that
-  the finding names. Before you resolve anything, compare these files with the list of the protected
-  files.
-  - No file is protected: resolve the merge by the rules of `conflict` in the system prompt.
-  - One or more files are protected: answer `other_agent` for the whole finding, and name the protected
-    files. Resolve nothing, and make no commit in this round: a commit ends the merge. The test agent then
-    resolves the whole merge, also in the files of the product. Example: the base changed
-    `tests/conftest.py` and `src/billing/price.py`, and both have a conflict. `tests/conftest.py` is
-    protected, so you leave both files as they are.
+  the finding names. It is the only finding of this round. No file with a conflict is protected: else the
+  test agent has this round.
+  - Resolve the whole merge by the rules of `conflict` in the system prompt, or dispute it by these rules.
+    Never answer `other_agent`: Meridian refuses it.
+  - It is possible that the base changed a protected file with no conflict. The merge has that change
+    already. Leave the file as the merge gives it, and commit it with the merge. Example: the base added a
+    line to `tests/conftest.py`, and only `src/billing/price.py` has a conflict. Resolve `price.py`.
 - `gate:planted-bug`: Meridian changed a line of your correction, and no test failed. Add a test in a
   new file that fails with that change.
 - Each other finding: fix it, or dispute it with evidence, by the rules of "Findings: fix or dispute" in

@@ -1105,6 +1105,11 @@ def test_the_correction_agent_changes_no_protected_file_and_can_dispute_a_test()
     assert "the test agrees with the answer" not in text
 
 
+def test_the_correction_agent_knows_what_its_answer_about_a_wrong_test_does() -> None:
+    text = " ".join(integration_prompts()["correct"].split())
+    assert "After the pull request, Meridian accepts the answer the first time" in text
+
+
 def test_the_test_agent_has_the_same_rules_for_git_and_the_sandbox_as_the_coding_agent() -> None:
     code, mine = prompts.code_system(), prompts.integration_test_system()
 
@@ -1137,15 +1142,20 @@ def test_the_test_agent_checks_a_scenario_test_that_it_gets_from_the_other_agent
     assert "do not change it" in entry and "dispute the finding" in entry
 
 
-def test_both_agents_of_an_integration_run_know_a_conflict_in_a_protected_file() -> None:
+def test_each_agent_resolves_the_conflict_that_it_gets() -> None:
     texts = integration_prompts()
 
     def entry(name: str) -> str:
         [found] = [e for e in texts[name].split("\n- ") if e.startswith("`conflict`")]
         return " ".join(found.split())
 
-    assert "Before you resolve anything" in entry("correct")
-    assert "`other_agent`" in entry("correct") and "make no commit" in entry("correct")
+    for name in ("fix", "correct"):
+        assert "Never answer `other_agent`" in entry(name)
+        assert "the only finding of this round" in entry(name)
+    assert "No file with a conflict is protected" in entry("correct")
+    assert "the base changed a protected file" in entry("correct")
+    assert "keep the change of the base and the correction of this run" in entry("fix")
+    assert "add nothing else" in entry("fix") and "use step 5" in entry("fix")
     for step in ("`git diff HEAD...MERGE_HEAD -- <path>`", "`git commit --no-edit`", "the product"):
         assert step in entry("fix")
     assert "You finish that merge" in " ".join(texts["system"].split())

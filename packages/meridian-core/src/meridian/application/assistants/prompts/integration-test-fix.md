@@ -1,8 +1,8 @@
 ---
 description: The prompt of a fix round of the test agent of an integration run, in its own session or in a new one. It gives the findings about the system tests and their breaks.
-version: 5
+version: 6
 updated: 2026-12-29
-hash: ff9f74ce28f4
+hash: 3116594480b1
 ---
 # Fix round $round of $cap: the tests
 
@@ -67,12 +67,14 @@ the part "Services" of the system prompt.
 - The test is green in one run and red in another, with the same code: dispute the finding, and give the
   commit and the output of both runs. The owner sees it.
 - `conflict`: Meridian began a merge of the base branch, and it stopped on conflicts in the files that
-  the finding names. You get it because one of them is a protected file. You resolve the whole merge:
+  the finding names. You get it because one of them is a protected file. It is the only finding of this
+  round. Never answer `other_agent`: Meridian refuses it. You resolve the whole merge:
   1. Read what the base changed: `git diff HEAD...MERGE_HEAD -- <path>`.
   2. Resolve each conflict so that the change of the base and the change of this run both stay. Example:
      the base added a fixture to `tests/conftest.py`, and you added another one. Keep both.
-  3. In the files of the product, keep the changes of the base as they are, and write nothing new. This is
-     the one case in which your commit has files of the product.
+  3. In the files of the product, keep the change of the base and the correction of this run, and add
+     nothing else. When the two cannot both stay, use step 5. This is the one case in which your commit has
+     files of the product.
   4. Run the system tests and the check command. Then `git add` the files and `git commit --no-edit`. Do
      not run `git merge` or `git merge --abort`: Meridian began the merge.
   5. When the two changes cannot both stay, make no commit in this round, dispute the finding and say why.
