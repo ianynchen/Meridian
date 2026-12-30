@@ -932,6 +932,15 @@ async def test_confirm_check_takes_one_line_and_keeps_the_owner_command(
     row = await service.confirm_check(repo.id, " make test ", False)
     assert (row.check_command, row.has_ci) == ("make test", False)
     assert row.check_confirmed_at is not None
+    assert row.start_command is None
+
+    for bad in ("make a\nmake b", "make a\rmake b"):
+        with pytest.raises(ValueError, match="^Give the start command in one line$"):
+            await service.confirm_check(repo.id, "make test", False, bad)
+    row = await service.confirm_check(repo.id, "make test", False, " make up ")
+    assert row.start_command == "make up"
+    row = await service.confirm_check(repo.id, "make test", False, "  ")
+    assert (row.start_command, row.start_confirmed_at) == (None, None)
 
 
 async def test_check_view_for_each_state(

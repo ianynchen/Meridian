@@ -509,6 +509,9 @@ class RepoRow:
     check_proposed: dict[str, object] | None = None
     has_ci: bool | None = None
     check_confirmed_at: datetime | None = None
+    # the start command (MERIDIAN-293), and when it last changed
+    start_command: str | None = None
+    start_confirmed_at: datetime | None = None
 
 
 ModuleKind = Literal["service", "library"]
@@ -854,8 +857,8 @@ class SystemStore(Protocol):
     async def update_repo(
         self, repo_id: UUID, url: str, branch: str, issues_url: str | None, name: str
     ) -> RepoRow:
-        """`NameTaken` as `add_repo`. A new URL clears the check command and its proposal: they
-        belong to the old repo."""
+        """`NameTaken` as `add_repo`. A new URL clears the check command, its proposal and the
+        start command: they belong to the old repo."""
         ...
 
     async def propose_check(self, repo_id: UUID, url: str, proposed: dict[str, object]) -> None:
@@ -863,8 +866,12 @@ class SystemStore(Protocol):
         confirmed command stays as it is. A repo that has another URL now is left alone."""
         ...
 
-    async def confirm_check(self, repo_id: UUID, command: str, has_ci: bool) -> RepoRow:
-        """The owner's command, with the time. `LookupError` for an unknown repo."""
+    async def confirm_check(
+        self, repo_id: UUID, command: str, has_ci: bool, start_command: str | None = None
+    ) -> RepoRow:
+        """The owner's commands, with the time. `start_confirmed_at` moves only when
+        `start_command` changes, and is None with no command. `LookupError` for an unknown
+        repo."""
         ...
 
     async def remove_repo(self, repo_id: UUID) -> list[str]:

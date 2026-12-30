@@ -33,6 +33,8 @@ from meridian.application.development.ports import (
     NewFinding,
     NewRun,
     RunState,
+    StartCheckRow,
+    StartState,
     StepResult,
 )
 from meridian.application.ports import (
@@ -1912,6 +1914,12 @@ class MeridianStore:
                 ),
                 (reason, CAP, CAP, list(ACTIVE), Jsonb({"reason": reason})),
             )
+            await conn.execute(
+                self._q(
+                    "UPDATE {s}.start_check SET state = 'interrupted', ended_at = now()"
+                    " WHERE state = 'running'"
+                )
+            )
             return cur.rowcount
 
     async def add_findings(
@@ -1980,6 +1988,72 @@ class MeridianStore:
                 ),
                 (scenario, Jsonb(detail), *(place or (None, None, None)), finding_id),
             )
+
+    # -- start checks ------------------------------------------------------
+
+    @cached_read
+    async def start_checks(self, tdd_id: UUID) -> list[StartCheckRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q("SELECT * FROM {s}.start_check WHERE tdd_id = %s ORDER BY created_at, id"),
+                (tdd_id,),
+            )
+            return [StartCheckRow(**r) for r in await cur.fetchall()]
+
+    async def add_start_check(
+        self, tdd_id: UUID, repo_id: UUID, actor: str
+    ) -> StartCheckRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.start_check (id, tdd_id, repo_id, state, actor)"
+                    " VALUES (%s, %s, %s, 'waiting', %s) ON CONFLICT (tdd_id, repo_id)"
+                    " WHERE state IN ('waiting', 'running') DO NOTHING RETURNING *"
+                ),
+                (uuid4(), tdd_id, repo_id, actor),
+            )
+            found = await cur.fetchone()
+        return None if found is None else StartCheckRow(**found)
+
+    async def take_start_check(self) -> StartCheckRow | None:
+        async with self._tx() as conn:
+            # "none is running" is a read over rows, which a row lock cannot hold
+            await self._lock_takers(conn)
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.start_check SET state = 'running', started_at = now()"
+                    " WHERE id = (SELECT c.id FROM {s}.start_check c"
+                    " JOIN {s}.dev_queue q USING (tdd_id)"
+                    " WHERE c.state = 'waiting' AND NOT q.paused AND NOT EXISTS"
+                    " (SELECT 1 FROM {s}.start_check WHERE state = 'running')"
+                    " ORDER BY c.created_at, c.id LIMIT 1) RETURNING *"
+                )
+            )
+            found = await cur.fetchone()
+        return None if found is None else StartCheckRow(**found)
+
+    async def end_start_check(
+        self, check_id: UUID, state: StartState, *, sha: str | None, reason: str | None, output: str
+    ) -> None:
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q(
+                    "UPDATE {s}.start_check SET state = %s, sha = %s, reason = %s, output = %s,"
+                    " ended_at = now() WHERE id = %s AND state = 'running'"
+                ),
+                (state, sha, reason, output, check_id),
+            )
+
+    async def skip_start_check(self, check_id: UUID, actor: str) -> bool:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.start_check SET state = 'skipped', skipped_by = %s"
+                    " WHERE id = %s AND state = 'red'"
+                ),
+                (actor, check_id),
+            )
+            return cur.rowcount == 1
 
     async def lock_development(self) -> Callable[[], Awaitable[None]] | None:
         # A session lock on its own connection, out of the pool: the close releases it, also
@@ -2214,10 +2288,12 @@ class MeridianStore:
                         " check_command = CASE WHEN url = %s THEN check_command END,"
                         " check_proposed = CASE WHEN url = %s THEN check_proposed END,"
                         " has_ci = CASE WHEN url = %s THEN has_ci END,"
-                        " check_confirmed_at = CASE WHEN url = %s THEN check_confirmed_at END"
+                        " check_confirmed_at = CASE WHEN url = %s THEN check_confirmed_at END,"
+                        " start_command = CASE WHEN url = %s THEN start_command END,"
+                        " start_confirmed_at = CASE WHEN url = %s THEN start_confirmed_at END"
                         " WHERE id = %s RETURNING " + _REPO_COLS
                     ),
-                    (url, branch, issues_url, name, url, url, url, url, repo_id),
+                    (url, branch, issues_url, name, url, url, url, url, url, url, repo_id),
                 )
             except psycopg.errors.UniqueViolation as exc:
                 raise NameTaken(name) from exc
@@ -2232,14 +2308,20 @@ class MeridianStore:
                 (_json(proposed), repo_id, url),
             )
 
-    async def confirm_check(self, repo_id: UUID, command: str, has_ci: bool) -> RepoRow:
+    async def confirm_check(
+        self, repo_id: UUID, command: str, has_ci: bool, start_command: str | None = None
+    ) -> RepoRow:
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q(
                     "UPDATE {s}.repo SET check_command = %s, has_ci = %s,"
-                    " check_confirmed_at = now() WHERE id = %s RETURNING " + _REPO_COLS
+                    " check_confirmed_at = now(), start_command = %s::text,"
+                    # the right side sees the old row
+                    " start_confirmed_at = CASE WHEN %s::text IS NULL THEN NULL"
+                    " WHEN start_command IS DISTINCT FROM %s::text THEN now()"
+                    " ELSE start_confirmed_at END WHERE id = %s RETURNING " + _REPO_COLS
                 ),
-                (command, has_ci, repo_id),
+                (command, has_ci, start_command, start_command, start_command, repo_id),
             )
             if (found := await cur.fetchone()) is None:
                 raise LookupError(f"no repo {repo_id}")
@@ -3178,7 +3260,8 @@ _TICKET_COLS = (
 _SYSTEM_FIELDS = ("id", "name", "issues_url", "created_at", "state", "planned_by")
 _SYSTEM_COLS = ", ".join(_SYSTEM_FIELDS)
 _REPO_COLS = (
-    "id, name, url, branch, issues_url, check_command, check_proposed, has_ci, check_confirmed_at"
+    "id, name, url, branch, issues_url, check_command, check_proposed, has_ci, check_confirmed_at,"
+    " start_command, start_confirmed_at"
 )
 _MODULE_COLS = (
     "id, repo_id, name, key, path, kind, kind_source, scan_kind, inbound, state,"

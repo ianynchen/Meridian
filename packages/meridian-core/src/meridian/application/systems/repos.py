@@ -216,14 +216,19 @@ class ReposMixin:
         if names:
             raise ValueError(f"Remove its modules from {', '.join(names)} first")
 
-    async def confirm_check(self, repo_id: UUID, command: str, has_ci: bool) -> RepoRow:
-        """The owner confirms the check command (one line). It stays until the owner changes
-        it or the repo's URL changes."""
+    async def confirm_check(
+        self, repo_id: UUID, command: str, has_ci: bool, start_command: str | None = None
+    ) -> RepoRow:
+        """The owner confirms the check command (one line) and the start command (one line, or
+        none). They stay until the owner changes them or the repo's URL changes."""
         await self._repo(repo_id)
         command = command.strip()
         if len(command.splitlines()) != 1:
             raise ValueError("Give the check command in one line")
-        return await self._store.confirm_check(repo_id, command, has_ci)
+        start_command = (start_command or "").strip() or None
+        if start_command and len(start_command.splitlines()) != 1:
+            raise ValueError("Give the start command in one line")
+        return await self._store.confirm_check(repo_id, command, has_ci, start_command)
 
     async def document(self, repo_id: UUID, doc_id: UUID) -> tuple[RepoRow, DocumentText]:
         """The document with its repo (the page's crumb and scan line)."""
