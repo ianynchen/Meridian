@@ -2222,8 +2222,8 @@ the place of the red proof in the gate. After the pull request it runs in each f
 - **not found**: the test passed also with the break. A finding is open, and the test agent corrects the test.
 - **not tried**: a system test is red, so the breaks wait. Or the code changed and the break does not fit any more: a finding then asks
   the test agent for a new one.
-- **no result yet**: no scenario step ended at the last commit with this test and this break. Examples: the step runs now, it stopped
-  because Docker was not there, or Meridian merged the base branch.
+- **no result yet**: no scenario step ended at the last commit with this test and this break. Example: Meridian merged
+  the base branch, so the last commit is a new one.
 
 A break that does not compile makes each test red. Code cannot see this, so the reviewer reads the output of each break.
 
@@ -2241,8 +2241,8 @@ the finding is "disputed" on the work order page. Merge with it, or add a note.
 **Known limits.**
 
 - Each scenario runs its test two times, and again when the head changes, so a slow start of a service costs that time each time.
-- In a repo with CI, Meridian runs no scenario after it merges the base branch into the pull request. So the CI of the repo must run the
-  system tests.
+- In a repo with CI, Meridian runs no scenario after a merge of the base branch that has no conflict. So the CI of the repo must
+  run the system tests.
 
 ### The tests of iPhone and Mac apps (MERIDIAN-280)
 
