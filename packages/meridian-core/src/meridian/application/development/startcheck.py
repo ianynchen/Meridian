@@ -64,10 +64,10 @@ def _merged_after(repo: RepoRow, check: StartCheckRow | None, runs: Sequence[Dev
 
 
 def wait_reason(starts: Sequence[RepoStart]) -> str | None:
-    """Why the next wave waits, with the `starts` of an open barrier; a `Step` when a check is red:
-    the owner acts."""
+    """Why the next wave waits, with the `starts` of an open barrier; a `Step` when a check is red
+    and Meridian makes no new one: the owner acts."""
     for start in starts:
-        if start.check is not None and start.check.state == "red":
+        if start.check is not None and start.check.state == "red" and not start.due:
             place = f" ({start.check.sha[:7]})" if start.check.sha else ""
             return Step(f"{start.repo.name} does not start on {start.repo.branch}{place}")
     for start in starts:

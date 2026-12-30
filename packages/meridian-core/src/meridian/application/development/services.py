@@ -17,7 +17,7 @@ from pathlib import Path
 from uuid import UUID
 
 from meridian.application.development.apprequest import folder_below
-from meridian.application.development.sandbox import call, last_lines
+from meridian.application.development.sandbox import call
 from meridian.application.development.workspace import NO_ACCESS, Access, Workspaces
 
 logger = logging.getLogger(__name__)
@@ -184,7 +184,7 @@ class LocalServices:
                 self._given.discard(given)
 
     async def logs(self, run_id: UUID) -> str:
-        """The last 40 lines of the containers of the run, as they are; "" for a run that never got
+        """The last 40 lines of each container of the run, as they are; "" for a run that never got
         Docker. Never raises."""
         name = project_name(run_id)
         found = []
@@ -196,7 +196,7 @@ class LocalServices:
                 ))  # fmt: skip
             except Exception as error:  # noqa: BLE001 - the check is red without them too
                 logger.info("The logs of the project %s are not read: %s", name, error)
-        return last_lines("".join(found), 40)
+        return "".join(found)
 
     async def clean_left(self, run_ids: Collection[UUID]) -> None:
         """For the start of Meridian: `clean` for the given runs that a hard stop left. A project of

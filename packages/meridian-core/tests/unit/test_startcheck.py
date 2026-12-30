@@ -125,13 +125,14 @@ def test_each_repo_has_its_own_check() -> None:
         (check("passed"), False, None),
         (check("skipped"), False, None),
         (check("red"), False, "shop does not start on main (abc1234)"),
+        (check("red"), True, "Meridian starts shop on main first"),  # not the step of the owner
         (check("red", sha=None), False, "shop does not start on main"),  # no clone
     ],
 )
 def test_why_the_next_wave_waits(last: StartCheckRow | None, due: bool, why: str | None) -> None:
     reason = wait_reason([RepoStart(SHOP, last, due)])
     assert reason == why
-    assert isinstance(reason, Step) is (last is not None and last.state == "red")
+    assert isinstance(reason, Step) is (last is not None and last.state == "red" and not due)
 
 
 def test_a_red_check_is_the_first_reason_and_the_branch_is_that_of_the_repo() -> None:

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from meridian.application.development.sandbox import own_folder, shell
+from meridian.application.development.sandbox import Late, own_folder, shell
 from meridian.application.development.workspace import RunFolder
 
 #: What `srt` does with the temp folder. Without the setting, all commands get the same one.
@@ -22,8 +22,10 @@ def temp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
-async def _run(tmp_path: Path, command: str, name: str = "run", seconds: float = 20) -> Path:
-    """Runs the command in a repo of its own, and gives the temp folder that it had."""
+async def _shell(
+    tmp_path: Path, command: str, name: str = "run", seconds: float = 20
+) -> tuple[int, str]:
+    """Runs the command in a repo of its own."""
     srt, repo = tmp_path / f"srt-{name}", tmp_path / name
     srt.write_text(_SRT)
     srt.chmod(0o755)
@@ -32,16 +34,40 @@ async def _run(tmp_path: Path, command: str, name: str = "run", seconds: float =
     folder = RunFolder(
         repo, repo, repo, repo, repo, {"CLAUDE_ENV_FILE": str(tmp_path / "first.sh")}
     )
+    return await shell(
+        command, srt=str(srt), settings=tmp_path / "own" / "s.json", folder=folder, hide=(),
+        deadline=asyncio.get_running_loop().time() + seconds, lines=5,
+    )  # fmt: skip
+
+
+async def _run(tmp_path: Path, command: str, name: str = "run", seconds: float = 20) -> Path:
+    """Runs the command, and gives the temp folder that it had."""
+    command = f'echo "$TMPDIR" > where; mkdir "$TMPDIR/a"; echo x > "$TMPDIR/a/b"; {command}'
     try:
-        code, _ = await shell(
-            f'echo "$TMPDIR" > where; mkdir "$TMPDIR/a"; echo x > "$TMPDIR/a/b"; {command}',
-            srt=str(srt), settings=tmp_path / "own" / "s.json", folder=folder, hide=(),
-            deadline=asyncio.get_running_loop().time() + seconds, lines=5,
-        )  # fmt: skip
+        code, _ = await _shell(tmp_path, command, name, seconds)
         assert code == 3
     except TimeoutError:
         assert "sleep" in command
+    repo = tmp_path / name
     return repo / (repo / "where").read_text().strip()
+
+
+@pytest.mark.parametrize("ends", [True, False])
+async def test_only_the_end_of_a_very_large_output_is_read(tmp_path: Path, ends: bool) -> None:
+    """The limit falls in the middle of a letter of two bytes."""
+    (tmp_path / "large").write_text("é " * 1_000_000 + "\nend\n")
+    command = "cat ../large; " + ("exit 3" if ends else "sleep 60")
+    if ends:
+        code, out = await _shell(tmp_path, command)
+        assert code == 3
+    else:
+        with pytest.raises(Late) as late:
+            await _shell(tmp_path, command, seconds=3)
+        out = late.value.output
+    first, last = out.splitlines()
+    assert first.startswith("\N{REPLACEMENT CHARACTER} é é ")
+    assert len(first) == 2 * ((2**20 - 5) // 3) + 1
+    assert last == "end"
 
 
 async def test_the_temp_folder_of_a_command_goes_with_it(tmp_path: Path, temp: Path) -> None:

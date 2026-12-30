@@ -3,6 +3,7 @@
 
 import asyncio
 import os
+import shutil
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -110,12 +111,13 @@ async def test_an_app_that_starts_is_passed_on_the_present_main(world: World) ->
 async def test_an_app_that_stops_is_red_with_its_output_and_the_logs(world: World) -> None:
     lines = 'i=1; while [ $i -le 50 ]; do echo "line $i"; i=$((i+1)); done\n'
     sha = world.app(f"{lines}pwd\nexit 7\n")
-    world.docker.set("logs", "".join(f"api-1  | log {i} /Users/bob/x\n" for i in range(1, 51)))
+    logs = [f"{name}-1 | log {i}" for name in ("api", "db") for i in range(40)]
+    world.docker.set("logs", "".join(f"{x} /Users/bob/x\n" for x in logs))
     result = await world.run()
     assert (result.state, result.sha, result.reason) == ("red", sha, "exit 7")
     assert result.output.splitlines() == [
         *(f"line {i}" for i in range(12, 51)), "./repo",
-        *(f"api-1 | log {i} <path>" for i in range(11, 51)),
+        *(f"{x} <path>" for x in logs),
     ]  # fmt: skip
 
 
@@ -162,6 +164,25 @@ async def test_without_srt_the_check_is_red(
     monkeypatch.setenv("PATH", os.pathsep.join(dirs))
     line = "The gate needs srt: install it (see the RUNBOOK)"
     assert await world.run() == StartResult("red", sha, line, "")
+
+
+async def test_a_cancel_during_the_clone_leaves_nothing(
+    world: World, tools: Tools, tmp_path: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    world.services.on = False
+    entered = tmp_path / "entered"
+    real = shutil.which("git")
+    tool(
+        tools(), "git",
+        f'case " $* " in *" clone "*) touch "{entered}"; exec sleep 60;; esac\nexec "{real}" "$@"\n',
+    )  # fmt: skip
+    task = asyncio.create_task(run_start(world.check, world.repo, world.job))
+    await world.until(entered)
+    assert world.folder.exists()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    world.nothing_left()
 
 
 async def test_a_cancel_leaves_nothing(world: World) -> None:

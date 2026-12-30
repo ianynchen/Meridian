@@ -273,16 +273,17 @@ async def test_a_clean_up_that_fails_raises_nothing_and_the_next_one_tries_again
     assert len(docker.downs) == 2
 
 
-async def test_the_logs_of_a_run_are_the_last_40_lines_of_its_project(
+async def test_the_logs_of_a_run_keep_the_lines_of_each_container(
     local: LocalServices, ws: Workspaces, docker: Docker
 ) -> None:
-    docker.set("logs", "".join(f"db-1  | line {i}\n" for i in range(1, 61)))
+    # Compose cuts each container at 40 lines; a cut over all would hide the app that stopped
+    logs = [f"{name}-1  | line {i}" for name in ("app", "db") for i in range(40)]
+    docker.set("logs", "\n".join(logs) + "\n")
     run_id, _ = new_run(ws)
     assert await local.logs(run_id) == ""  # it never got Docker
     assert docker.calls == []
     await local.access(run_id)
-    lines = (await local.logs(run_id)).splitlines()
-    assert lines == [f"db-1  | line {i}" for i in range(21, 61)]
+    assert (await local.logs(run_id)).splitlines() == logs
     assert docker.calls[-1] == f"compose -p {project_name(run_id)} logs --no-color --tail 40"
     docker.set("stopped")
     assert await local.logs(run_id) == ""  # it raises nothing

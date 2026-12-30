@@ -23,6 +23,9 @@ _PROXY_SECRET = re.compile(r"(_PROXY_PASSWORD=|Proxy-Authorization: Basic )\S+")
 NO_CAP = 365 * 86400.0
 #: `srt` lets each command write here. A short path: a Unix socket can have only 104 characters.
 _TEMP = Path("/tmp/claude")
+#: How much `shell` reads from the end of an output: a command can write for an hour, and no caller
+#: asks for more than 200 lines.
+_OUTPUT_BYTES = 2**20
 _LATE = "The gate reached the time limit of the run."
 
 
@@ -155,6 +158,7 @@ async def shell(
                 | {"CLAUDE_CODE_TMPDIR": str(own), "TMPDIR": str(settings.parent)},
                 deadline=deadline,
                 merge=True,
+                last=_OUTPUT_BYTES,
             )
         except Late as late:
             raise Late(clean_output(last_lines(late.output, lines), hide)) from None
