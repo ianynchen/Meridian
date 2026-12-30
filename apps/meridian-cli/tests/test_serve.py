@@ -12,13 +12,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import httpx
 import pytest
 
-from meridian.adapters.api import make_app
+from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.api.settings import SettingsIn, SettingsRefused
 from meridian.adapters.cli import EXIT_USAGE, build_parser, main
 from meridian.adapters.cli import serve as serve_module
@@ -177,6 +177,7 @@ async def test_a_restart_builds_systems_and_fails_interrupted_scans(
         # each revise run on a TDD gets the Systems list
         assert deps.coordinator.runner._revise_runs._systems_text == deps.systems.systems_text
         _keeps_project_system(deps.coordinator.runner)
+        await _gives_component_repos(deps, deps.coordinator.runner)
         detail = await deps.systems.repos_view()
         assert detail.sextant_version == "9.9.9"
         last = detail.repos[0].last
@@ -471,6 +472,22 @@ def _keeps_project_system(runner: DraftRunner) -> None:
         assert part._project_system.__func__ is ProjectSystems.name_for_document  # type: ignore[attr-defined]
 
 
+async def _gives_component_repos(deps: AppDeps, runner: DraftRunner) -> None:
+    """The runs get the repos of the components from the ratified design and Systems (MERIDIAN-299)."""
+    read, design = runner._component_repos, object()
+    assert read is not None and runner._revise_runs._component_repos is read
+    tdd = uuid4()
+    with (
+        patch.object(deps.service, "ratified_design", AsyncMock(return_value=design)) as designs,
+        patch.object(
+            deps.systems, "component_repos", AsyncMock(return_value={"C1": "shop"})
+        ) as repos,
+    ):
+        assert await read(tdd) == {"C1": "shop"}
+    designs.assert_awaited_once_with(tdd)
+    repos.assert_awaited_once_with(design)
+
+
 async def test_a_settings_save_swaps_in_a_runner_with_the_new_values(
     test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
 ) -> None:
@@ -484,6 +501,7 @@ async def test_a_settings_save_swaps_in_a_runner_with_the_new_values(
             assert deps.systems is not None  # the new runner keeps the Systems list
             assert runner._revise_runs._systems_text == deps.systems.systems_text
             _keeps_project_system(runner)
+            await _gives_component_repos(deps, runner)
         assert len(made) == 4  # the runner's engine and development's, at the start and the save
         assert made[2].settings.verbs["draft"] == "opus"
         assert made[0].settings.verbs.get("draft") is None

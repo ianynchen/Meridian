@@ -742,8 +742,8 @@ def integration_plan_note(checks: str, table: str, components: str, items: str) 
     """The note of a plan run on an integration plan (integration plan spec, "The run"): its
     rules, the checks that code runs on it (`checks`, one line each), the work orders that
     build each operation of a key flow (`table`, one line each), each component's input
-    (`components`, JSON) and the items that the plan raised on the TDD, open or closed by the
-    owner with a reason (`items`, JSON)."""
+    with its repo (`components`, JSON) and the items that the plan raised on the TDD, open or
+    closed by the owner with a reason (`items`, JSON)."""
     return Template(_text("integration-plan.md")).substitute(
         checks=checks, table=table, components=components, items=items
     )

@@ -12,12 +12,13 @@ import logging
 import math
 import os
 import signal
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
+from uuid import UUID
 
 import httpx
 import psycopg
@@ -38,6 +39,7 @@ from meridian.adapters.store.improvements import ImprovementTable
 from meridian.adapters.store.projects import ProjectTable
 from meridian.adapters.store.prompt_versions import PromptVersionTable
 from meridian.adapters.store.scratch import ScratchSchemas
+from meridian.application.assistants.actions.base import ComponentRepos
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.coordinator import Close, RunCoordinator
@@ -173,6 +175,13 @@ def _runner_settings(config: MeridianConfig) -> RunnerSettings:
     )
 
 
+def _component_repos(service: AuthoringService, systems: SystemsService) -> ComponentRepos:
+    async def read(tdd_id: UUID) -> Mapping[str, str]:
+        return await systems.component_repos(await service.ratified_design(tdd_id))
+
+    return read
+
+
 def build_runner(
     config: MeridianConfig,
     service: AuthoringService,
@@ -189,8 +198,8 @@ def build_runner(
 ) -> tuple[DraftRunner, Close]:
     """The engine and the runner for `config`, and the engine's close. The start and each
     settings save use this one code, so a saved value takes effect as a start would. The
-    runs on a TDD get the Systems list of `systems`; `project_system` gives the system
-    name of a project."""
+    runs on a TDD get the Systems list of `systems`, and those on an integration plan the repo
+    of each component; `project_system` gives the system name of a project."""
     engine = _engine(config, make_engine, store, declaration)
     if systems is not None:
         systems.set_proposer(CheckProposer(engine))
@@ -210,6 +219,7 @@ def build_runner(
         appraisals=store,
         on_judged=measured_reviews(store),
         project_system=project_system,
+        component_repos=_component_repos(service, systems) if systems else None,
     )
     return runner, engine.aclose
 

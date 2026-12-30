@@ -4,22 +4,29 @@ I7, and no owner question on this type. The scripted fake engine of `test_plan_r
 
 # ruff: noqa: F811 (a test names the fixture that it imports)
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 import pytest
-from test_draft_runner import prompts_used
+from test_draft_runner import FakeEngine, FakeSession, prompts_used
 from test_frd import change, latest
 from test_low_level_start import ratified_tdd
 from test_low_level_state import C1, C2, C3, READ, edit, service  # noqa: F401 (fixtures)
 from test_plan_runner import plan, runner
+from test_review_runner import review
+from test_revise_runner import turn
 from test_tdd_ratify import add, ratify
 from test_work_queue_service import W1, W2, W3, a_plan, three
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
+from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService, ChecksFailed
 from meridian.application.authoring.service import DECISIONS_PENDING
+from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 from meridian.domain.authoring import InsertAfter
 from meridian.domain.docmodel import ReviewItem
@@ -340,3 +347,124 @@ async def test_an_output_without_one_suggestion_is_repaired(
     assert (done.state, done.attempts) == ("succeeded", 2), done.reason
     repair = fake.sessions[0][3].prompts[1]
     assert said in repair, repair
+
+
+REPOS = {C1: "shop", C2: "shop", C3: "mobile"}
+MIXES = (
+    "proves scenarios in one repo and scenarios in more repos ({}: shop; {}: mobile, shop):"
+    " make a work order for each kind"
+)
+
+
+def repo_runner(
+    service: AuthoringService, tdd: UUID, repos: Mapping[str, str], *script: Any
+) -> tuple[FakeEngine, DraftRunner]:
+    async def component_repos(tdd_id: UUID) -> Mapping[str, str]:
+        assert tdd_id == tdd
+        return repos
+
+    fake = FakeEngine(list(script))
+    return fake, DraftRunner(service, load_declaration(), fake, component_repos=component_repos)
+
+
+def two_scenarios(ready: Ready, *proofs: list[str]) -> EngineTurn:
+    """S1 needs Api and Store, S2 needs each component; one work order for each of `proofs`."""
+    texts = {"given": "An order.", "steps": "Ask for it.", "expected": "The order."}
+    scenarios = [
+        {"label": "S1", "name": "Store reads", "flows": ready.key_flows, "components": [C1, C2]},
+        {"label": "S2", "name": "Web reads", "flows": ready.key_flows,
+         "criteria": [ready.criterion], "components": [C1, C2, C3]},
+    ]  # fmt: skip
+    summary = {"goal": "The system reads.", "environment": "Local.", "checks": ["not given"]}
+    return plan([
+        change("integration-summary", summary),
+        *(change("system-scenarios", s | texts) for s in scenarios),
+        *(change("integration-work-orders",
+                 {"label": f"I{n}", "title": "Read orders", "goal": "Reads.", "proof": proof,
+                  "waits": [W1]})
+          for n, proof in enumerate(proofs, 1)),
+    ])  # fmt: skip
+
+
+async def test_a_plan_that_mixes_repos_goes_back_to_the_agent(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    ready = await components(service, meridian_store)
+    mixed, split = two_scenarios(ready, ["S1", "S2"]), two_scenarios(ready, ["S1"], ["S2"])
+    fake, runs = repo_runner(service, ready.tdd, REPOS, mixed, split)
+    run = await runs.start_integration_plan(ready.tdd, operator())
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2), done.reason
+    first, repair = fake.sessions[0][3].prompts
+    assert [first.count(f'"repo": "{r}"') for r in ("shop", "mobile", "not known")] == [2, 1, 0]
+    assert "I1 " + MIXES.format("S1", "S2") in repair, repair
+    [waiting] = await service.suggestions(run.document_id)
+    await service.accept_suggestion(waiting.row.id, operator())
+    content = (await latest(meridian_store, run.document_id)).structured
+    assert [o["proof"] for o in content["integration-work-orders"]] == [[SYS], ["SYS-ACME-02"]]
+
+
+async def test_a_component_with_no_known_repo_gives_no_finding(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    ready = await components(service, meridian_store)
+    mixed = two_scenarios(ready, ["S1", "S2"])
+    fake, runs = repo_runner(service, ready.tdd, {C1: "shop", C2: "shop"}, mixed)
+    run = await runs.start_integration_plan(ready.tdd, operator())
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1), done.reason
+    assert fake.sessions[0][3].prompts[0].count('"repo": "not known"') == 1
+
+
+async def test_a_runner_without_the_repos_stores_a_mixed_plan(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    ready = await components(service, meridian_store)
+    fake, runs = runner(service, two_scenarios(ready, ["S1", "S2"]))
+    run = await runs.start_integration_plan(ready.tdd, operator())
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1), done.reason
+    assert '"repo":' not in fake.sessions[0][3].prompts[0]
+
+
+async def test_a_fix_run_that_mixes_repos_gets_the_finding(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    ready = await components(service, meridian_store)
+    _, runs = repo_runner(service, ready.tdd, REPOS, two_scenarios(ready, ["S1"], ["S2"]))
+    run = await runs.start_integration_plan(ready.tdd, operator())
+    await runs.wait_idle()
+    [waiting] = await service.suggestions(run.document_id)
+    await service.accept_suggestion(waiting.row.id, operator())
+    order = (await latest(meridian_store, run.document_id)).structured["integration-work-orders"][0]
+    goal = "The Store reads the orders of the Api."
+
+    def fix(proof: list[str]) -> EngineTurn:
+        item = {k: v for k, v in order.items() if k not in ("id", "block_id")}
+        return plan([{"section": "integration-work-orders", "action": "replace", "after": None,
+                      "block_id": order["block_id"],
+                      "item": item | {"goal": goal, "proof": proof}}])  # fmt: skip
+
+    async def answered(_: FakeSession) -> EngineTurn:
+        threads = (await service.document_view(run.document_id)).open_threads
+        return turn(review(answered=[{"item": str(t.id), "quote": goal} for t in threads]))
+
+    finding = {"kind": "finding", "rating": "blocking", "section": "integration-work-orders",
+               "item": None, "class": "weak", "note": "The goal does not say what reads.",
+               "quote": "Reads."}  # fmt: skip
+    fake, runs = repo_runner(
+        service, ready.tdd, REPOS,
+        *[turn({"questions": []})] * 2,  # the executor session of each work order
+        turn(review(new_items=[finding])),
+        fix([SYS, "SYS-ACME-02"]), fix([SYS]), answered,
+    )  # fmt: skip
+    chains = RunCoordinator(runs)
+    await chains.start_review(run.document_id)
+    await chains.wait_idle()
+    [fixed] = [r for r in await service.runs_for(run.document_id) if r.verb == "plan-fix"]
+    assert (fixed.state, fixed.attempts) == ("succeeded", 2), fixed.reason
+    [repair] = [p for s in fake.sessions for p in s[3].prompts if "integration-order-mixes" in p]
+    assert f"{IWO} " + MIXES.format(SYS, "SYS-ACME-02") in repair

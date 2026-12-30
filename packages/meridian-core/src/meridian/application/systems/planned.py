@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from uuid import UUID
 
-from meridian.application.docmodel.placement import Placement, Step
+from meridian.application.docmodel.placement import Placement, Ratified, Step
 from meridian.application.ports import (
     ModuleRow,
     PlannedModule,
@@ -91,6 +91,13 @@ class PlannedMixin:
             else:
                 components.append(replace(c, repo=names[m.repo_id], repo_op="existing", why=None))
         return replace(place, components=components)
+
+    async def component_repos(self, design: Ratified | None) -> dict[str, str]:
+        """Component id -> its repo (`with_repos`); a component with no repo now is left out."""
+        if design is None:
+            return {}
+        place = await self.with_repos(design.place, design.ratification_id)
+        return {c.id: c.repo for c in place.components if c.repo is not None and c.why is None}
 
     async def modules_of(self, place: Placement) -> dict[str, ModuleRow]:
         """Component id -> its module row, for each component whose module name resolves: the

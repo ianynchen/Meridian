@@ -36,7 +36,7 @@ from uuid import UUID
 
 from binnacle_core import Actor, Decision
 
-from meridian.application.assistants.actions.base import StartContext
+from meridian.application.assistants.actions.base import ComponentRepos, StartContext
 from meridian.application.assistants.actions.content import DESCRIBE_SECTION, research_waits
 from meridian.application.assistants.actions.plans import suggestion_waits
 from meridian.application.assistants.actions.table import is_run, limits_for, writing
@@ -273,7 +273,8 @@ class DraftRunner:
     `AgentEngine`; `sources` are the configured source repositories a describe run reads;
     `systems_text` gives the Systems list that each revise run on a TDD gets (MERIDIAN-144);
     `project_system` gives the system name that the research, the research check, the PRD draft
-    and each revise run on a TDD get (MERIDIAN-277).
+    and each revise run on a TDD get (MERIDIAN-277); `component_repos` gives the repo of each
+    component of a TDD, which the plan runs on an integration plan get (MERIDIAN-299).
 
     Concurrency: one instance serves the whole process. The store's run lock, not this
     class, keeps one run per document; `start_prd_draft` schedules the work on the running
@@ -295,7 +296,9 @@ class DraftRunner:
         appraisals: AppraisalStore | None = None,
         on_judged: Callable[[Group, Sequence[AppraisalRow]], Awaitable[None]] | None = None,
         project_system: ProjectSystemName | None = None,
+        component_repos: ComponentRepos | None = None,
     ) -> None:
+        self._component_repos = component_repos
         self._settings = settings = RunnerSettings() if settings is None else settings
         self._sweep = sweep
         self._service = service
@@ -326,6 +329,7 @@ class DraftRunner:
             systems_text,
             decisions,
             project_system,
+            component_repos,
         )
         self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
         self._short_runs = _ShortRuns(
@@ -745,6 +749,7 @@ class DraftRunner:
             stored=None if latest is None else StoredContent.model_validate(latest.content),
             routed_items=lambda: self._sessions.routed_items(document_id),
             integration_refusal=self.integration_refusal,
+            component_repos=self._component_repos,
         )
         if reason := await action.refusal(start):
             raise ValueError(reason)

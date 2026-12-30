@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.docmodel.placement import Component, Placement, Step
+from meridian.application.docmodel.placement import Component, Placement, Ratified, Step
 from meridian.application.ports import ScannedModule
 from meridian.application.systems.service import SystemsService, Tag
 
@@ -265,3 +265,24 @@ async def test_systems_text_lists_a_not_found_module_in_no_system(
         "Repos:\n"
         "shop (git@h:o/shop.git)"
     )
+
+
+async def test_component_repos_has_only_the_components_with_a_repo(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    ratified = Ratified(DOC, RAT, place())
+    assert await service.component_repos(None) == {}
+    assert await service.component_repos(ratified) == {}  # no Systems entries yet
+    repo = await meridian_store.add_repo("git@h:o/shop.git", "main", None, "shop")
+    await meridian_store.insert_module(repo.id, "Auth library", "lib", "library")
+    await service.plan(RAT, DOC, place())
+    # C1 has a module with no repo (the TDD names one), C3 has no module
+    assert await service.component_repos(ratified) == {"C2": "shop"}
+
+
+async def test_component_repos_leaves_out_a_component_that_names_no_module(
+    service: SystemsService,
+) -> None:
+    unnamed = Placement("Shop", "new", [Component("C1", "A", None, None, None, None)], True)
+    await service.plan(RAT, DOC, unnamed)
+    assert await service.component_repos(Ratified(DOC, RAT, unnamed)) == {}

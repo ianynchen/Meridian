@@ -37,6 +37,7 @@ from meridian.application.docmodel.integration import (
     integration_work_order_section,
     operation_builders,
 )
+from meridian.application.docmodel.integration_repos import check_repos
 from meridian.application.docmodel.work_orders import rows
 from meridian.application.identity import agent
 from meridian.application.ports import ThreadRow
@@ -148,11 +149,13 @@ def _integration_input(
     tdd: Mapping[str, Sequence[object]],
     parts: Sequence[ComponentDocs],
     names: Mapping[str, str],
+    repos: Mapping[str, str] | None,
 ) -> tuple[str, str]:
     """The input of an integration plan run: the work orders that build each operation of a
     key flow of `tdd` (`operation_builders`, one line each), and for each component of
     `parts` (the latest ratified ones, in the TDD's order) its `proven_elsewhere` entries,
-    its integration scenarios that have `needs` and its ratified plan's work orders (JSON)."""
+    its integration scenarios that have `needs` and its ratified plan's work orders (JSON),
+    with its repo from `repos` (None: no repo in the input)."""
     table = "\n".join(
         f"{op}: {', '.join(orders) or 'none'}"
         for op, orders in operation_builders(declaration, tdd, parts).items()
@@ -172,6 +175,7 @@ def _integration_input(
         {
             "component": part.component,
             "name": names.get(part.component, part.component),
+            **({} if repos is None else {"repo": repos.get(part.component, "not known")}),
             "proven_elsewhere": [
                 keep(entry, "criterion", "reason")
                 for summary in items(part.low_level, SUMMARY_SECTION)
@@ -241,14 +245,18 @@ async def _gaps(ctx: RunContext, suggestions: Sequence[Suggestion]) -> list[DocF
     orders of other plans, one the plan had before included. On an integration plan, also
     each failure of I4 to I8 (`check_integration`, on the ratified parts of its TDD). A
     save does not read them (a save refuses only a new failure), so without this only the
-    Ratify gate would, after the run. `[]` with no suggestion."""
+    Ratify gate would, after the run. On an integration plan also the rules on repos
+    (`check_repos`), which only this reads. `[]` with no suggestion."""
     if not suggestions:
         return []
     changes = [c for _, cs in suggestions for c in cs]
     after = content_after(ctx.declaration, ctx.stored, changes)[0].as_document_content()
     doc = ctx.document
     ancestors = await ctx.service.ancestors(doc.id)
+    repos: list[DocFinding] = []
     if _integration(ctx) and doc.parent_id is not None:
+        if ctx.component_repos is not None:
+            repos = check_repos(ctx.declaration, after, await ctx.component_repos(doc.parent_id))
         parts, names = await ctx.service.ratified_parts(doc.parent_id)
     else:
         parts, names = await ctx.service.parts_for(doc.id), {}
@@ -261,6 +269,7 @@ async def _gaps(ctx: RunContext, suggestions: Sequence[Suggestion]) -> list[DocF
         ]
         + check_across_components(ctx.declaration, after, ancestors, parts)
         + check_integration(ctx.declaration, after, ancestors, parts, names)
+        + repos
     )
 
 
@@ -311,7 +320,10 @@ class _Plan(_PlanAction):
         assert doc_type.parent is not None  # an integration plan's parent is its TDD
         tdd = (await service.ancestors(doc.id))[doc_type.parent].structured
         parts, names = await service.ratified_parts(doc.parent_id)
-        table, inputs = _integration_input(start.declaration, tdd, parts, names)
+        repos = (
+            None if start.component_repos is None else await start.component_repos(doc.parent_id)
+        )
+        table, inputs = _integration_input(start.declaration, tdd, parts, names, repos)
         return integration_plan_note(checks, table, inputs, items)
 
     async def prompt_parts(self, ctx: RunContext, groups: list[str]) -> list[str]:
