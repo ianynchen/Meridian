@@ -13,8 +13,8 @@ const key = (r: { plan_id: string; work_order: string }) =>
   `${r.plan_id} ${r.work_order}`;
 
 /** The "Start wave N" question: the work orders that the start runs (as the API's
- * `to_start`: a component work order of the wave, not complete, with no run or a closed
- * one), counted by tier: "3 work orders start: 2 small, 1 complex." */
+ * `to_start`: a work order of the wave that is not built by hand, not complete, with no
+ * run or a closed one), counted by tier: "3 work orders start: 2 small, 1 complex." */
 export function startLines(v: View, q: Queue): { title: string; lead: string } {
   const wave = v.start.wave;
   const tiers = new Map(
@@ -23,7 +23,8 @@ export function startLines(v: View, q: Queue): { title: string; lead: string } {
   const starts = v.runs.filter(
     (r) =>
       r.wave === wave &&
-      r.component !== INTEGRATION &&
+      // of an integration work order with no run, this text says that it is built by hand
+      !(r.component === INTEGRATION && r.tag.text === "not built yet") &&
       r.tag.kind !== "ok" &&
       (r.state === null || r.state === "closed"),
   );

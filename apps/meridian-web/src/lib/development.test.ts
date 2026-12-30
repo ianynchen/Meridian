@@ -93,10 +93,14 @@ describe("startLines", () => {
     });
   });
 
-  it("leaves out the integration work orders, a going run and a complete one", () => {
+  it("leaves out the work orders built by hand, a going run and a complete one", () => {
     const v = view([
       row({ work_order: "WO-1" }),
-      row({ work_order: "IWO-1", component: "integration" }),
+      row({
+        work_order: "IWO-1",
+        component: "integration",
+        tag: { kind: "none", text: "not built yet", why: "built by hand: x" },
+      }),
       row({
         work_order: "WO-2",
         run_id: "r",
@@ -124,6 +128,13 @@ describe("startLines", () => {
       ],
     ]);
     expect(startLines(v, q).lead).toBe("2 work orders start: 2 standard.");
+  });
+
+  it("counts an integration work order that an agent builds as standard", () => {
+    const v = view([row({ work_order: "IWO-1", component: "integration" })]);
+    expect(startLines(v, queue([[entry("IWO-1", null)]])).lead).toBe(
+      "1 work order starts: 1 standard.",
+    );
   });
 
   it("says one work order in the singular", () => {

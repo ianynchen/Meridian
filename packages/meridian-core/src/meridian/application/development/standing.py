@@ -22,7 +22,7 @@ from meridian.application.tickets.service import QueueRead
 
 @dataclass(frozen=True)
 class StartButton:
-    """ "Start wave N": `wave` is the lowest wave that is not complete (None: each is)."""
+    """ "Start wave N": `wave` is the lowest wave that holds (None: no wave does)."""
 
     wave: int | None
     on: bool

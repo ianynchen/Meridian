@@ -106,6 +106,7 @@ from meridian.application.development.readiness import (
     Order,
     by_hand,
     complete,
+    holds,
     lowest_wave,
     no_code_host,
     repo_path,
@@ -1121,8 +1122,8 @@ class DevelopmentService:
 
     async def poll_once(self) -> None:
         """One poll: for each started queue, a run whose work order left the plan stops; then
-        each PR is watched; then, for each queue that is not paused, the lowest wave that is not
-        complete starts when it can (so a merge starts the next wave in the same poll); then the
+        each PR is watched; then, for each queue that is not paused, the lowest wave that holds
+        starts when it can (so a merge starts the next wave in the same poll); then the
         free slots are filled. A failure of one TDD or one PR stops no other. The queries and calls
         of one poll are one trace."""
         with trace.get_tracer(__name__).start_as_current_span("development poll"):
@@ -1156,7 +1157,7 @@ class DevelopmentService:
         await self._fill()
 
     async def _step(self, tdd_id: UUID) -> None:
-        """Start the lowest wave of the TDD that is not complete, when it can start."""
+        """Start the lowest wave of the TDD that holds, when it can start."""
         queue = await self._store.dev_queue(tdd_id)
         if queue is None or queue.paused or self._job is None:
             return
@@ -1279,7 +1280,7 @@ class DevelopmentService:
 
     async def _read(self, tdd_id: UUID, max_age: float | None) -> _Read | None:
         """The work orders with their runs and repos, and the ticket status of the lowest
-        wave that is not complete (and of each lower one, while each is complete). A status
+        wave that holds (and of each lower one, which does not). A status
         read less than `max_age` seconds ago is not read again; a `done` one never. `max_age`
         None: no ticket is read, each has its last known state."""
         queue = await self._tickets.read(tdd_id)
@@ -1294,14 +1295,14 @@ class DevelopmentService:
         return _Read(queue, orders, waiting, runs, lowest_wave(orders))
 
     async def _fresh(self, read: QueueRead, orders: list[Order], max_age: float) -> list[Order]:
-        """`orders` with the tickets read, wave by wave up to the first that is not complete."""
+        """`orders` with the tickets read, wave by wave up to the first that holds."""
         for wave in sorted({o.wave for o in orders if o.wave is not None}):
             await self._read_tickets(read, [o for o in orders if o.wave == wave], max_age)
             orders = [
                 replace(o, done=self._done(made_ticket(read, o.plan_id, o.work_order)))
                 for o in orders
             ]
-            if not all(complete(o) for o in orders if o.wave == wave):
+            if any(holds(o) for o in orders if o.wave == wave):
                 break
         return orders
 
