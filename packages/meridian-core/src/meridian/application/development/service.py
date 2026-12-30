@@ -8,8 +8,9 @@ with no task behind it: the final write is tried again until it lands, and a sto
 a start (`start`) makes each active run `interrupted`. A `coding` run ends `coded`; a `coded`
 run takes a slot again as `review`, and the review loop takes it to an open PR. The poll watches
 each open PR (`PrWatch`): its verdict, and its end (`PrEnd`) when it is merged or closed; then it
-starts the next wave. A press of the owner on a PR (merge, close) changes GitHub, then runs the
-same end step. One lock (`_prs`) keeps the taker off a run whose PR is polled or pressed.
+starts the next wave, after the start check of each repo that needs one (`StartSlot`). A press of
+the owner on a PR (merge, close) changes GitHub, then runs the same end step. One lock (`_prs`)
+keeps the taker off a run whose PR is polled or pressed.
 """
 
 import asyncio
@@ -74,6 +75,7 @@ from meridian.application.development.decisionview import (
 )
 from meridian.application.development.findings import end_hand_over
 from meridian.application.development.integration import break_results, corrects, is_integration
+from meridian.application.development.land import land
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
     ACTIVE,
@@ -93,6 +95,7 @@ from meridian.application.development.ports import (
     NewRun,
     RunState,
     Severity,
+    StartCheckRow,
 )
 from meridian.application.development.prbrief import PrBrief, history, history_text
 from meridian.application.development.prdecisions import PrDecisions
@@ -122,10 +125,19 @@ from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.standing import (
     Standing,
     StartButton,
+    StartView,
     made_ticket,
     order_standing,
     queue_orders,
+    start_view,
 )
+from meridian.application.development.startcheck import (
+    RepoStart,
+    barrier_open,
+    repo_starts,
+    wait_reason,
+)
+from meridian.application.development.startslot import StartSlot
 from meridian.application.development.verdict import counted
 from meridian.application.development.watch import PrWatch
 from meridian.application.development.whole import whole
@@ -203,7 +215,8 @@ class OrderView:
 @dataclass(frozen=True)
 class DevelopmentView:
     """`started_from`: the wave of the first start (None: not started); `running`: the active
-    runs of all TDDs (the slots are shared); `waiting`: this TDD's runs that wait for a slot."""
+    runs of all TDDs (the slots are shared); `waiting`: this TDD's runs that wait for a slot;
+    `starts`: the last start check of each repo that has one or needs one."""
 
     start: StartButton
     started_from: int | None
@@ -212,6 +225,7 @@ class DevelopmentView:
     waiting: int
     parallel: int
     runs: tuple[OrderView, ...]
+    starts: tuple[StartView, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -345,6 +359,8 @@ class _Read:
     waiting: list[Order]  # in no wave
     runs: list[DevRunRow]
     lowest: int | None
+    starts: tuple[RepoStart, ...]
+    open: bool  # the barrier: no wave is in its middle
 
 
 class DevelopmentService:
@@ -399,6 +415,7 @@ class DevelopmentService:
         self._no_services: set[UUID] = set()
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
+        self._start_slot = StartSlot(store, tickets, self._closed, poll_seconds)
         self._look = asyncio.Event()  # the next poll comes now
         self._pausing = asyncio.Lock()  # a pause never lands between a poll's check and start
         # held by each call of the taker, each poll of one PR, each press on a PR and each stop of
@@ -503,6 +520,7 @@ class DevelopmentService:
             waiting=sum(r.state == "waiting" for r in read.runs),
             parallel=0 if self._job is None else self._job.settings.parallel,
             runs=tuple(rows),
+            starts=tuple(map(start_view, read.starts)),
         )
 
     async def standing(self, tdd_id: UUID) -> Standing | None:
@@ -523,6 +541,7 @@ class DevelopmentService:
             out_of_date=bool(read.queue.queue.notices),
             paused=paused,
             start=StartButton(read.lowest, why is None, why),
+            starts=tuple(map(start_view, read.starts)) if read.open else (),
         )
 
     async def work_order(self, tdd_id: UUID, work_order: str) -> WorkOrderView | None:
@@ -803,6 +822,37 @@ class DevelopmentService:
         mark_current_span({RUN_ID: str(run.id)})
         self._fill_soon()
 
+    # -- the presses on a red start check (MERIDIAN-293)
+
+    async def check_start_again(self, tdd_id: UUID, check_id: UUID, actor: Actor) -> None:
+        """A new start check of the repo of `check_id`, on its present branch. Raises `LookupError`
+        for an unknown check and `DevelopmentRefused` with the reason."""
+        await self._check_hold(tdd_id)
+        if self._job is None:
+            raise DevelopmentRefused(NOT_SET_UP)
+        check = await self._red_start(tdd_id, check_id)
+        if (await self._started(tdd_id)).paused:
+            raise DevelopmentRefused(PAUSED)
+        await self._store.add_start_check(tdd_id, check.repo_id, actor.as_str())
+        self._fill_soon()
+
+    async def skip_start(self, tdd_id: UUID, check_id: UUID, actor: Actor) -> None:
+        """The next wave can start with the red check. Raises as `check_start_again` does."""
+        await self._red_start(tdd_id, check_id)
+        await self._store.skip_start_check(check_id, actor.as_str())
+        self._advance_soon(tdd_id)
+
+    async def _red_start(self, tdd_id: UUID, check_id: UUID) -> StartCheckRow:
+        """The check, when it is the last one of its repo and red."""
+        checks = await self._store.start_checks(tdd_id)
+        pressed = next((c for c in checks if c.id == check_id), None)
+        if pressed is None:
+            raise LookupError(f"no start check {check_id}")
+        last = next(c for c in reversed(checks) if c.repo_id == pressed.repo_id)
+        if last.id != check_id or last.state != "red":
+            raise DevelopmentRefused(f"The start check is {last.state}")
+        return last
+
     # -- the presses on an open PR
 
     async def merge(
@@ -967,9 +1017,9 @@ class DevelopmentService:
         except Exception:
             logger.exception("run %s: its PR ended, the end step waits for the next poll", run.id)
 
-    def _advance_soon(self, tdd_id: UUID) -> None:
+    def _advance_soon(self, tdd_id: UUID, context: Context | None = None) -> None:
         if not self._closed.is_set():
-            self._spawn(self._advance(tdd_id))
+            self._spawn(self._advance(tdd_id), context)
 
     # -- the presses on a decision finding (MERIDIAN-223)
 
@@ -1066,14 +1116,23 @@ class DevelopmentService:
                 logger.exception("the clones that a hard stop left were not repaired")
             # with the lock: no other Meridian has a run here. A task: simctl can be slow
             self._spawn(self._app_tests[self._job.settings.work_dir].remove_left_simulators())
-            self._spawn(self._clean_left(self._services[self._job.settings.work_dir]))
+            self._spawn(
+                self._clean_left(self._services[self._job.settings.work_dir], self._job.workspaces)
+            )
         self._fill_soon()
         self._poll = asyncio.create_task(self._polling())
 
-    async def _clean_left(self, local: LocalServices) -> None:
+    async def _clean_left(self, local: LocalServices, workspaces: Workspaces) -> None:
         queues = await self._store.started_queues()
         runs = [r.id for q in queues for r in await self._store.dev_runs(q.tdd_id)]
-        await local.clean_left(runs)
+        # a waiting check can start while this goes
+        checks = [
+            c.id for q in queues for c in await self._store.start_checks(q.tdd_id)
+            if c.state not in ("waiting", "running")
+        ]  # fmt: skip
+        await local.clean_left([*runs, *checks])
+        for check_id in checks:
+            await workspaces.remove(check_id)
 
     async def wait_idle(self) -> None:
         """Wait until no run task of this instance goes (tests, shutdown)."""
@@ -1143,17 +1202,24 @@ class DevelopmentService:
             logger.exception("the development poll cannot fill the slots")
 
     async def _advance(self, tdd_id: UUID) -> None:
-        """After the end of one PR: the next wave of its TDD when it can start, then the slots."""
+        """After the end of one PR or start check: the next wave of its TDD when it can start, then
+        the slots."""
         await self._step(tdd_id)
         await self._fill()
 
     async def _step(self, tdd_id: UUID) -> None:
-        """Start the lowest wave of the TDD that holds, when it can start."""
+        """Make a start check for each repo that needs one, or start the lowest wave of the TDD that
+        holds, when it can start."""
         queue = await self._store.dev_queue(tdd_id)
         if queue is None or queue.paused or self._job is None:
             return
         read = await self._read(tdd_id, 0.0)
-        if read is None or read.lowest is None or self._why(read, read.lowest) is not None:
+        if read is None:
+            return
+        for start in read.starts:
+            if start.due:
+                await self._store.add_start_check(tdd_id, start.repo.id, "meridian")
+        if read.lowest is None or self._why(read, read.lowest) is not None:
             return
         async with self._pausing:
             now = await self._store.dev_queue(tdd_id)
@@ -1283,7 +1349,12 @@ class DevelopmentService:
         if max_age is not None:
             orders = await self._fresh(queue, orders, max_age)
         waiting = [o for o in found if o.wave is None]
-        return _Read(queue, orders, waiting, runs, lowest_wave(orders))
+        lowest = lowest_wave(orders)
+        is_open = barrier_open(orders, lowest)
+        repos = queue.found[1] if queue.found else ()
+        checks = await self._store.start_checks(tdd_id)
+        starts = repo_starts(repos, runs, checks, open=is_open)
+        return _Read(queue, orders, waiting, runs, lowest, starts, is_open)
 
     async def _fresh(self, read: QueueRead, orders: list[Order], max_age: float) -> list[Order]:
         """`orders` with the tickets read, wave by wave up to the first that holds."""
@@ -1358,6 +1429,7 @@ class DevelopmentService:
             set_up=self._job is not None,
             out_of_date=bool(read.queue.queue.notices),
             hosts=self._hosts,
+            starts=wait_reason(read.starts) if read.open else None,
         )
 
     async def _again_reason(self, read: _Read, run: DevRunRow, paused: bool) -> str | None:
@@ -1437,14 +1509,27 @@ class DevelopmentService:
             self._spawn(self._fill(), context)
 
     async def _fill(self) -> None:
-        """Start a coded or waiting run in each free slot. The store's `take_waiting` keeps the
-        limit, so two fills at once are safe."""
+        """Start a coded or waiting run in each free slot, and the oldest waiting start check when
+        none goes. The store's `take_waiting` and `take_start_check` keep the limit, so two fills at
+        once are safe."""
         while (job := self._job) is not None and not self._closed.is_set():
             async with self._prs:
                 run = await self._store.take_waiting(job.settings.parallel, skip=self._no_services)
             if run is None:
-                return
+                break
             self._spawn(self._run(run, job))
+        if job is None or self._closed.is_set():
+            return
+        if (check := await self._store.take_start_check()) is not None:
+            self._spawn(self._check_start(check, job))
+
+    async def _check_start(self, check: StartCheckRow, job: Job) -> None:
+        self._working += 1  # the start command can reach the settings API: see `refusal`
+        try:
+            await self._start_slot.run(check, job)
+        finally:
+            self._working -= 1
+            self._advance_soon(check.tdd_id, Context())  # as in `_run`: with no request
 
     async def _run(self, run: DevRunRow, job: Job) -> None:
         """By the state that `take_waiting` gave: `review` goes through the review loop,
@@ -1641,17 +1726,12 @@ class DevelopmentService:
     ) -> None:  # fmt: skip
         """The last state change of a run task, tried again at each poll time until it lands
         or Meridian stops."""
-        while True:
-            try:
-                if not await self._store.change_run(run.id, expect, state, event, **fields):
-                    logger.warning("run %s was not %s at its end", run.id, expect)
-                return
-            except Exception:
-                logger.exception("run %s: the end cannot be written; trying again", run.id)
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._closed.wait(), self._every)
-            if self._closed.is_set():
-                return
+
+        async def write() -> None:
+            if not await self._store.change_run(run.id, expect, state, event, **fields):
+                logger.warning("run %s was not %s at its end", run.id, expect)
+
+        await land(write, f"run {run.id}", self._closed, self._every)
 
     async def _ask(
         self, run: DevRunRow, gap: Mapping[str, str], hide: tuple[str, ...]

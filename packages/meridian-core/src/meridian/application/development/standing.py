@@ -4,16 +4,19 @@ reads the rows and gives the tags."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from meridian.application.authoring.queue import QueueView
-from meridian.application.development.ports import ACTIVE, DevRunRow
+from meridian.application.development.ports import ACTIVE, DevRunRow, StartState
 from meridian.application.development.readiness import (
     Order,
     complete,
     component_repo,
     integration_repo,
 )
+from meridian.application.development.startcheck import RepoStart
 from meridian.application.docmodel.queue import INTEGRATION, Entry, waiting_text
 from meridian.application.ports import RepoRow, TicketLinkRow
 from meridian.application.systems.service import Tag
@@ -51,11 +54,45 @@ class OrderStanding:
 
 
 @dataclass(frozen=True)
+class StartView:
+    """The last start check of a repo. `due`: Meridian makes a new one, and `check_id`, `output` and
+    `ended_at` are empty. `text`: the line of the Plans page."""
+
+    repo_id: UUID
+    repo: str
+    state: Literal["due"] | StartState
+    text: str
+    check_id: UUID | None
+    output: str
+    ended_at: datetime | None
+
+
+@dataclass(frozen=True)
 class Standing:
     orders: tuple[OrderStanding, ...]  # every entry of the queue
     out_of_date: bool
     paused: bool
     start: StartButton
+    #: Empty in the middle of a wave: there a check changes nothing for the project.
+    starts: tuple[StartView, ...] = ()
+
+
+def start_view(start: RepoStart) -> StartView:
+    repo, check = start.repo, start.check
+    going = check is not None and check.state in ("waiting", "running")
+    if check is None or (start.due and not going):
+        text = f"Meridian starts {repo.name} on {repo.branch}"
+        return StartView(repo.id, repo.name, "due", text, None, "", None)
+    place = repo.branch + (f" ({check.sha[:7]})" if check.sha else "")
+    if check.state == "passed":
+        text = f"{repo.name} starts on {place}"
+    elif check.state == "red":
+        text = f"{repo.name} does not start on {place}: {check.reason}"
+    elif check.state == "skipped":
+        text = f"{repo.name}: continued without the start check"
+    else:  # also `interrupted` in the middle of a wave: it runs again after the wave
+        text = f"Meridian starts {repo.name} on {repo.branch}"
+    return StartView(repo.id, repo.name, check.state, text, check.id, check.output, check.ended_at)
 
 
 def order_standing(order: Order, tag: Tag) -> OrderStanding:

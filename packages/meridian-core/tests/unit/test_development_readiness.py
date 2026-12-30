@@ -71,6 +71,15 @@ def test_a_ready_wave_has_no_reason() -> None:
     assert reason([order(), order("WO-2"), iwo(wave=2, repo=HAND)]) is None
 
 
+def test_a_start_check_is_a_reason_before_those_of_the_waves() -> None:
+    starts = "Meridian starts api on main first"
+    assert reason([order()], starts=starts) == starts
+    assert reason([order(run=run("merged"))], starts=starts) == starts
+    assert reason([order()], 2, starts=starts) == starts
+    assert reason([order()], starts=starts, out_of_date=True) != starts
+    assert reason([order()], starts=starts, set_up=False) == NOT_SET_UP
+
+
 def test_each_reason_in_its_order() -> None:
     plain = [order()]
     assert reason(plain, set_up=False, out_of_date=True) == NOT_SET_UP

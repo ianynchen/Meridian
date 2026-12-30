@@ -77,14 +77,17 @@ def start_reason(
     set_up: bool,
     out_of_date: bool,
     hosts: Collection[str],
+    starts: str | None = None,
 ) -> str | None:
     """Why "Start wave `wave`" is off, or None; the first reason wins (a `Step`: the owner can act on
     it). `hosts`: the
-    hosts with a pull request adapter."""
+    hosts with a pull request adapter; `starts`: why the start checks hold the next wave."""
     if not set_up:
         return NOT_SET_UP
     if out_of_date:
         return OUT_OF_DATE
+    if starts is not None:
+        return starts
     lowest = lowest_wave(orders)
     if lowest is None:
         waved = [o for o in orders if o.wave is not None]
