@@ -1515,6 +1515,21 @@ async def test_a_round_that_is_cut_starts_again_at_the_head_of_the_pull_request(
     assert ids[3] not in ids[:3]
 
 
+async def test_a_gate_after_a_cut_round_does_not_bring_its_session_back(
+    full: World,
+    host: Host,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:
+    await full.start(turns(first(5), corrects))
+    base_adds(remotes, ("src/base.py", "x = 1\n"))
+    before = await full.after(host, **BEHIND)
+    assert before.integration is not None and before.integration.corrector_session
+    commit(full.clone, "src/late.py", "not checked")  # what the cut round left
+    run = await full.after(host)
+    assert (await kinds(full.store, run.id))[-1] == "gate"
+    assert run.integration == record(run, TEST)
+
+
 async def test_the_pull_request_names_each_defect_that_the_system_tests_found(
     full: World,
     host: Host,  # noqa: F811

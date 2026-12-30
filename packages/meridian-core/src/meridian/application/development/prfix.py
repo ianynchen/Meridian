@@ -164,6 +164,7 @@ class PrFixLoop:
         )  # fmt: skip
         if is_integration(run):  # what a round that failed or was cut left
             await coder.put_back(self._pr_head)
+            run = await self._fresh()  # possibly with no session of the correction agent now
         if await ws.reset(run, repo, self._pr_head) != self._pr_head:
             # the owner pushed after the take: the next poll judges the new head first
             fields: dict[str, object] = {"verdict_sha": None}
