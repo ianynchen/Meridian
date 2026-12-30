@@ -1170,6 +1170,12 @@ def test_both_agents_dispute_an_unstable_test_and_may_run_the_command_of_a_scena
         assert "the `command` in the `detail` of a `gate:scenario-test` finding" in text
 
 
+def test_the_test_agent_can_use_a_stand_in_for_a_component_in_another_repository() -> None:
+    text = " ".join(prompts.integration_test_system().split())
+    assert "in another repository and that the scenario does not name" in text
+    assert "Do not start Notifications" in text
+
+
 def test_the_test_agent_keeps_the_project_name_of_compose() -> None:
     text = " ".join(prompts.integration_test_system().split())
     assert "`--project-name`" in text and "`name:`" in text

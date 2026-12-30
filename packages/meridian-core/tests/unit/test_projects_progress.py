@@ -253,6 +253,34 @@ CASES = {
         )),
         {"ready": step("Start wave 4")},
     ),
+    "the-step-of-the-wave-before-by-hand": (
+        waved(
+            order("INT-01", component="integration", repo=None, unstarted=True),
+            order(2, unstarted=True), why=Step("Confirm the check command of mobile"),
+        ),
+        {"ready": step("Confirm the check command of mobile")},
+    ),
+    "the-reason-of-the-wave-before-by-hand": (
+        waved(
+            order("INT-01", component="integration", repo=None, unstarted=True),
+            order(2, unstarted=True), why="Build server names no repo",
+        ),
+        {"ready": place("Build server names no repo", kind="reason")},
+    ),
+    "closed-before-by-hand": (
+        waved(
+            order("INT-01", component="integration", repo=None, unstarted=True),
+            order(2, closed=True), why=RUNS,
+        ),
+        {"ready": step("Close the ticket of WO-2", wo="WO-2")},
+    ),
+    "by-hand-beside-a-run": (
+        waved(
+            order("INT-01", component="integration", repo=None, unstarted=True),
+            order(2), why="Each work order of wave 1 that an agent can build has a run",
+        ),
+        {"ready": step("Build WO-INT-01 by hand", wo="WO-INT-01")},
+    ),
     "by-hand-before-in-no-wave": (
         facts(queue=standing(
             0, order(2, wave=None, unstarted=True, waits=GONE),

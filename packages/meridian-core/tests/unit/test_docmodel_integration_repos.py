@@ -3,7 +3,7 @@
 
 import pytest
 
-from meridian.application.docmodel import load_declaration
+from meridian.application.docmodel import available_versions, load_declaration
 from meridian.application.docmodel.integration_repos import check_repos, order_components
 from meridian.domain.docmodel import DocumentContent
 
@@ -25,6 +25,15 @@ def test_an_order_has_the_components_of_the_scenarios_in_its_proof() -> None:
         "IWO2": ("C2", "C3"),  # the plan does not have SYS-9
         "IWO3": (),
     }
+
+
+@pytest.mark.parametrize("version", [v for v in available_versions() if v >= 26])
+def test_each_declaration_with_system_scenarios_gives_the_components(version: int) -> None:
+    declaration = load_declaration(version)
+    assert order_components(declaration, plan(IWO1=["SYS-1"])) == {"IWO1": ("C1", "C2")}
+    mixed = repo_plan({"SYS-1": ["C1"], "SYS-2": ["C3"]}, {"IWO-1": (["SYS-1", "SYS-2"], [])})
+    [finding] = check_repos(declaration, mixed, REPOS)
+    assert finding.code == "integration-order-mixes-repos"
 
 
 def test_a_declaration_without_an_integration_plan_gives_nothing() -> None:

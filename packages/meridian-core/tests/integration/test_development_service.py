@@ -1406,6 +1406,25 @@ async def test_an_order_built_by_hand_does_not_hold_the_next_wave(
     assert states(view)[W3][1] == Tag("none", "not started")
 
 
+async def test_the_poll_starts_a_wave_past_an_open_order_built_by_hand(
+    make: Make, ready: Integration, meridian_store: MeridianStore,
+    tickets: TicketService, hub: Hub,  # noqa: F811
+) -> None:  # fmt: skip
+    row = await meridian_store.queue(ready.tdd)
+    assert row is not None
+    waves = {W1: 1, IWO: 2, W1B: 3, W3: 3, W2: 4}
+    moved = [replace(e, wave=waves[e.work_order]) for e in row.entries]
+    await meridian_store.save_queue_entries(ready.tdd, moved, row.built_at)
+    dev = make(parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    await tickets_done(tickets, hub, ready.tdd, W1)
+    await dev.poll_once()
+    await dev.wait_idle()
+    runs = {r.work_order for r in await meridian_store.dev_runs(ready.tdd)}
+    assert runs == {W1, W1B, W3}  # not the order built by hand, and not wave 4
+
+
 async def test_a_poll_error_in_one_tdd_does_not_stop_the_others(
     make: Make, ready: Integration, meridian_store: MeridianStore,
     tickets: TicketService, hub: Hub,  # noqa: F811

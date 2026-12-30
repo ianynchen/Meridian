@@ -19,7 +19,7 @@ latest ratified low-level TDDs and plans of the TDD (`parts`).
   (`trace.criteria_without_path`); a criterion that I5 reports is not reported again.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from meridian.application.docmodel.dependencies import (
     ComponentDocs,
@@ -115,14 +115,43 @@ def _key_flows_section(doc_type: DocumentType) -> Section | None:
 
 def _flows_field(declaration: Declaration, doc_type: DocumentType, scenarios: str) -> str | None:
     """The field of the scenarios section that names the TDD's key flows."""
+
+    def key_flows_id(parent: DocumentType) -> str | None:
+        section = _key_flows_section(parent)
+        return None if section is None else section.id
+
+    return _field_to(declaration, doc_type, scenarios, key_flows_id)
+
+
+def components_field(
+    declaration: Declaration, doc_type: DocumentType, scenarios: str
+) -> str | None:
+    """The field of the scenarios section that names the TDD's components."""
+    return _field_to(declaration, doc_type, scenarios, _components_id)
+
+
+def _components_id(doc_type: DocumentType) -> str | None:
+    """The id of the TDD's components: the section that `parties` of a contract names."""
+    contracts = _contracts_section(doc_type)
+    if contracts is None or contracts.item is None:
+        return None
+    parties = next(f for f in contracts.item.fields if f.name == _PARTIES)
+    return doc_type.ref_target(parties.targets[0])[1]
+
+
+def _field_to(
+    declaration: Declaration,
+    doc_type: DocumentType,
+    scenarios: str,
+    find: Callable[[DocumentType], str | None],
+) -> str | None:
+    """The ref field of the scenarios section to the section of an ancestor whose id `find`
+    gives."""
     section = next((s for s in doc_type.sections if s.id == scenarios), None)
     for field in section.item.fields if section is not None and section.item else ():
         for target in field.targets if field.type == "ref" else ():
             ancestor, section_id, _ = doc_type.ref_target(target)
-            flows_section = (
-                _key_flows_section(declaration.document_type(ancestor)) if ancestor else None
-            )
-            if flows_section is not None and flows_section.id == section_id:
+            if ancestor and find(declaration.document_type(ancestor)) == section_id:
                 return field.name
     return None
 

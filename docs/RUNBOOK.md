@@ -1533,9 +1533,9 @@ is one pull request. The design is `docs/components/plan.md`.
       component's ratified low-level TDD that names it. The text names the cause: no ratified
       low-level TDD realizes the requirement, the plan is not ratified, or no proven scenario
       names it.
-    - The rules on repos (MERIDIAN-299). Only a run checks them: a save and Ratify do not, because
-      the repos in Systems can change later. The first two rules leave out a scenario that has a
-      component with no known repo.
+    - The rules on repos (MERIDIAN-299). Only the plan run and its fix run check them. A
+      save, a revise run and Ratify do not, because the repos in Systems can change later. The first
+      two rules leave out a scenario that has a component with no known repo.
       - `integration-order-mixes-repos`: the scenarios of one work order are all in the same one
         repo, or each of them needs more than one repo. Example: Orders and Billing are in `shop`,
         and the app is in `mobile`. The test of Orders with Billing and the test of the app with
@@ -2210,11 +2210,14 @@ as cents. The tests of each component are green. Only a test that uses both find
 **When Meridian builds it.** The components of its scenarios are all in the same repo in Systems. Then "Start wave N" starts it as each
 other work order, in that repo. The number of repos of the system does not count (MERIDIAN-299). Example: Orders and Billing are in
 `shop`, and the app is in `mobile`. An agent builds the test of Orders with Billing. You build the test of the app with Orders.
+The test of an agent can use a stand-in for a component in another repo that the scenario does not name. Example: Billing calls
+Notifications, which is in `messages`: the test has a local fake of Notifications.
 
 **When you build it.** The components are in more than one repo, or one of them has no repo. The Plans page then shows "not built yet"
 with the reason, for example "built by hand: its components are in more than one repo (mobile, shop)". It does not stop the other work
-orders of its wave, and it does not hold the later waves. The Projects page says "build IWO-… by hand". When the test is merged, close
-the ticket of the work order: it is then "done outside Meridian".
+orders of its wave, and it does not hold the later waves. The Projects page says "build IWO-… by hand" only when
+nothing waits on you, no agent works, and there is no other next step and no reason that stops the start of a wave. When the test is
+merged, close the ticket of the work order: it is then "done outside Meridian".
 
 **A plan from before MERIDIAN-299.** One work order can have scenarios in one repo and scenarios in more repos: you build it by hand. Its
 Integration Summary can have a check command for another repo: that check then fails in the gate, and the finding names the command.

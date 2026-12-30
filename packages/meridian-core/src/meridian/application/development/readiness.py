@@ -103,7 +103,9 @@ def start_reason(
         return f"A run of wave {wave} is going"
     todo = to_start(orders, wave)
     if not todo:  # the wave holds, so what holds it has a run
-        return f"Each work order of wave {wave} has a run"
+        for_owner = any(o.wave == wave and by_hand(o) and o.run is None for o in orders)
+        which = " that an agent can build" if for_owner else ""
+        return f"Each work order of wave {wave}{which} has a run"
     for order in todo:
         if (why := _repo_reason(order.repo, hosts)) is not None:
             return why

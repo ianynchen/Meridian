@@ -9,7 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   (MERIDIAN-299). Else it stays "built by hand", and the page names the repos: "its components are in more than one repo (mobile, shop)".
   The integration plan run gets the repo of each component. It puts the tests of one repo and the tests of more repos in different work
   orders, and code checks this. RUNBOOK, "Integration runs". Core 0.40.0, CLI 0.18.1.
-- Agents build an integration work order when the components of its scenarios are in one repo (MERIDIAN-158). "Start wave N" starts it as each other work order. A
+- Agents build an integration work order when its system has one repo (MERIDIAN-158). "Start wave N" starts it as each other work order. A
   test agent, which did not write the code, writes a system test for each scenario, and gives a small change of the code that the test must find.
   Meridian runs the tests and tries these changes. When a test is red, a second agent corrects the code in the same pull request; it cannot
   change the test files of the first one. Before the pull request, a dispute about a test stops the run with a question on the TDD. The work order page shows which agent works and

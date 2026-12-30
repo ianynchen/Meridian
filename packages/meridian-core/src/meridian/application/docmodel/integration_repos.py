@@ -16,6 +16,7 @@ from collections.abc import Mapping
 
 from meridian.application.docmodel.dependencies import Content
 from meridian.application.docmodel.integration import (
+    components_field,
     integration_work_order_section,
     system_scenarios_id,
 )
@@ -31,13 +32,15 @@ def order_components(declaration: Declaration, plan: Content) -> dict[str, tuple
         scenarios_id = system_scenarios_id(doc_type)
         if section is None or scenarios_id is None:
             continue
+        field = components_field(declaration, doc_type, scenarios_id)
+        assert field is not None  # each scenario names its components
         scenarios = with_ids(plan.get(scenarios_id, ()))
         return {
             order_id: tuple(
                 dict.fromkeys(
                     component
                     for proof in refs(order, "proof")
-                    for component in refs(scenarios.get(proof, {}), "components")
+                    for component in refs(scenarios.get(proof, {}), field)
                 )
             )
             for order_id, order in with_ids(plan.get(section.id, ())).items()
@@ -55,11 +58,13 @@ def check_repos(
     section, scenarios_id = integration_work_order_section(doc_type), system_scenarios_id(doc_type)
     if section is None or scenarios_id is None:
         return []
+    field = components_field(declaration, doc_type, scenarios_id)
+    assert field is not None
     orders = with_ids(plan.structured.get(section.id, ()))
     scenarios = {
         scenario_id: sorted({repos[c] for c in components})
         for scenario_id, item in with_ids(plan.structured.get(scenarios_id, ())).items()
-        if (components := refs(item, "components")) and repos.keys() >= set(components)
+        if (components := refs(item, field)) and repos.keys() >= set(components)
     }
     findings = []
     one_repo: dict[str, str] = {}  # a work order whose scenarios all need the same one repo

@@ -167,9 +167,11 @@ def test_an_integration_order_built_by_hand_never_blocks_its_wave() -> None:
     orders = [order(), iwo(repo=HAND, needs_ticket=True)]
     assert [o.work_order for o in to_start(orders, 1)] == ["WO-1"]
     assert reason(orders) is None
-    assert (
-        reason([order(run=run("failed")), iwo(repo=HAND)]) == "Each work order of wave 1 has a run"
+    assert reason([order(run=run("failed")), iwo(repo=HAND)]) == (
+        "Each work order of wave 1 that an agent can build has a run"
     )
+    started = [order(run=run("failed")), iwo(repo=HAND, run=run("failed"))]
+    assert reason(started) == "Each work order of wave 1 has a run"
 
 
 def test_an_order_built_by_hand_with_no_run_does_not_hold_the_later_waves() -> None:

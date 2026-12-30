@@ -51,14 +51,12 @@ def ready(standing: Standing | None, open_: list[Open], tdd_id: UUID | None) -> 
         if order.closed:  # it is not started again: the wave waits for its ticket
             text = f"Close the ticket of {order.work_order}"
             return _step(text, tdd_id=tdd_id, work_order=order.work_order)
-        if _for_owner(order):
-            return _by_hand(order, tdd_id)
-    # With an order still to start, `why` is what the owner removes first (a check command, a
-    # repo, a ticket). Without one it only tells how the wave stands.
-    if start.why and any(o.unstarted for o in wave):
+    # With an order that an agent can still start, `why` is what the owner removes first (a check
+    # command, a repo, a ticket). Without one it only tells how the wave stands.
+    if start.why and any(o.unstarted and not _for_owner(o) for o in wave):
         kind: Literal["step", "reason"] = "step" if isinstance(start.why, Step) else "reason"
         return Place(start.why, tdd_id=tdd_id, kind=kind)
-    return None
+    return next((_by_hand(o, tdd_id) for o in wave if _for_owner(o)), None)
 
 
 def _for_owner(order: OrderStanding) -> bool:

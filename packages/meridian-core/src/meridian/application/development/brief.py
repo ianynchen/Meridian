@@ -42,7 +42,8 @@ _RULES = """\
 
 _INTEGRATION_RULES = """\
 - Two agents work in this run. The test agent wrote no product code, and it writes the system tests. The correction agent repairs the product code that a test finds wrong.
-- Write one test for each `proof` scenario. It goes through the real entry of the system, and each component in `components` is real.
+- Write one test for each `proof` scenario. It goes through the real entry of the system.
+- The clone is one repo of the system. The record and the environment describe the whole system. A component that the scenario does not name can be in another repo: do not start it. Use a stand-in for it when the test needs it. Each component in `components` is real.
 - The expected value comes from the scenario, never from what the code does now. A red test is a good result.
 - The test agent changes only files that are for tests. The correction agent changes product code, can add tests, and changes no protected file: the files that the test agent committed.
 - Commit your work in the clone. Do not push, do not open a pull request, do not change the branch.
@@ -52,7 +53,7 @@ _INTEGRATION_RULES = """\
 _REVIEW_QUESTIONS = """\
 Answer these questions for each scenario. Raise a finding for each answer that shows a problem.
 
-- Is each component of the scenario real? A stand-in is permitted only for something outside the system, such as a payment provider.
+- Is each component of the scenario real? A stand-in is permitted only for something outside the system, such as a payment provider, and for a component of the system that is in another repo and that the scenario does not name.
 - Does the expected value come from the scenario? A value that repeats what the code does now proves nothing.
 - When this brief has the part "The breaks that Meridian tried": does the break change what the scenario is about, and did the test fail for that reason? A break that does not compile makes each test red and proves nothing.
 - Does a file of the correction agent, for example a new `conftest.py` or a setting of the test runner, change how a protected test runs, or replace a real module?\
