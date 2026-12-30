@@ -128,6 +128,7 @@ from meridian.application.development.standing import (
 )
 from meridian.application.development.verdict import counted
 from meridian.application.development.watch import PrWatch
+from meridian.application.development.whole import whole
 from meridian.application.development.workspace import Workspaces, hide_of
 from meridian.application.docmodel.integration import any_work_order_section, system_scenarios_id
 from meridian.application.docmodel.queue import Tier
@@ -344,16 +345,6 @@ class _Read:
     waiting: list[Order]  # in no wave
     runs: list[DevRunRow]
     lowest: int | None
-
-
-async def _whole[T](step: Coroutine[Any, Any, T]) -> T:
-    """`step` to its end, also when the caller is cancelled (then the cancel goes on)."""
-    task = asyncio.ensure_future(step)
-    try:
-        return await asyncio.shield(task)
-    except asyncio.CancelledError:
-        await task
-        raise
 
 
 class DevelopmentService:
@@ -1474,7 +1465,7 @@ class DevelopmentService:
                         if (state := await self._pass(run, job)) is not None:
                             span.ended(state)
                 finally:
-                    await _whole(job.clean(run.id))
+                    await whole(job.clean(run.id))
         finally:
             self._working -= 1
             # outside the scope, and with no request: no press started the next run
@@ -1487,11 +1478,11 @@ class DevelopmentService:
             return None if await self._fix(run, job) else "failed"
         elif run.state == "review":
             if (end := await self._review(run, job)) is not None:
-                return await _whole(self._close(run, job, end))
+                return await whole(self._close(run, job, end))
         elif run.state in ("pr_review", "pr_decisions", "pr_brief"):
             return None if await self._pr_step(run, job) else "failed"
         elif (outcome := await self._code(run, job)) is not None:
-            return await _whole(self._settle(run, job, outcome))
+            return await whole(self._settle(run, job, outcome))
         return None
 
     async def _review(self, run: DevRunRow, job: Job) -> LoopOutcome | None:

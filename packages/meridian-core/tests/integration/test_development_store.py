@@ -1365,6 +1365,8 @@ async def test_only_a_red_start_check_is_skipped(
     check = await meridian_store.add_start_check(tdd_id, uuid4(), "meridian")
     assert check is not None
     assert not await meridian_store.skip_start_check(check.id, "human:op")  # waiting
+    await meridian_store.end_start_check(check.id, "passed", sha="abc", reason="r", output="o")
+    assert await meridian_store.start_checks(tdd_id) == [check]  # only a running one ends
     await meridian_store.take_start_check()
     assert not await meridian_store.skip_start_check(check.id, "human:op")  # running
     await meridian_store.end_start_check(check.id, "red", sha=None, reason="no clone", output="")

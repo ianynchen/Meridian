@@ -40,7 +40,8 @@ class Docker:
             '"context inspect") cat host;;\n'
             '"info --format") [ -f hangs ] && sleep 3600; cat info; [ ! -f stopped ];;\n'
             '"compose ls") cat projects;;\n'
-            '"compose -p") env > env; echo "$DOCKER_HOST" >> hosts; [ ! -f stopped ];;\n'
+            '"compose -p") env > env; echo "$DOCKER_HOST" >> hosts;'
+            ' [ "$4" != logs ] || cat logs; [ ! -f stopped ];;\n'
             "esac\n"
         )
         path.chmod(0o755)
@@ -270,6 +271,21 @@ async def test_a_clean_up_that_fails_raises_nothing_and_the_next_one_tries_again
     (docker.folder / "stopped").unlink()
     await local.clean(run_id)
     assert len(docker.downs) == 2
+
+
+async def test_the_logs_of_a_run_are_the_last_40_lines_of_its_project(
+    local: LocalServices, ws: Workspaces, docker: Docker
+) -> None:
+    docker.set("logs", "".join(f"db-1  | line {i}\n" for i in range(1, 61)))
+    run_id, _ = new_run(ws)
+    assert await local.logs(run_id) == ""  # it never got Docker
+    assert docker.calls == []
+    await local.access(run_id)
+    lines = (await local.logs(run_id)).splitlines()
+    assert lines == [f"db-1  | line {i}" for i in range(21, 61)]
+    assert docker.calls[-1] == f"compose -p {project_name(run_id)} logs --no-color --tail 40"
+    docker.set("stopped")
+    assert await local.logs(run_id) == ""  # it raises nothing
 
 
 async def test_the_start_cleans_only_the_projects_of_its_own_runs_that_do_not_work(

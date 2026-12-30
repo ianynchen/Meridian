@@ -3601,12 +3601,14 @@ class LocalDocker:
         self.socket = folder / "docker.sock"
         self.set("info", json.dumps({"ClientInfo": {"Plugins": []}}))
         self.set("projects", "[]")
+        self.set("logs")
         tool(
             bin_dir, "docker",
             f'cd "{folder}"\necho "$*" >> calls\ncase "$1 $2" in\n'
             f'"context inspect") echo "unix://{self.socket}";;\n"info --format") cat info;;\n'
             '"compose ls") cat projects;;\n'
-            '"compose -p") [ ! -f slow ] || sleep 1; echo "end $3" >> calls;'
+            '"compose -p") [ "$4" != logs ] || { cat logs; exit; };'
+            ' [ ! -f slow ] || sleep 1; echo "end $3" >> calls;'
             ' echo "clean $3" >> order;;\nesac\n',
         )  # fmt: skip
         tool(
