@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from meridian.application.development.decisionfindings import unsettled
 from meridian.application.development.ports import ACTIVE, CAP, DevRunRow, FindingRow
+from meridian.application.development.verdict import SERVICES
 
 NOTE_CHARS = 4000
 REASON_CHARS = 1000
@@ -16,7 +17,7 @@ _WORKS = "The agent works on this PR now."
 AGENT_FIRST = "The agent works on the findings first."
 #: The kinds of a verdict's reasons that the owner can overrule; never `ci`, `mergeable`
 #: or `decisions` (a decision finding is closed in one of its own ways).
-_OVERRULABLE = frozenset({"findings", "tests", "review"})
+_OVERRULABLE = frozenset({"findings", "tests", "review", SERVICES})
 #: For each cause that stops a merge: the reason while a round for it is due, the reason when no
 #: round is due, the label of the button that asks for one (None: no such button).
 _BLOCKED: dict[str, tuple[str, str, str | None]] = {

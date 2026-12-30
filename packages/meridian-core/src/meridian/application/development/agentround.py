@@ -18,6 +18,7 @@ from meridian.application.development.integration import (
     product_changed,
     protected_of,
     protected_problems,
+    taker,
     tester_problems,
 )
 from meridian.application.development.ports import DevRunRow, FindingRow, IntegrationRecord
@@ -31,17 +32,27 @@ class ProtectedChanged(Exception):
 
 
 async def next_turn(
-    ws: Workspaces, run: DevRunRow, findings: Sequence[FindingRow], *, base: str | None = None
+    ws: Workspaces,
+    run: DevRunRow,
+    findings: Sequence[FindingRow],
+    *,
+    base: str | None = None,
+    first: Sequence[FindingRow] = (),
 ) -> tuple[Taker | None, list[FindingRow]]:
     """The agent of the next round and its findings. A component run has one agent: None. `base`:
-    the start of the run's own change (default: the run's base commit)."""
+    the start of the run's own change (default: the run's base commit). `first`: those of `findings`
+    that say which agent has the round; it gets its other findings too."""
     if not is_integration(run):
         return None, list(findings)
     base = base or run.base_sha
     assert base is not None  # each run with a clone has it
     changed = await ws.changed_files(run, base, await ws.head(run), deleted=True)
     protected = run.integration.protected if run.integration else ()
-    return next_taker(findings, protected, product_changed(changed))
+    code_changed = product_changed(changed)
+    agent, todo = next_taker(first or findings, protected, code_changed)
+    if first:
+        todo = [f for f in findings if f in todo or taker(f, protected, code_changed) == agent]
+    return agent, todo
 
 
 async def with_tests(

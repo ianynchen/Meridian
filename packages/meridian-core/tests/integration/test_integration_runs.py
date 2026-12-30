@@ -1493,12 +1493,12 @@ async def test_a_round_after_the_pull_request_without_docker_pushes_nothing(
         off()
     run = await ci.noted(host)
     assert ci.sessions == (1 if when == "before" else 2)  # no work of an agent for nothing
-    assert (run.state, run.rounds_post, run.head_sha) == ("pr_open", 1, before.head_sha)
+    assert (run.state, run.rounds_post, run.head_sha) == ("pr_open", 0, before.head_sha)
     assert pushed(remotes, run) == before.head_sha
     failed = [e for e in await ci.store.dev_events(run.id) if e.kind == "failed"][-1]
     assert failed.detail["reason"] == (
-        f"{SYS} needs Docker. Switch on 'Docker and local services in runs' on the Settings page,"
-        " then write a note on the pull request page: it starts a round."
+        f"{SYS} needs Docker. Switch on 'Docker and local services in runs' on the Settings page."
+        " Meridian then goes on by itself."
     )
     assert await ci.sources() == {"owner": ["open"]}
 

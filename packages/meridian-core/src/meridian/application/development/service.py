@@ -72,6 +72,7 @@ from meridian.application.development.decisionview import (
     DecisionsView,
     failed_check,
 )
+from meridian.application.development.findings import end_hand_over
 from meridian.application.development.integration import corrects, is_integration
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
@@ -401,6 +402,8 @@ class DevelopmentService:
         self._working = 0  # the runs that hold a slot now
         self._passes: dict[UUID, asyncio.Lock] = {}  # one pass of a run at a time
         self._fixes: dict[UUID, PrFixLoop] = {}  # the running rounds after the PR, by run
+        #: The runs whose round waits for Docker or the local ports: not taken before the next poll.
+        self._no_services: set[UUID] = set()
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
         self._look = asyncio.Event()  # the next poll comes now
@@ -895,6 +898,9 @@ class DevelopmentService:
             has_ci = None if repo is None else repo.has_ci
             for f in await self._store.findings(run.id):
                 if counted(f) and retried(f.source, has_ci=has_ci):
+                    # as in `send_back`: possibly the agent that has it cannot correct it
+                    if f.state != "open":
+                        await end_hand_over(self._store, f)
                     await self._store.set_finding(f.id, "open", stage="pr")
             await self._store.ask_round(run.id, NewEvent(actor.as_str(), "again", run.head_sha))
         self._fill_soon()
@@ -1225,6 +1231,7 @@ class DevelopmentService:
         """One poll of the PR of `run` under the lock. The run is read again there: a press or the
         taker may have changed it."""
         async with self._prs:
+            self._no_services.discard(run.id)
             now = await self._store.dev_run(run.id)
             if now is not None and _polled(now):
                 await self._watch(now, read, job)
@@ -1441,7 +1448,7 @@ class DevelopmentService:
         limit, so two fills at once are safe."""
         while (job := self._job) is not None and not self._closed.is_set():
             async with self._prs:
-                run = await self._store.take_waiting(job.settings.parallel)
+                run = await self._store.take_waiting(job.settings.parallel, skip=self._no_services)
             if run is None:
                 return
             self._spawn(self._run(run, job))
@@ -1524,6 +1531,8 @@ class DevelopmentService:
             logger.warning("fix run %s changed state: it ends here", run.id)
             return True
         finally:
+            if loop.waits:
+                self._no_services.add(run.id)
             del self._fixes[run.id]
 
     def _gate_only(self, run: DevRunRow) -> bool:

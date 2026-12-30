@@ -1173,3 +1173,12 @@ def test_both_agents_dispute_an_unstable_test_and_may_run_the_command_of_a_scena
 def test_the_test_agent_keeps_the_project_name_of_compose() -> None:
     text = " ".join(prompts.integration_test_system().split())
     assert "`--project-name`" in text and "`name:`" in text
+
+
+def test_the_test_agent_can_answer_a_finding_about_a_system_test_that_the_owner_answered() -> None:
+    text = " ".join(integration_prompts()["fix"].split())
+    assert "There is one exception, for a `gate:scenario-test`" in text
+    assert (
+        "After the pull request, answer `other_agent`, or dispute it when it has `handed_over`"
+        in text
+    )

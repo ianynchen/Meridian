@@ -47,6 +47,7 @@ from meridian.application.development.ports import (
     SCENARIO_BREAK,
     DevelopmentDocuments,
     DevelopmentStore,
+    DevEventRow,
     DevRunRow,
     FindingRow,
     NewEvent,
@@ -59,6 +60,7 @@ from meridian.application.development.sandbox import NO_CAP
 from meridian.application.development.scenariodisputes import with_answers
 from meridian.application.development.scenariostep import ServicesMissing
 from meridian.application.development.systemtests import SystemTests, is_scenario
+from meridian.application.development.verdict import SERVICES
 from meridian.application.development.workspace import hide_of
 from meridian.application.docmodel.work_orders import refs
 from meridian.application.ports import RepoRow
@@ -73,6 +75,21 @@ _MERGED = "Meridian merged the base; the merge had no conflict."
 
 class _Stop(Exception):
     """The round fails with this line."""
+
+
+def _without_services(run: DevRunRow) -> list[dict[str, str]]:
+    return [r for r in run.verdict_reasons if r["kind"] != SERVICES]
+
+
+def _answered(events: Sequence[DevEventRow]) -> set[str]:
+    """The ids of the findings that an agent answered after the last word of the owner."""
+    ids: set[str] = set()
+    for e in events:
+        if e.kind in ("fix", "dispute"):
+            ids.add(str(e.detail.get("finding")))
+        elif e.kind == "again":
+            ids.discard(str(e.detail.get("finding")))
+    return ids
 
 
 class PrFixLoop:
@@ -101,6 +118,8 @@ class PrFixLoop:
         #: The findings that the checks of the round close: `fixed` only when its head is the PR's.
         self._closing: list[UUID] = []
         self._system: SystemTests | None = None  # of an integration run
+        #: The round waits for a service that a system test needs: only the next poll tries again.
+        self.waits = False
         self._prompt_chars = (
             size_for(job.limits, "code-review", "prompt_chars", DEFAULT_PROMPT_CHARS)
             or DEFAULT_PROMPT_CHARS
@@ -123,9 +142,11 @@ class PrFixLoop:
             reason = str(stop)
         except ReviewFailed as error:
             reason = f"The reviewer gave no answer: {first_line(error)}"
-        except (
-            GateUnavailable, GitError, ProtectedChanged, ServicesMissing, TimeoutError,
-        ) as error:  # fmt: skip
+        except ServicesMissing as error:
+            self.waits = True
+            await self._failed(first_line(error))
+            return False
+        except (GateUnavailable, GitError, ProtectedChanged, TimeoutError) as error:
             reason = first_line(error)
         except Exception as error:
             logger.exception("fix round %d of run %s stopped on an error", self._n, self._run.id)
@@ -134,7 +155,8 @@ class PrFixLoop:
         return False
 
     async def _failed(self, reason: str) -> None:
-        """The failure end: the merge aborted, the run back at the PR head; the round counts."""
+        """The failure end: the merge aborted, the run back at the PR head; the round counts. One that
+        waits for a service does not count, and the same reason again writes no event."""
         try:
             await self._ws.abort_merge(self._run)
         except Exception as error:  # noqa: BLE001 - the next round's reset ends the merge
@@ -144,9 +166,32 @@ class PrFixLoop:
         sha = self._pr_head if self._round_no is None else None
         event = NewEvent("meridian", "failed", sha, detail)
         try:
+            if self.waits:
+                await self._wait(str(detail["reason"]))
+                return
             await self._end(event, head_sha=self._pr_head, verdict_sha=None)
         except Exception:
             logger.exception("fix round of run %s: the end cannot be written", self._run.id)
+
+    async def _wait(self, reason: str) -> None:
+        run = await self._fresh()
+        fields: dict[str, object] = {}
+        if self._round_no is not None:
+            fields["rounds_post"] = self._n - 1
+            if self._n > CAP:
+                fields["asked"] = True  # the take cleared it
+        last = next(
+            (e for e in reversed(await self._store.dev_events(run.id))
+             if e.kind in ("started", "failed")), None,
+        )  # fmt: skip
+        if last is not None and last.kind == "started" and last.detail.get("round") == self._n:
+            fields["verdict_sha"] = None  # an agent worked: its answers can change the verdict
+        detail = {"round": None, "reason": reason}
+        same = last is not None and last.kind == "failed" and dict(last.detail) == detail
+        # no sha: a failed pass on a head is not tried again there
+        event = None if same else NewEvent("meridian", "failed", None, detail)
+        reasons = [{"kind": SERVICES, "text": reason}, *_without_services(run)]
+        await self._end(event, verdict_reasons=reasons, **fields)
 
     async def _round(self) -> None:
         self._repo = await self._read_repo()
@@ -178,6 +223,10 @@ class PrFixLoop:
         if is_integration(run):
             self._system = SystemTests(self._job, refs(brief.order, "proof"))
             await self._system.check_services(run, self._pr_head)  # before an agent works
+            if (reasons := _without_services(run)) != run.verdict_reasons:  # it goes on now
+                await self._store.change_run(
+                    run.id, "fixing", "fixing", None, verdict_reasons=reasons
+                )
         # a base merge: each commit of the round ends it, so a new head holds a merge commit
         merged = any(f.source == "conflict" for f in due)
         files = await ws.merge_base(run, repo, keep=True) if merged else []
@@ -188,14 +237,20 @@ class PrFixLoop:
         # the owner asked for this round, or it is the last one for the owner's findings
         owners = [f for f in due if f.source == "owner" or f.detail.get("refused")]
         last = self._n > CAP or self._n == CAP and bool(owners)
+        # each one gets one round: else one that stays open would ask for rounds without an end
+        answered = _answered(await self._store.dev_events(run.id))
+        unanswered = [f for f in owners if str(f.id) not in answered]
         waits = False  # a finding for another round: of the other agent, or after a merge
+        left: list[FindingRow] = []  # of the owner, with no round yet
         fixed: set[UUID] | None = None  # None: no session (the gate-only pass)
         stored: dict[str, object] = {}
         if due:
             base_tier = run.tier_pr or run.tier_now
             fork = await ws.fork(run, repo)
-            taker, due = await self._turn(run, due, files, fork, first=owners if last else [])
-            waits = taker is not None and bool(files and owners)
+            taker, due = await self._turn(
+                run, due, files, fork, first=(unanswered or owners) if last else []
+            )
+            left = [f for f in unanswered if f not in due]
             outcome = await coder.fix(
                 self._n, due, base_tier=base_tier, base=fork, proof=refs(brief.order, "proof"),
                 taker=taker,
@@ -244,6 +299,7 @@ class PrFixLoop:
             else:  # the owner pushed meanwhile: the next round starts from the PR head
                 event = NewEvent("meridian", "push", head, {"rejected": True})
                 waits = True
+        waits = waits or any(f.id not in self._closing for f in left)
         if waits and last:  # the take cleared the ask; what is open gets that round
             fields["asked"] = True
         if in_pr:
@@ -263,11 +319,11 @@ class PrFixLoop:
     ) -> tuple[Taker | None, list[FindingRow]]:  # fmt: skip
         """The agent of the round and its findings: None and all of them in a component run. A merge
         with conflicts in `files` is a round of its own: a protected file among them gives it to the
-        test agent. `first`: the findings that go before the others in the last round."""
+        test agent. `first`: the findings that choose the agent in the last round."""
         if run.integration is None:
             return None, due
         if not files:
-            return await next_turn(self._ws, run, first or due, base=fork)
+            return await next_turn(self._ws, run, due, base=fork, first=first)
         taker: Taker = "corrector" if set(files).isdisjoint(run.integration.protected) else "tester"
         return taker, [f for f in due if f.source == "conflict"]
 

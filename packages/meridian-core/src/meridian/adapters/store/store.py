@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager, closing
 from dataclasses import asdict, fields
 from datetime import datetime
@@ -1785,7 +1785,7 @@ class MeridianStore:
             "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"dev_run:{self.schema_name}",)
         )
 
-    async def take_waiting(self, parallel: int) -> DevRunRow | None:
+    async def take_waiting(self, parallel: int, *, skip: Collection[UUID] = ()) -> DevRunRow | None:
         # a round (or a gate-only pass) is taken only when no review, check or brief is due first
         other = f"NOT {_due_review('d')} AND NOT {_due_check('d')} AND NOT {_due_brief('d')}"
         async with self._tx() as conn:
@@ -1811,7 +1811,7 @@ class MeridianStore:
                     f" AND {other}),"
                     f" check_asked = check_asked AND NOT {_due_check('d')}"
                     " WHERE id = (SELECT r.id FROM {s}.dev_run r JOIN {s}.dev_queue q USING (tdd_id)"
-                    " WHERE NOT q.paused AND (r.state = ANY(%s)"
+                    " WHERE NOT q.paused AND NOT r.id = ANY(%s) AND (r.state = ANY(%s)"
                     f" OR {_due_fix('r')} OR {_due_review('r')} OR {_due_check('r')} OR {_due_brief('r')})"
                     " AND (SELECT count(*) FROM {s}.dev_run"
                     " WHERE state = ANY(%s)) < %s"
@@ -1821,7 +1821,7 @@ class MeridianStore:
                     " r.created_at, r.id LIMIT 1)"
                     f" RETURNING {_DEV_RUN}"
                 ),
-                (CAP, ["coded", "waiting"], list(ACTIVE), parallel),
+                (CAP, list(skip), ["coded", "waiting"], list(ACTIVE), parallel),
             )
             found = await cur.fetchone()
         return None if found is None else _run_row(found)

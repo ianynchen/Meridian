@@ -47,13 +47,13 @@ class ScenarioResult:
 @dataclass(frozen=True)
 class Scenarios:
     """What the step works on. `missing`: why the run does not have now what a test needs, or
-    None. `green`: the result of the step at this head when it had no finding: it does not run
-    again."""
+    None. `last`: the result of the step at this head: it does not run again, else a test that is not
+    stable could hide its own red result."""
 
     tests: Sequence[ScenarioTest]
     breaks: Sequence[Break]
     missing: Callable[[ScenarioTest], str | None]
-    green: ScenarioResult | None = None
+    last: ScenarioResult | None = None
 
 
 class ServicesMissing(Exception):

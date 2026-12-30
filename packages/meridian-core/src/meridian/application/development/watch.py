@@ -25,6 +25,7 @@ from meridian.application.development.report import clean, test_paths
 from meridian.application.development.verdict import (
     GOOD,
     OWN_STATUS,
+    SERVICES,
     Ci,
     ci_of,
     comment_of,
@@ -234,7 +235,8 @@ class PrWatch:
             mergeable_state=self._clean(pull.mergeable_state),
         )
         if (decision.value, head, decision.reasons) == (
-            run.verdict, run.verdict_sha, run.verdict_reasons,
+            run.verdict, run.verdict_sha,
+            [r for r in run.verdict_reasons if r["kind"] != SERVICES],
         ):  # fmt: skip
             return
         state, description = status_of(decision)

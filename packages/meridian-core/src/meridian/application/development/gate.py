@@ -294,7 +294,7 @@ async def run_gate(
         tools |= {n: exe(n) for n in ("uv", "pip-audit")}
     if "package-lock.json" in locks:
         tools["npm"] = exe("npm")
-    if scenarios and not scenarios.green:
+    if scenarios and not scenarios.last:
         check_services(scenarios.tests, scenarios.missing)
     gate = _Gate(run, folder, workspaces, tools, deadline)
     sandboxed = await run_sandbox(run, workspaces, settings, deadline, access=access)
@@ -308,7 +308,7 @@ async def run_gate(
             if finding := await gate.check(command, sandboxed):
                 findings.append(finding)
         if scenarios:
-            result = scenarios.green or await scenario_step(
+            result = scenarios.last or await scenario_step(
                 run, workspaces, scenarios.tests, scenarios.breaks, head=head,
                 missing=lambda _: None, call=sandboxed, deadline=deadline, fresh=fresh,
             )  # fmt: skip

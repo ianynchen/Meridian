@@ -44,7 +44,7 @@ async def close_disputes(store: DevelopmentStore, rows: Sequence[FindingRow], an
 
 def with_answers(found: Sequence[NewFinding], rows: Sequence[FindingRow]) -> list[NewFinding]:
     """`found`, with the owner's answer in each red test of a scenario that had a dispute.
-    `refused`: no agent may dispute it."""
+    `refused`: no agent may dispute it, and it has the answer already."""
     answers = {
         f.detail["scenario"]: f.answer
         for f in rows
@@ -56,7 +56,9 @@ def with_answers(found: Sequence[NewFinding], rows: Sequence[FindingRow]) -> lis
             scenario=f"{f.scenario}\nThe owner answered the dispute: {answers[s]}",
             detail={**f.detail, "refused": True},
         )
-        if f.source == SCENARIO_TEST and (s := f.detail["scenario"]) in answers
+        if f.source == SCENARIO_TEST
+        and not f.detail.get("refused")
+        and (s := f.detail["scenario"]) in answers
         else f
         for f in found
     ]
