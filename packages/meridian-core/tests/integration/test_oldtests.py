@@ -196,6 +196,8 @@ FORMS = [
     (SWIFT, '@Test("Refuses above cap") func a() {\n', "Refuses above cap", True),
     (SWIFT, "func testRefuses() {\n", "-[ATests testRefuses]", False),
     (SWIFT, "@Test func refuses() {\n", "ATests/refuses()", True),
+    (TS, "it('refuses POST /refunds', f)\n", "api > refuses POST /refunds", True),
+    (TS, "it('refuses a refund.', f)\n", "refunds > refuses a refund.", True),
 ]  # fmt: skip
 
 
@@ -241,6 +243,25 @@ async def test_a_deleted_test_with_the_same_title_in_another_group_is_not_held(
     base = {TS: group.format("refunds") + group.format("payouts")}
     run = await changed(ws, origin, {TS: group.format("payouts")}, base=base)
     one = link(TS, "refunds > refuses above the limit", "run it")
+    assert await step(ws, run, one, call=no_command) == [OldTest(one, False, NOT_IN_FILE)]
+
+
+@pytest.mark.parametrize(
+    ("title", "other"),
+    [
+        ("refuses POST /refunds", "const refunds = 1"),
+        ("refuses above $1.5", "const cap = 5"),
+        ("refuses (premium)", "it('refuses', f)"),
+        ("refuses a refund.", "const refund = 1"),
+    ],
+)
+async def test_a_deleted_test_is_not_held_by_a_short_part_of_its_title(
+    ws: Workspaces, origin: Path, bin_dir: Path, title: str, other: str
+) -> None:
+    run = await changed(
+        ws, origin, {TS: f"{other}\n{other}\n"}, base={TS: f"{other}\nit('{title}', f)\n"}
+    )
+    one = link(TS, f"refunds > {title}", "run it")
     assert await step(ws, run, one, call=no_command) == [OldTest(one, False, NOT_IN_FILE)]
 
 

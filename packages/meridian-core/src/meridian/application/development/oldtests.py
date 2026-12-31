@@ -31,20 +31,26 @@ def _only_adds(old: str, new: str) -> bool:
     return all(line in rest for line in old.splitlines())
 
 
-def _times(path: str, text: str, name: str) -> int:
-    """How often `text` has the last part of the report's `name`, not in a comment line and not
-    in a longer word. It needs no knowledge of the test forms of a language."""
-    name = name.replace("`", "").strip()
-    while suffix := re.search(r"(\[[^\[\]]*\]|\([^()]*\))$", name):  # parameters
-        name = name[: suffix.start()].rstrip()
-    part = re.split(r"::| > | › |[#/.]", name)[-1].strip()
-    if not re.search(r"\w", part):  # punctuation is in each file
-        return 0
-    pattern = re.escape(part)
+def _forms(path: str, name: str) -> list[str]:
+    """The report's name and its shorter forms, the longest first: without its leading groups,
+    without backticks, without its parameters. It needs no knowledge of a language."""
+    separators = re.finditer(r"::| > | › |[#/.]", name)
+    forms = []
+    for part in (name, *(name[m.end() :] for m in separators)):
+        bare = part.replace("`", "").strip()
+        forms += [part.strip(), bare]
+        while suffix := re.search(r"(\[[^\[\]]*\]|\([^()]*\))$", bare):
+            bare = bare[: suffix.start()].rstrip()
+        forms.append(bare)
     if path.endswith(".go"):  # Go reports the spaces of a subtest name as `_`
-        pattern = pattern.replace("_", "[ _]")
+        forms += [form.replace("_", " ") for form in forms]
+    return [form for form in forms if re.search(r"\w", form)]  # punctuation is in each file
+
+
+def _times(text: str, form: str) -> int:
+    """How often `text` has `form`, not in a comment line and not in a longer word."""
     code = (x for x in text.splitlines() if not x.lstrip().startswith(("#", "//", "/*", "*")))
-    return sum(len(re.findall(rf"(?<!\w){pattern}(?!\w)", line)) for line in code)
+    return sum(len(re.findall(rf"(?<!\w){re.escape(form)}(?!\w)", line)) for line in code)
 
 
 async def old_tests(
@@ -75,9 +81,11 @@ async def old_tests(
             return "The test file is not at the head."
         if old is None or not _only_adds(old, new):
             # else the old command can run no test and exit 0
-            if old is None or not (before := _times(link.path, old, link.name)):
+            forms = _forms(link.path, link.name)
+            form = next((f for f in forms if old is not None and _times(old, f)), None)
+            if old is None or form is None:
                 return "Meridian does not find the name of the test in its old file."
-            if _times(link.path, new, link.name) < before:
+            if _times(new, form) < _times(old, form):
                 return (
                     "The test is not in its file at the head, or it is there fewer times than"
                     " before."
