@@ -50,7 +50,8 @@ from meridian.domain.docmodel import Declaration
 logger = logging.getLogger(__name__)
 
 PR_TEXT_CHARS = 20000
-_TAG = re.compile(r"</?untrusted_pull_request_text>", re.IGNORECASE)
+# `publish.harmless` puts U+200B after `<`; such a tag still ends the block for a model
+_TAG = re.compile("<\u200b?/?untrusted_pull_request_text>", re.IGNORECASE)
 
 # Lowercase substrings, wide on purpose: a false pick costs one lens session.
 SECURITY_INPUT = (

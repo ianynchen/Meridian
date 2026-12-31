@@ -444,7 +444,7 @@ class PrFixLoop:
         todo = [
             f for f in await self._store.findings(run.id)
             if (f.source.startswith("reviewer") or f.source == "owner")
-            and f.stage == "pr" and f.state == "open" and f.severity != "pre_existing"
+            and f.stage == "pr" and f.state == "open" and not is_outside(f)
         ]  # fmt: skip
         instructions = await self._ws.instructions(run)
         reviewer, actor = make_reviewer(

@@ -3,6 +3,7 @@ services, real git (a local repo reached by its SSH URL) and a scripted coding s
 reviewer. The run comes to `pr_open` by the real path (a wave), then the store's taker moves it to
 `fixing` as the service does."""
 
+import os
 import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -1204,3 +1205,30 @@ async def test_a_round_of_a_repo_with_ci_stores_the_list_and_runs_no_red_proof(
     assert listed(after) == {("tests/test_renamed.py", PROVES)}
     assert await world.events("gate") == []
     assert await world.findings("gate:red-proof") == []
+
+
+async def test_the_gate_after_the_pull_request_counts_no_problem_outside_the_task(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = tmp_path / "semgrep-bin"
+    bin_dir.mkdir()
+    (bin_dir / "semgrep").write_text(
+        """#!/bin/sh
+printf '{"results": [{"check_id": "r", "path": "README.md", "start": {"line": 1}, "extra": {}}]}'
+"""
+    )
+    (bin_dir / "semgrep").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    run = await world.run()
+    other = world.tmp / "owner"
+    git(world.tmp, "clone", "-q", "-b", run.branch, str(world.remote), str(other))
+    with (other / "README.md").open("a") as readme:  # line 1 stays: the base has the result
+        readme.write("more\n")
+    git(other, "commit", "-q", "-am", "readme")
+    git(other, "push", "-q", "origin", run.branch)
+    sha = git(other, "rev-parse", "HEAD")
+    taken = await world.due(head_sha=sha, verdict_sha=sha)
+    await world.drive(taken, replace(world.repo, has_ci=False))
+    [f] = await world.findings("gate:semgrep")
+    assert f.severity == "pre_existing"
+    assert (await world.events("gate"))[-1]["findings"] == 0

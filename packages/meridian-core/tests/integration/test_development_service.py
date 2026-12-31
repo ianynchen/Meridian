@@ -4062,3 +4062,29 @@ async def test_a_problem_outside_the_task_is_no_work_and_is_not_in_the_pr(
     assert briefs and all(
         "OUTSIDE-PROBLEM" not in a.prompt and "pre_existing [" not in a.prompt for a in briefs
     )
+
+
+async def test_the_gate_event_counts_no_problem_outside_the_task(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    result = (
+        '{"results": [{"check_id": "r", "path": "README.md", "start": {"line": 1},'
+        ' "extra": {"message": "m"}}], "errors": []}'
+    )
+    tool(tools(), "semgrep", f"printf '{result}'\n")
+
+    async def also_the_readme(t: Turn) -> EngineTurn:
+        turn = await good(t)
+        with (t.cwd / "README.md").open("a") as readme:  # line 1 stays: the base has the result
+            readme.write("more\n")
+        git(t.cwd, "commit", "-q", "-am", "readme")
+        return turn
+
+    engine.scripts[W1] = also_the_readme
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.source, f.severity) == ("gate:semgrep", "pre_existing")
+    events = await meridian_store.dev_events(run.id)
+    assert [e.detail["findings"] for e in events if e.kind == "gate"] == [0]
