@@ -144,7 +144,7 @@ async def test_a_note_to_restore_the_rule_closes_the_finding(pull: Pull) -> None
     run = await pull.note(OLD, TEST)
     [found] = await pull.pay.found()
     assert (found.state, found.closed_sha) == ("fixed", run.head_sha)
-    assert (run.verdict, await pull.pay.results()) == ("passes", [["other_rule"], []])
+    assert (run.verdict, await pull.pay.results()) == ("passes", [["other_rule"], ["held"]])
 
 
 async def test_merge_anyway_leaves_the_question_open(pull: Pull) -> None:
@@ -230,7 +230,7 @@ async def test_a_scenario_that_the_owner_kept_gets_a_round(pull: Pull) -> None:
     assert (run.verdict, run.rounds_post) == ("passes", 3)
     assert git(pay.remote, "show", f"{run.branch}:{PAY}") == "cap = 500"
     assert [f.state for f in await pay.found()] == ["fixed"]
-    assert await pay.results() == [["other_rule"], ["other_rule"], []]
+    assert await pay.results() == [["other_rule"], ["other_rule"], ["held"]]
     assert len(await pull.asked()) == 1
 
 

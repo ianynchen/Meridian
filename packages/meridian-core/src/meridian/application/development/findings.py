@@ -267,7 +267,8 @@ async def sync_findings(
     output, and a job red again on a later head shows its new log. With `settled`, a `disputed`
     one that the check no longer gives is fixed too: the check itself answered the dispute (a job
     that is green after a re-run). One whose dispute was answered keeps its text and is not added
-    again; a rejected one that the check no longer gives is fixed. With `closing`, the ids to fix
+    again; a rejected one that the check no longer gives is fixed. A `disputed` one of an earlier test
+    is open again when the check gives it as `refused`. With `closing`, the ids to fix
     go there and the caller fixes them. One in `keep` was not tested, for the reason there: it
     keeps its state, its text says so, and `detail.not_tried` starts no round after the PR. Returns
     the new ones and the ids of the rows it read, without those in `keep`."""
@@ -300,6 +301,11 @@ async def sync_findings(
             and not (f.detail.get("retried") and n.detail.get("log") == f.detail.get("log"))
         ):
             await store.set_finding_detail(f.id, n.scenario, detail)
+        if (  # the owner answered: a dispute from before the answer keeps no round away
+            n is not None and f.source == EARLIER_TEST and f.state == "disputed"
+            and n.detail.get("refused")
+        ):  # fmt: skip
+            await store.set_finding(f.id, "open")
     known = {k for k, _ in live}
     new = [f for k, f in keyed(found) if k not in known]
     if new:

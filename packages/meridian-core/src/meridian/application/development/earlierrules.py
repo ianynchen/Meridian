@@ -141,7 +141,7 @@ def result_entry(
     link: Link, result: str, files: Mapping[str, str | None], case: Case | None = None
 ) -> dict[str, object]:
     """One of `results` of the event. `files`: the blob ids at the head of the old test file and of
-    the one that the judge named. `case`: None for `held`. The place is not cleaned: a later run
+    the one that the judge named. `case`: None for `held` and `fails`. The place is not cleaned: a later run
     runs the command."""
     judged = case.judged if case else None
     place = judged or link
@@ -167,7 +167,7 @@ def judged_again(
     the same. `no_test` holds only at the same head: a file with another name can have the test
     now."""
     result = entry["result"]
-    if result == "held" or result == "no_test" and not same_head:
+    if result in ("held", "fails") or result == "no_test" and not same_head:
         return None
     if (entry["text_sha"], entry["files"], entry["answer_sha"]) != (
         link.text_sha, dict(files), _sha(answer),

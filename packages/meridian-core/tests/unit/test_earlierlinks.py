@@ -134,7 +134,7 @@ async def test_a_moved_place_wins_over_the_report_and_no_test_removes_the_link()
     gone = {**entry("IS-PAY-04"), "document_id": str(low), "result": "no_test"}
     held = {**entry(path="tests/held.py"), "document_id": str(low), "result": "held"}
     world.run(other_plan, day=2, places=[moved, gone])
-    world.run(other_plan, day=3, places=[held])
+    world.run(other_plan, day=3, places=[held, {**held, "result": "fails"}])
     [link] = await world.links()
     assert (link.document_id, link.path) == (low, "tests/test_moved.py")
 

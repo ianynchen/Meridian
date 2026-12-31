@@ -80,8 +80,8 @@ async def answers_of(
 async def ratify_first(
     documents: DevelopmentDocuments, events: Sequence[DevEventRow]
 ) -> str | None:
-    """Why a stopped run cannot start again: the document of its question has a correction that is
-    not ratified, so the check would read the old text."""
+    """Why a run cannot start again after its last stop: the document of its question has a
+    correction that is not ratified, so the check would read the old text."""
     last = next((e for e in reversed(events) if e.kind == "stopped"), None)
     earlier = last.detail.get("earlier") if last else None
     if not isinstance(earlier, Mapping):

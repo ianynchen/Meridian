@@ -11,6 +11,12 @@ import pytest
 from metric_recorder import MetricRecorder
 
 from meridian.application.development.earlier_metrics import earlier_ended
+from meridian.application.development.earlierback import (
+    Failing,
+    failing_finding,
+    new_rule_right,
+    unsettled,
+)
 from meridian.application.development.earlierjudge import Judged
 from meridian.application.development.earlierlinks import Link
 from meridian.application.development.earlierrules import (
@@ -104,6 +110,8 @@ def test_a_result_is_used_again_only_while_all_is_the_same() -> None:
     assert judged_again(entry, changed, files, "THE ANSWER", same_head=True) is None
     held = result_entry(link, "held", {})
     assert judged_again(held, link, {}, None, same_head=True) is None
+    fails = result_entry(link, "fails", {})
+    assert judged_again(fails, link, {}, None, same_head=True) is None
     # a new file can hold the test now, and `files` does not name it
     lost = result_entry(link, "no_test", files, case("no_test"))
     assert judged_again(lost, link, files, None, same_head=False) is None
@@ -114,6 +122,46 @@ def test_the_key_of_a_finding_is_its_scenario() -> None:
     [lost], [kept] = findings_of([case("no_test")]), findings_of([case("other_rule", "keep")])
     [other] = findings_of([case("no_test", document=OTHER)])
     assert finding_key(lost) == finding_key(kept) != finding_key(other)
+
+
+@pytest.mark.parametrize("answer", [None, "THE ANSWER"])
+def test_an_old_test_that_is_back_and_fails_is_a_finding_about_the_product(
+    answer: str | None,
+) -> None:
+    link = case().judged.link
+    found = failing_finding(Failing(link, "exit 1\nrefund(900) is accepted", answer))
+    assert (found.source, found.severity, found.path) == ("earlier-test", "important", link.path)
+    assert finding_key(found) == finding_key(findings_of([case("no_test")])[0])
+    for part in ("IS-PAY-03", TEXT, "test_cap", "the product does not pass it", "refund(900) is"):
+        assert part in found.scenario
+    assert found.detail.get("refused", False) is (answer is not None)
+    assert ("THE ANSWER" in found.scenario) is (answer is not None)
+    for changed in (True, False):  # the test is right now: the product is the work
+        row: Any = SimpleNamespace(source=found.source, path=found.path, detail=found.detail)
+        assert taker(row, [link.path], changed) == "corrector"
+
+
+def test_a_link_is_checked_again_until_its_last_result_is_good() -> None:
+    link = case().judged.link
+    for result, again in (
+        ("held", False), ("proves", False), ("fails", True), ("no_test", True),
+        ("other_rule", True),
+    ):  # fmt: skip
+        entries = [result_entry(link, result, {})]
+        assert unsettled(entries, link) is again
+        assert not unsettled(entries, replace(link, item={"expected": "Another text."}))
+        assert not unsettled(entries, case(document=OTHER).judged.link)
+
+
+def test_the_judge_said_that_an_answer_calls_the_new_rule_right() -> None:
+    link = case().judged.link
+    held = result_entry(link, "held", {})
+    new, keep = (
+        result_entry(link, "other_rule", {}, case("other_rule", owner))
+        for owner in ("new_rule", "keep")
+    )
+    assert new_rule_right([keep, new, held], link)
+    assert not new_rule_right([new, keep], link) and not new_rule_right([held], link)
 
 
 def test_the_agent_of_an_integration_run_that_takes_the_finding() -> None:
@@ -135,15 +183,16 @@ def test_each_check_counts_its_results_and_writes_one_line(
 ) -> None:
     caplog.set_level(logging.INFO)
     earlier_ended([])
-    earlier_ended(["held", "other_rule", "held"])
+    earlier_ended(["held", "other_rule", "fails", "held"])
     earlier_ended(["no_answer"])
     points = measured.metrics()[0]["meridian.earlier_tests"].data.data_points
     assert {tuple(dict(p.attributes or {}).items()): p.value for p in points} == {  # type: ignore[union-attr]
         (("meridian.result", "held"),): 2,
         (("meridian.result", "other_rule"),): 1,
+        (("meridian.result", "fails"),): 1,
         (("meridian.result", "no_answer"),): 1,
     }
     assert [r.getMessage() for r in caplog.records] == [
-        "Earlier tests: 3 checked, 2 held, 1 other rule",
+        "Earlier tests: 4 checked, 2 held, 1 fails, 1 other rule",
         "Earlier tests: 1 checked, 1 no answer",
     ]

@@ -500,7 +500,10 @@ class CodingRun:
         of_tests = {str(f.id) for f in settled if f.source == SCENARIO_TEST}
         refused = {str(f.id) for f in settled} - of_tests
         # the correction agent cannot put back the rule of a test, which is a protected file
-        passable = {str(f.id) for f in settled if f.source == EARLIER_TEST} if agent else set[str]()
+        passable = {
+            str(f.id) for f in settled
+            if agent and f.source == EARLIER_TEST and f.detail.get("result") != "fails"
+        }  # fmt: skip
         # after the PR no "Start again" gives the test to the test agent: each answer is permitted
         answered = of_tests if run.pr_number is None else set[str]()
         conflicts = {str(f.id) for f in findings if f.source == "conflict"}

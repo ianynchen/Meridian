@@ -12,7 +12,7 @@ from meridian.application.assistants.agent_span import AGENT_SPANS
 
 logger = logging.getLogger(__name__)
 
-_RESULTS = ("held", "proves", "other_rule", "no_test", "no_answer")
+_RESULTS = ("held", "fails", "proves", "other_rule", "no_test", "no_answer")
 
 
 @cache  # with no provider set, the API keeps each meter that it gives, for ever

@@ -2,6 +2,7 @@
 real service, store, documents and clone, with a scripted engine. The tests are shell scripts, so
 that the fake sandbox runs them for real."""
 
+import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -59,6 +60,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import earlier_tests_system
 from meridian.application.authoring import AuthoringService
+from meridian.application.development.ports import CAP as ROUNDS
 from meridian.application.development.ports import DevRunRow, FindingRow, NewEvent
 from meridian.application.development.service import DevelopmentRefused, DevelopmentService
 from meridian.application.identity import operator
@@ -165,6 +167,11 @@ class Shop:
             if m.thread_id == run.gap_thread_id
         ]  # fmt: skip
         return asked.body
+
+    def rule(self, run: DevRunRow) -> str:
+        """The rule of the product at the head of the run."""
+        clone = self.tmp_path / "work" / "runs" / str(run.id) / "repo"
+        return git(clone, "show", f"HEAD:{PAY}").strip()
 
     async def found(self) -> list[FindingRow]:
         rows = await self.store.findings((await self.run()).id)
@@ -297,9 +304,11 @@ async def test_a_new_test_in_the_same_file_is_held(pay: Shop) -> None:
     assert (run.state, await pay.results(), pay.judged) == ("pr_open", [["held"]], []), run.error
 
 
+@pytest.mark.parametrize("back", [False, True])
 async def test_a_renamed_product_function_asks_nothing_and_the_answer_is_used_again(
-    pay: Shop,
+    pay: Shop, back: bool
 ) -> None:
+    """`back`: the round gives the file its old text, so the event has no place for it."""
     pay.said = gives("proves")
     reviews = 0
 
@@ -315,11 +324,12 @@ async def test_a_renamed_product_function_asks_nothing_and_the_answer_is_used_ag
 
     async def script(t: Turn) -> EngineTurn:
         fix = t.session.schema is FIX_SCHEMA
-        return await (works({"src/fee.py": "fee = 1\n"}) if fix else renames)(t)
+        again = works(OLD, TEST) if back else works({"src/fee.py": "fee = 1\n"})
+        return await (again if fix else renames)(t)
 
     run = await pay.start(script)
     assert (run.state, run.rounds_pre, reviews) == ("pr_open", 1, 1), run.error
-    assert await pay.results() == [["proves"], ["proves"]]
+    assert await pay.results() == [["proves"], [] if back else ["proves"]]
     assert len(pay.judged) == 1
 
 
@@ -417,8 +427,165 @@ async def test_the_coder_restores_a_scenario_that_the_owner_kept(pay: Shop, make
     assert found.state == "fixed" and found.detail["refused"] is True
     for part in (scenario, "expected: E.", "test_refund_cap", "The owner answered: No, $500 is"):
         assert part in found.scenario
-    # the file is as before the run: the new event takes the old place away
-    assert await pay.results() == [["other_rule"], ["other_rule"], []]
+    # the file is as before the run, but the owner's answer is about it: the old test ran
+    assert await pay.results() == [["other_rule"], ["other_rule"], ["held"]]
+    assert pay.rule(run) == "cap = 500"
+
+
+async def test_an_answer_of_the_owner_opens_a_finding_that_the_coder_disputed(pay: Shop) -> None:
+    """The coder deletes the test, then it disputes the finding with a test of the new rule."""
+
+    def said(ask: Ask) -> Said:
+        if not (ask.clone / TEST).exists():
+            return gives("no_test")(ask)
+        return other_rule("keep" if "The answer of the owner" in ask.prompt else None)(ask)
+
+    async def disputes(t: Turn) -> EngineTurn:
+        if t.session.schema is not FIX_SCHEMA:
+            return await works({PAY: product(1000), TEST: None}, TEST)(t)
+        puts(t, {TEST: cap_test(1000)})
+        return answers(t, "disputed", changed_tests=changed(TEST))
+
+    pay.said = said
+    run = await pay.start(disputes)
+    assert (run.state, [f.state for f in await pay.found()]) == ("stopped", ["disputed"])
+    await pay.reply("No, $500 is the limit.")
+
+    async def restores(t: Turn) -> EngineTurn:
+        if t.session.schema is not FIX_SCHEMA:
+            return answer(t.proof, changed_tests=changed(TEST))
+        assert "The owner answered: No, $500 is the limit." in t.prompt
+        return await works(OLD, TEST)(t)
+
+    run = await pay.again(restores)
+    assert (run.state, run.rounds_pre) == ("pr_open", 1), run.error
+    assert [f.state for f in await pay.found()] == ["fixed"]
+    assert pay.rule(run) == "cap = 500"
+
+
+async def test_a_kept_scenario_needs_the_product_too(pay: Shop) -> None:
+    """The first round puts back only the test."""
+    pay.said = other_rule()
+    await pay.start(works(RAISED, TEST))
+    await pay.reply("No, $500 is the limit.")
+    pay.said = other_rule("keep")
+    prompts = []
+
+    async def script(t: Turn) -> EngineTurn:
+        if t.session.schema is not FIX_SCHEMA:
+            return answer(t.proof, changed_tests=changed(TEST))
+        prompts.append(t.prompt)
+        back = {TEST: cap_test(500)} if len(prompts) == 1 else {PAY: product(500)}
+        return await works(back, TEST)(t)
+
+    run = await pay.again(script)
+    assert (run.state, run.rounds_pre, pay.rule(run)) == ("pr_open", 2, "cap = 500"), run.error
+    assert await pay.results() == [["other_rule"], ["other_rule"], ["fails"], ["held"]]
+    for part in ("the product does not pass it", "exit 1", "The owner answered: No, $500 is"):
+        assert part in prompts[1]
+    [found] = await pay.found()
+    assert (found.state, found.detail["refused"]) == ("fixed", True)
+    assert len(pay.judged) == 2  # code reads the result of the old test
+
+
+async def test_a_test_that_is_back_and_fails_is_a_finding_that_the_coder_can_dispute(
+    pay: Shop,
+) -> None:
+    pay.said = gives("no_test")
+
+    async def script(t: Turn) -> EngineTurn:
+        if t.session.schema is not FIX_SCHEMA:
+            return await works({PAY: product(1000), TEST: None}, TEST)(t)
+        if (t.cwd / TEST).exists():
+            return answers(t, "disputed")
+        return await works({TEST: cap_test(500)}, TEST)(t)
+
+    run = await pay.start(script)
+    assert run.state == "pr_open", run.error
+    assert await pay.results() == [["no_test"], ["fails"], ["fails"]]
+    [found] = await pay.found()
+    assert (found.state, found.severity) == ("disputed", "important")
+    assert "refused" not in found.detail and "the product does not pass it" in found.scenario
+    assert len(pay.judged) == 1
+
+
+async def test_an_old_test_that_is_back_does_not_undo_a_rule_that_the_owner_called_right(
+    pay: Shop,
+) -> None:
+    pay.said = other_rule()
+    await pay.start(works(RAISED, TEST))
+    await pay.reply("The new rule is right.")
+    pay.said = other_rule("new_rule")
+    await pay.again(works({}, TEST))
+    await pay.reply("I will correct it.")
+    pay.said = other_rule("new_rule", "cap = 500")
+    run = await pay.again(works({TEST: cap_test(500)}, TEST))
+    assert (run.state, await pay.found()) == ("stopped", []), run.error
+
+
+async def test_an_old_test_that_is_back_and_cannot_run_goes_to_the_judge(pay: Shop) -> None:
+    [plan] = await pay.service.children_of(pay.ready.low[C2])
+    await pay.linked(plan.id, (await pay.scenario(pay.ready.low[C2]))["id"], command="")
+    pay.said = other_rule()
+    await pay.start(works(RAISED, TEST))
+    await pay.reply("No, $500 is the limit.")
+    pay.said = gives("proves", "keep")
+    run = await pay.again(works(OLD, TEST))
+    assert (run.state, await pay.results()) == ("pr_open", [["other_rule"], ["proves"]]), run.error
+
+
+async def test_a_new_text_carries_nothing_over(pay: Shop) -> None:
+    other = await of_another_project(pay)
+    pay.said = lambda ask: other_rule()(ask) | {"path": OTHER}  # type: ignore[operator]
+    await pay.start(works({PAY: product(1000), OTHER: cap_test(1000)}, OTHER))
+    await pay.reply("I will write it better.")
+    await edit(pay.service, pay.store, other, "integration-scenarios", 0, expected="$1000.")
+    await ratify(pay.service, pay.store, other)
+    run = await pay.again(works({OTHER: cap_test(500)}, OTHER))
+    assert (run.state, await pay.results()) == ("pr_open", [["other_rule"], []]), run.error
+
+
+async def test_a_kept_scenario_at_the_cap_of_the_rounds_stays_open_on_the_pull_request(
+    pay: Shop,
+) -> None:
+    pay.said = other_rule()
+    await pay.start(works(RAISED, TEST))
+    await pay.reply("No, $500 is the limit.")
+    pay.said = other_rule("keep")
+    run = await pay.again(works({}, TEST))
+    assert (run.state, run.rounds_pre) == ("pr_open", ROUNDS), run.error
+    assert [(f.state, f.severity) for f in await pay.found()] == [("open", "important")]
+    assert len(pay.judged) == 2
+
+
+async def test_a_stop_of_meridian_between_the_check_and_the_question_asks_again(
+    pay: Shop,
+    make: Make,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written, add_event = asyncio.Event(), pay.store.add_event
+
+    async def hangs(run_id: UUID, event: NewEvent) -> None:
+        await add_event(run_id, event)
+        if event.kind == "earlier_tests":
+            written.set()
+            await asyncio.Event().wait()
+
+    pay.said = other_rule()
+    pay.engine.scripts[W1], pay.engine.reviews[W1] = works(RAISED, TEST), pay.judge
+    with monkeypatch.context() as patched:
+        patched.setattr(pay.store, "add_event", hangs)
+        await pay.dev.start_wave(pay.ready.tdd, 1, operator())
+        await asyncio.wait_for(written.wait(), 60)
+        await pay.dev.aclose()
+    run = await pay.run()
+    assert (run.state, run.gap_thread_id) == ("interrupted", None)
+    pay.dev = make()
+    run = await pay.again(works({}, TEST))
+    assert run.state == "stopped", run.error
+    assert "Which one is right" in await pay.question()
+    assert await pay.results() == [["other_rule"], ["other_rule"]]
+    assert len(pay.judged) == 1  # the answer of the judge stayed
 
 
 async def test_a_kept_scenario_that_another_test_proves_lets_the_run_go_on(pay: Shop) -> None:
@@ -466,13 +633,20 @@ async def test_the_new_rule_with_the_old_text_stops_the_run_again(pay: Shop, res
     assert "The new rule is right. I will correct it." in pay.judged[-1].prompt
 
 
-async def test_a_corrected_document_of_another_project_ends_the_question(pay: Shop) -> None:
+OTHER = "tests/test_other.py"
+
+
+async def of_another_project(pay: Shop) -> UUID:
+    """A document of another project, with a scenario that `OTHER` proves in this repo."""
     other = (await three(pay.service, pay.store)).low[C3]
     plan = await a_plan(pay.service, pay.store, other)
-    path = "tests/test_other.py"
-    write(pay.remote, path, cap_test(500))
-    scenario = await pay.scenario(other)
-    await pay.linked(plan, scenario["id"], path, f"sh {path}")
+    write(pay.remote, OTHER, cap_test(500))
+    await pay.linked(plan, (await pay.scenario(other))["id"], OTHER, f"sh {OTHER}")
+    return other
+
+
+async def test_a_corrected_document_of_another_project_ends_the_question(pay: Shop) -> None:
+    other, path = await of_another_project(pay), OTHER
     pay.said = lambda ask: other_rule()(ask) | {"path": path}  # type: ignore[operator]
     run = await pay.start(works({PAY: product(1000), path: cap_test(1000)}, path))
     assert (run.state, run.gap_document_id) == ("stopped", other), run.error
@@ -486,6 +660,21 @@ async def test_a_corrected_document_of_another_project_ends_the_question(pay: Sh
     assert (run.state, await pay.results()) == ("pr_open", [["other_rule"], ["proves"]]), run.error
     prompt = pay.judged[-1].prompt
     assert "expected: $1000." in prompt and "The answer of the owner" not in prompt
+
+
+async def test_a_run_that_failed_after_its_question_also_waits_for_the_ratification(
+    pay: Shop,
+) -> None:
+    other = await of_another_project(pay)
+    pay.said = lambda ask: other_rule()(ask) | {"path": OTHER}  # type: ignore[operator]
+    await pay.start(works({PAY: product(1000), OTHER: cap_test(1000)}, OTHER))
+    await pay.reply("The new rule is right.")
+    pay.said = gives("proves", path="tests/gone.py")
+    assert (await pay.again(works({}, OTHER))).state == "failed"
+    await edit(pay.service, pay.store, other, "integration-scenarios", 0, expected="$1000.")
+    title = (await pay.service.document(other)).title
+    with pytest.raises(DevelopmentRefused, match=f"^Ratify {title} first$"):
+        await pay.again()
 
 
 async def test_two_documents_are_asked_about_one_at_a_time(pay: Shop) -> None:
@@ -525,7 +714,7 @@ async def test_a_judge_with_no_answer_fails_the_run(pay: Shop) -> None:
     pay.said = gives("proves", path="tests/gone.py")
     run = await pay.start(works(RAISED, TEST))
     assert run.state == "failed" and run.error is not None
-    assert "the check of the earlier tests gave no answer" in run.error
+    assert run.error.startswith("The check of the earlier tests gave no answer: ")
     assert (await pay.results(), await pay.found()) == ([], [])
 
 
@@ -546,7 +735,7 @@ async def test_a_system_scenario_is_asked_about_on_its_flow(pay: Shop) -> None:
     assert (earlier["document_id"], earlier["scenarios"]) == (str(pay.ready.plan), [SYS])
 
 
-async def test_an_integration_run_asks_and_its_two_agents_restore_the_test(
+async def test_an_integration_run_asks_and_its_two_agents_restore_the_rule(
     full: World,  # noqa: F811
     service: AuthoringService,  # noqa: F811
     ready_plan: UUID,
@@ -580,6 +769,10 @@ async def test_an_integration_run_asks_and_its_two_agents_restore_the_test(
     async def the_test(t: Turn) -> EngineTurn:
         return answers(t, sha=puts(t, {TEST: cap_test(500)}), changed_tests=changed(TEST))
 
+    async def the_product(t: Turn) -> EngineTurn:
+        assert "the product does not pass it" in t.prompt
+        return answers(t, sha=puts(t, {PAY: product(500)}))
+
     first_two = [first(5), raises]
     run = await full.start(turns(*first_two))
     assert (run.state, run.gap_document_id) == ("stopped", low), run.error
@@ -587,10 +780,10 @@ async def test_an_integration_run_asks_and_its_two_agents_restore_the_test(
     await service.reply(run.gap_thread_id, "No, $500 is the limit.", operator())
     await service.accept_item(run.gap_thread_id, operator())
     pay.said = other_rule("keep", "grep")
-    run = await full.again(turns(*first_two, reads, gives_away, the_test))
+    run = await full.again(turns(*first_two, reads, gives_away, the_test, the_product))
     assert (run.state, (await full.sources())["earlier-test"]) == ("pr_open", ["fixed"]), run.error
-    # the test has the old rule again, so the check command of the gate finds a product that has not
-    assert full.agents == ["first", "corrector", "first", "corrector", "tester"]
+    assert pay.rule(run) == "cap = 500"
+    assert full.agents == ["first", "corrector", "first", "corrector", "tester", "corrector"]
 
 
 BROKEN = {"scenario": SYS, "path": "src/price.py", "old": "def price", "new": "def cost",

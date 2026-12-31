@@ -256,7 +256,13 @@ class ReviewLoop:
         run = await self._fresh()
         head = await self._ws.head(run)
         assert run.base_sha is not None  # a coded run has its base
-        checked = await self._guard.check(run, base=run.base_sha, head=head, before=run.started_at)
+        try:
+            checked = await self._guard.check(
+                run, base=run.base_sha, head=head, before=run.started_at
+            )
+        except ReviewFailed as error:  # its line says which check it was
+            line = first_line(error)
+            raise _Stop(line[:1].upper() + line[1:]) from error
         await self._sync(checked.findings, lambda s: s == EARLIER_TEST, head)
         if checked.event is not None:
             await self._store.add_event(run.id, checked.event)

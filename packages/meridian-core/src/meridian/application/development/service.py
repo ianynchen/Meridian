@@ -1463,9 +1463,7 @@ class DevelopmentService:
             return PAUSED
         if run.gap_thread_id is not None and await self._open(run.gap_thread_id):
             return run.stop_reason
-        if run.state == "stopped" and (
-            why := await ratify_first(self._documents, await self._store.dev_events(run.id))
-        ):
+        if why := await ratify_first(self._documents, await self._store.dev_events(run.id)):
             return why
         if read.queue.queue.notices:
             return OUT_OF_DATE

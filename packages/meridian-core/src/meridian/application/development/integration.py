@@ -130,7 +130,9 @@ def taker(f: FindingRow, protected: Collection[str], code_changed: bool) -> Take
         return "tester" if handed == "tester" else "corrector"
     if f.source == SCENARIO_TEST:
         return "corrector"
-    if f.source == EARLIER_TEST:  # `refused`: the owner kept the old rule
+    if f.source == EARLIER_TEST:  # `fails`: the old test is back; `refused`: the owner kept it
+        if f.detail.get("result") == "fails":
+            return "corrector"
         return "corrector" if f.detail.get("refused") and code_changed else "tester"
     if f.source == SCENARIO_BREAK or f.path in protected:
         return "tester"

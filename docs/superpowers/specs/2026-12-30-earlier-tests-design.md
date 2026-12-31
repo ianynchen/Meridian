@@ -79,6 +79,11 @@ For each link whose test file is changed or deleted in the run's own change:
    head, and its name is in that file.
 4. In each other case the scenario goes to the judge: a red command, a deleted, moved or renamed test, or a link with no command.
 
+A link is also checked when its test file is as before, but the owner answered a question about the same text, or its last result was
+not `held` and not `proves`. When its old test is red then, the result is `fails` and there is no judge: the test is back, but the
+product does not pass it. The coder gets an Important finding with the output, and it can dispute it only when the owner did not
+answer. The finding closes when the old test passes.
+
 Some languages keep tests in the product file (Rust: `src/*.rs`). The old file would then bring the old product code back, and the
 result would mean nothing. When the file is not a test file by Meridian's rule for that language, the scenario goes directly to the
 judge.
@@ -151,7 +156,8 @@ The check applies to component runs and to integration runs. A system scenario i
 a system test goes today: to its flow on the TDD. Its text is in the integration plan, so that is the document to correct.
 
 In an integration run the test agent takes a `no_test` finding. A finding "the owner kept the scenario" goes to the correction agent
-first when the run changed product code, else to the test agent. The hand-over between the two agents exists already.
+first when the run changed product code, else to the test agent. A `fails` finding goes to the correction agent. The hand-over
+between the two agents exists already.
 
 ### 7. What the owner sees
 
@@ -159,8 +165,8 @@ first when the run changed product code, else to the test agent. The hand-over b
 - The finding, with the scenario, the quote of the test and the reason of the coder.
 - The question in the places where a design gap is shown today.
 
-No new page and no new button. Each check writes a log line and a count by result (`held`, `proves`, `other_rule`, `no_test`,
-`no_answer`) to the metrics, and the judge session has its trace as each other agent session.
+No new page and no new button. Each check writes a log line and a count by result (`held`, `fails`, `proves`, `other_rule`,
+`no_test`, `no_answer`) to the metrics, and the judge session has its trace as each other agent session.
 
 There is no switch to turn it off.
 
