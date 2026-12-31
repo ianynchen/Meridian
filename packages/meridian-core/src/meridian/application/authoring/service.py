@@ -690,8 +690,9 @@ class AuthoringService(DocumentReads, RunRecords):
         save-level checks refuse only failures the latest revision does not already have.
         The new revision is saved by `actor`, its changed blocks authored by the agent, and
         opens a 'save' review request. No item closes as `edited` or `answered` (only the
-        operator's own edit does that); an item on a deleted block follows its successor or
-        is withdrawn, as in `save`.
+        operator's own edit does that), except the example that the suggestion's run answers:
+        it closes `answered`. An item on a deleted block follows its successor or is
+        withdrawn, as in `save`.
 
         Raises `SuggestionOutOfDate` (nothing saved), `LookupError` (no such suggestion),
         `ValueError` (agent actor, not waiting), `UnknownBlock`, `IllegalOp`, `ChecksFailed`,
@@ -2653,10 +2654,11 @@ class AuthoringService(DocumentReads, RunRecords):
     async def _count_examples(self, row: RevisionRow, closes: Sequence[ThreadClose]) -> None:
         """Count each example that the saved revision `row` closed, one of `closes`: one that
         was settled meanwhile is counted by that act."""
-        if not closes:
+        ours = {c.thread_id for c in closes}
+        if not ours:
             return
         for t in await self._store.threads(row.document_id):
-            if t.class_ == EXAMPLE_CLASS and t.decided_on_revision == row.id:
+            if t.id in ours and t.class_ == EXAMPLE_CLASS and t.decided_on_revision == row.id:
                 example_counted(RESULT_OF_STATE[t.state])
 
     async def _keep_calls(
@@ -2824,7 +2826,7 @@ class AuthoringService(DocumentReads, RunRecords):
         recorded lowering that takes it out of the ratification gate (`ValueError` when the
         reason is blank). A blocking deferral requests a review like a rejection (reason
         'deferral'; DEC-0019), and a reopened item cannot be deferred again. A blocking item
-        of a low-level TDD, or one a child raised on an ancestor, is not deferred
+        of a low-level TDD, one a child raised on an ancestor, or an example is not deferred
         (`can_defer`): it is answered or rejected."""
         await self._settle(thread_id, "deferred", reason, actor)
 

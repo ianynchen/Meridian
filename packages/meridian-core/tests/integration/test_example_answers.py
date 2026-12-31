@@ -422,3 +422,23 @@ async def test_each_closed_example_is_counted_one_time(
     ]
     lines = [r.getMessage() for r in caplog.records if "example_metrics" in r.name]
     assert lines == [f"Surprising examples: 1 {result.replace('_', ' ')}"]
+
+
+async def test_an_example_that_is_settled_before_the_count_is_counted_one_time(
+    case: Case, measured: MetricRecorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In a second tab, the owner rejects another example after the save and before the count."""
+    thread_id, other = await case.example(), await case.example(LEND)
+    real = case.store.accept_suggestion
+
+    async def then_not_useful(*args: Any, **kwargs: Any) -> Any:
+        row = await real(*args, **kwargs)
+        await not_useful(case, other)
+        return row
+
+    monkeypatch.setattr(case.store, "accept_suggestion", then_not_useful)
+    await changed(case, thread_id)
+    points = measured.metrics()[0]["meridian.examples"].data.data_points
+    assert {(p.attributes or {})["meridian.result"]: p.value for p in points} == {  # type: ignore[union-attr]
+        "changed": 1, "not_useful": 1,
+    }  # fmt: skip
