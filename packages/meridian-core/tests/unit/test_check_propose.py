@@ -1,5 +1,6 @@
 """The check-propose turn (MERIDIAN-151): one session with no tools and no web proposes the
-check command of a repo from its files; one repair turn for a command of several lines."""
+check command and the start command of a repo from its files; one repair turn for a command of
+several lines."""
 
 import asyncio
 from dataclasses import dataclass, field
@@ -27,7 +28,8 @@ FILES = [
 
 
 def output(command: str = "make test", **over: object) -> dict[str, object]:
-    return {"command": command, "has_ci": True, "why": ["Makefile"], "unsure": []} | over
+    out = {"command": command, "start_command": "", "has_ci": True, "why": ["Makefile"]}
+    return out | {"unsure": []} | over
 
 
 def ok(out: dict[str, object]) -> EngineTurn:
@@ -85,7 +87,8 @@ async def test_the_session_has_no_tools_no_web_and_the_prompt_holds_the_files() 
     (opened,) = engine.opened
     assert opened["verb"] == "check-propose" and opened["tools"] == () and opened["web"] is None
     assert opened["system"].startswith(ste_system())
-    assert set(opened["schema"]["properties"]) == {"command", "has_ci", "why", "unsure"}
+    keys = {"command", "start_command", "has_ci", "why", "unsure"}
+    assert set(opened["schema"]["properties"]) == set(opened["schema"]["required"]) == keys
     assert engine.session is not None and engine.session.closed
     (prompt,) = engine.session.prompts
     assert "shop" in prompt and "github.com/acme/shop" in prompt and "main" in prompt
@@ -96,24 +99,36 @@ async def test_the_session_has_no_tools_no_web_and_the_prompt_holds_the_files() 
     assert result == output()
 
 
-async def test_the_command_is_stripped_and_a_blank_one_is_empty() -> None:
-    assert (await CheckProposer(Engine([ok(output("  make test \n"))]))(REPO, FILES))[  # type: ignore[arg-type]
-        "command"
-    ] == "make test"
-    assert (await CheckProposer(Engine([ok(output(" \n "))]))(REPO, FILES))["command"] == ""  # type: ignore[arg-type]
+@pytest.mark.parametrize("key", ["command", "start_command"])
+async def test_a_command_is_stripped_and_a_blank_one_is_empty(key: str) -> None:
+    for given, kept in (("  make it \n", "make it"), (" \n ", "")):
+        engine = Engine([ok(output(**{key: given}))])
+        assert (await CheckProposer(engine)(REPO, FILES))[key] == kept  # type: ignore[arg-type]
 
 
-async def test_a_command_of_two_lines_gets_one_repair_turn() -> None:
-    engine = Engine([ok(output("a\nb")), ok(output("a && b"))])
+BOTH = [
+    ({"command": "a\nb"}, "the check command"),
+    ({"start_command": "a\nb"}, "the start command"),
+    ({"command": "a\nb", "start_command": "c\nd"}, "the check command and the start command"),
+]
+
+
+@pytest.mark.parametrize(("wrong", "named"), BOTH)
+async def test_a_command_of_two_lines_gets_one_repair_turn_that_names_it(
+    wrong: dict[str, str], named: str
+) -> None:
+    engine = Engine([ok(output(**wrong)), ok(output("a && b", start_command="c && d"))])
     result = await CheckProposer(engine)(REPO, FILES)  # type: ignore[arg-type]
-    assert result["command"] == "a && b"
+    assert (result["command"], result["start_command"]) == ("a && b", "c && d")
     assert engine.session is not None and len(engine.session.prompts) == 2
-    assert "one shell line" in engine.session.prompts[1] and engine.session.closed
+    asked = f"You gave more than one line for {named}. Give one shell line for each command."
+    assert engine.session.prompts[1].startswith(asked) and engine.session.closed
 
 
-async def test_a_second_command_of_two_lines_raises() -> None:
-    engine = Engine([ok(output("a\nb")), ok(output("c\nd"))])
-    with pytest.raises(ValueError, match="^the agent gave a command of more than one line$"):
+@pytest.mark.parametrize(("wrong", "named"), BOTH)
+async def test_a_second_command_of_two_lines_raises(wrong: dict[str, str], named: str) -> None:
+    engine = Engine([ok(output(**wrong)), ok(output(**wrong))])
+    with pytest.raises(ValueError, match=f"^the agent gave more than one line for {named}$"):
         await CheckProposer(engine)(REPO, FILES)  # type: ignore[arg-type]
     assert engine.session is not None and engine.session.closed
 

@@ -332,7 +332,7 @@ async def test_the_pin_proposal() -> None:
 
 
 async def test_the_check_proposal() -> None:
-    out = {"command": "make test", "has_ci": True, "why": [], "unsure": []}
+    out = {"command": "make test", "start_command": "", "has_ci": True, "why": [], "unsure": []}
     fake = FakeEngine([turn(out)])
     heard = listen(fake)
     repo = RepoRow(uuid4(), "shop", "https://github.com/acme/shop", "main", None)

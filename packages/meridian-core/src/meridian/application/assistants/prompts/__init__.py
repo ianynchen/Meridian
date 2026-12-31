@@ -954,7 +954,7 @@ def prd_draft_research_part(claims: str) -> str:
 
 def check_propose_system() -> str:
     """The check-propose verb's system prompt: the order of trust of the files and the rules
-    of the command (MERIDIAN-151)."""
+    of the check command (MERIDIAN-151) and of the start command (MERIDIAN-293)."""
     return _text("check-propose-system.md")
 
 
