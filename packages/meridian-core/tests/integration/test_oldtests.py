@@ -27,7 +27,7 @@ from meridian.application.development.oldtests import OldTest, old_tests
 from meridian.application.development.ports import DevRunRow
 from meridian.application.development.redproof import Call
 from meridian.application.development.settings import DevelopmentSettings
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Clone, Workspaces
 
 CAP = "def refused(amount):\n    return amount > 500\n"
 PATH = "tests/test_cap.py"
@@ -39,7 +39,8 @@ RENAMED = {
     PATH: TESTS.replace("import refused", "import over_cap").replace("refused(", "over_cap("),
 }
 NOT_AT_HEAD = "The test file is not at the head."
-NOT_IN_FILE = "The test is not in its file at the head."
+NOT_IN_FILE = "The test is not in its file at the head, or it is there fewer times than before."
+NOT_IN_OLD = "Meridian does not find the name of the test in its old file."
 PRODUCT = "The file also holds product code, so the old test did not run."
 
 
@@ -146,7 +147,8 @@ async def test_links_that_go_to_the_judge_without_a_command(
     ws: Workspaces, origin: Path, bin_dir: Path
 ) -> None:
     rust = "#[test]\nfn test_cap() {}\n"
-    change = {PATH: f"{TESTS}\n\ndef test_added():\n    pass\n", "src/lib.rs": rust + "\n"}
+    other = TESTS.replace("600", "700")
+    change = {PATH: f"{other}\n\ndef test_added():\n    pass\n", "src/lib.rs": rust + "\n"}
     run = await changed(ws, origin, change, base={"src/lib.rs": rust})
     links = (
         link("src/lib.rs", command="cargo test"),
@@ -157,32 +159,119 @@ async def test_links_that_go_to_the_judge_without_a_command(
     assert [(r.held, r.output) for r in results] == [
         (False, PRODUCT),
         (False, "The report has no command for this test."),
-        (False, "The test is not in its old file."),
+        (False, NOT_IN_OLD),
     ]
 
 
-@pytest.mark.parametrize(
-    ("path", "text", "name"),
-    [
-        (PATH, "def test_cap(x):\n    pass\n", "test_cap[500]"),
-        (PATH, "class TestRefund:\n    def test_cap(self):\n", "tests/test_cap.py::TestRefund::test_cap"),
-        ("web/refunds.test.ts", "  it('refuses above $1.5', () => {\n", "refunds > refuses above $1.5"),
-        ("web/refunds.test.ts", "test('refuses (premium)', () => {\n", "refunds › refuses (premium)"),
-        ("refund_test.go", "func TestRefund(t *testing.T) {\n  t.Run(\"over_cap\", f)\n", "TestRefund/over_cap"),
-        ("src/test/java/RefundTest.java", "  @Test\n  void refusesAboveCap() {\n", "RefundTest.refusesAboveCap"),
-        ("AppTests/RefundTests.swift", "  @Test func refusesAboveCap() {\n", "RefundTests/refusesAboveCap()"),
-    ],
-)  # fmt: skip
-async def test_the_name_in_each_form(
-    ws: Workspaces, origin: Path, bin_dir: Path, path: str, text: str, name: str
-) -> None:
-    run = await changed(ws, origin, {path: f"{text}\n"}, base={path: text})
+async def green(command: str, until: float) -> tuple[int, str]:
+    return 0, ""
 
-    async def green(command: str, until: float) -> tuple[int, str]:
+
+GO = "func TestR(t *testing.T) {\n"
+TS, KT, JAVA, SWIFT = (
+    "web/a.test.ts",
+    "src/test/kotlin/ATest.kt",
+    "src/test/java/ATest.java",
+    "ATests.swift",
+)
+#: (path, the old text, the name in the report, if Meridian reads this name in the file)
+FORMS = [
+    (PATH, "def test_cap(x):\n", "test_cap[500]", True),
+    (PATH, "def test_cap(self):\n", "tests/test_cap.py::TestR::test_cap", True),
+    (PATH, "def test_cap(self):\n", "test_cap (tests.test_a.TestR.test_cap)", True),
+    (PATH, "def testCap(self):\n", "testCap", True),
+    (KT, "fun `refuses above cap`() {\n", "`refuses above cap`", True),
+    ("a_test.go", GO + 't.Run("over cap", f)\n', "TestR/over_cap", True),
+    ("a_test.go", GO + '{name: "over cap"},\nt.Run(tc.name, f)\n', "TestR/over_cap", True),
+    (TS, "it.each([1])('refuses above cap', f)\n", "refunds > refuses above cap", True),
+    (TS, "it.each([600])('refuses %i', f)\n", "refunds > refuses 600", False),
+    (TS, "it.concurrent('refuses above cap', f)\n", "refunds > refuses above cap", True),
+    (TS, "it(`refuses above cap`, f)\n", "refunds > refuses above cap", True),
+    (TS, "it(\n  'refuses above cap',\n  f)\n", "refunds › refuses above cap", True),
+    (TS, "it('refuses above $1.5', f)\n", "refunds > refuses above $1.5", True),
+    (TS, "test('refuses (premium)', f)\n", "refunds › refuses (premium)", True),
+    (TS, "it('refuses above cap', f)\n", "refunds refuses above cap", False),
+    (JAVA, "@ParameterizedTest\nvoid refuses(int a) {\n", "ATest.refuses(int)[1]", True),
+    (JAVA, '@DisplayName("Refuses above cap")\nvoid a() {\n', "Refuses above cap", True),
+    (SWIFT, '@Test("Refuses above cap") func a() {\n', "Refuses above cap", True),
+    (SWIFT, "func testRefuses() {\n", "-[ATests testRefuses]", False),
+    (SWIFT, "@Test func refuses() {\n", "ATests/refuses()", True),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("path", "text", "name", "read"), FORMS)
+@pytest.mark.parametrize("only_adds", [True, False])
+async def test_the_test_is_still_there(
+    ws: Workspaces,
+    origin: Path,
+    bin_dir: Path,
+    path: str,
+    text: str,
+    name: str,
+    read: bool,
+    only_adds: bool,
+) -> None:
+    base = f"limit = 500\n{text}"
+    new = f"{base}more\n" if only_adds else base.replace("500", "1000")
+    run = await changed(ws, origin, {path: new}, base={path: base})
+    [result] = await step(ws, run, link(path, name, "run it"), call=green)
+    assert (result.held, result.output) == (
+        (True, "") if only_adds or read else (False, NOT_IN_OLD)
+    )
+
+
+async def test_a_go_table_test_with_one_more_case_is_held(
+    ws: Workspaces, origin: Path, bin_dir: Path
+) -> None:
+    old = GO + '  cases := []c{\n    {"a b", 1},\n  }\n  for _, tc := range cases {\n'
+    old += "    t.Run(tc.name, f)\n  }\n}\n"
+    new = (
+        old.replace('{"a b", 1},\n', '{"a b", 1},\n    {"c", 2},\n')
+        + "func TestMore(t *testing.T) {}\n"
+    )
+    run = await changed(ws, origin, {"a_test.go": new}, base={"a_test.go": old})
+    one = link("a_test.go", "TestR/not_readable", "run it")
+    assert await step(ws, run, one, call=green) == [OldTest(one, True, "")]
+
+
+async def test_a_deleted_test_with_the_same_title_in_another_group_is_not_held(
+    ws: Workspaces, origin: Path, bin_dir: Path
+) -> None:
+    group = "describe('{}', () => {{\n  it('refuses above the limit', f)\n}})\n"
+    base = {TS: group.format("refunds") + group.format("payouts")}
+    run = await changed(ws, origin, {TS: group.format("payouts")}, base=base)
+    one = link(TS, "refunds > refuses above the limit", "run it")
+    assert await step(ws, run, one, call=no_command) == [OldTest(one, False, NOT_IN_FILE)]
+
+
+async def test_fresh_runs_before_each_command_and_each_path_is_read_once(
+    ws: Workspaces, origin: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = "tests/test_other.py"
+    run = await changed(ws, origin, {PATH: f"{TESTS}\n", other: f"{TESTS}\n"}, base={other: TESTS})
+    seen: list[str] = []
+    text_at = ws.text_at
+
+    async def read(clone: Clone, ref: str, path: str) -> str | None:
+        seen.append(path)
+        return await text_at(clone, ref, path)
+
+    async def fresh() -> None:
+        seen.append("fresh")
+
+    async def call(command: str, until: float) -> tuple[int, str]:
+        seen.append(command.split("; ", 1)[1])
         return 0, ""
 
-    one = link(path, name, "run it")
-    assert await step(ws, run, one, call=green) == [OldTest(one, True, "")]
+    monkeypatch.setattr(ws, "text_at", read)
+    links = (link(command="one"), link(command="two"), link(other, command="one"))
+    assert run.base_sha is not None
+    results = await old_tests(
+        run, ws, links, base=run.base_sha, head=await ws.head(run), call=call, fresh=fresh,
+        deadline=asyncio.get_running_loop().time() + 60,
+    )  # fmt: skip
+    assert [r.held for r in results] == [True, True, True]
+    assert seen == [PATH, PATH, other, other, "fresh", "one", "fresh", "two"]
 
 
 async def test_a_command_that_two_links_share_runs_once(
