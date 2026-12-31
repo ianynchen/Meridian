@@ -18,6 +18,8 @@ from meridian.application.docmodel.work_orders import with_ids
 from meridian.domain.authoring.model import ITEM_META
 from meridian.domain.docmodel import Declaration
 
+_SHOWN = 3  # the scenarios that a problem names
+
 
 @dataclass(frozen=True)
 class Link:
@@ -130,3 +132,31 @@ async def _ratified(
 def touched(links: Sequence[Link], changed: Collection[str]) -> list[Link]:
     """The links whose test file is in `changed`, in the order of `links`."""
     return [link for link in links if link.path in changed]
+
+
+def changed_problems(
+    report: Mapping[str, object], touched: Sequence[Link], clone: Sequence[str] = ()
+) -> list[str]:
+    """One line for each file of `touched` with no entry in `changed_tests`. `clone`: the forms
+    of the clone's root."""
+    listed = report.get("changed_tests")
+    given = {
+        in_clone(str(e.get("path", "")), clone)
+        for e in (listed if isinstance(listed, list) else ())
+        if isinstance(e, Mapping) and str(e.get("why", "")).strip()
+    }
+    scenarios: dict[str, dict[str, None]] = {}
+    for link in touched:
+        if link.path not in given:
+            scenarios.setdefault(link.path, {})[link.scenario] = None
+    problems = []
+    for path, of_file in scenarios.items():
+        shown = ", ".join(list(of_file)[:_SHOWN])
+        more = len(of_file) - _SHOWN
+        problems.append(
+            f"You changed {path}, which has the test of {shown}"
+            f"{f' and {more} more' if more > 0 else ''}. Add an entry to `changed_tests` for each"
+            " test that you changed, moved or removed there, with the reason. When you only added"
+            " tests, say so."
+        )
+    return problems

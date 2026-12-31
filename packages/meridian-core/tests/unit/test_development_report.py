@@ -6,14 +6,13 @@ from uuid import uuid4
 
 import pytest
 
-from meridian.application.development.earlierlinks import Link, touched
+from meridian.application.development.earlierlinks import Link, changed_problems, touched
 from meridian.application.development.report import (
     FIX_SCHEMA,
     INTEGRATION_FIX_SCHEMA,
     SCHEMA,
     TESTER_SCHEMA,
     FixOutcome,
-    changed_problems,
     clean,
     fix_problems,
     in_clone,

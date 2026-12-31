@@ -52,7 +52,12 @@ from meridian.application.development.brief import (
     review_questions,
     services_line,
 )
-from meridian.application.development.earlierlinks import Link, links_of, touched
+from meridian.application.development.earlierlinks import (
+    Link,
+    changed_problems,
+    links_of,
+    touched,
+)
 from meridian.application.development.findings import end_hand_over
 from meridian.application.development.integration import (
     Break,
@@ -86,7 +91,6 @@ from meridian.application.development.report import (
     TESTER_SCHEMA,
     FixOutcome,
     break_paths,
-    changed_problems,
     clean,
     fix_problems,
     gap_of,

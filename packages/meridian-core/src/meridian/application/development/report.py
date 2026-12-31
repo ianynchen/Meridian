@@ -5,15 +5,12 @@ page shows (pure)."""
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 from uuid import UUID
 
 from meridian.application.development.integration import Break, IntegrationRecord
 from meridian.application.development.workspace import Access, CloneState
 from meridian.application.systems.model import strip_userinfo
-
-if TYPE_CHECKING:  # `earlierlinks` imports this module
-    from meridian.application.development.earlierlinks import Link
 
 _TEXT: dict[str, object] = {"type": "string"}
 
@@ -305,33 +302,6 @@ def merge_round(report: object, outcome: FixOutcome) -> dict[str, object] | None
     if outcome.changed_tests:
         merged["changed_tests"] = [*_list(merged.get("changed_tests")), *outcome.changed_tests]
     return merged
-
-
-def changed_problems(
-    report: Mapping[str, object], touched: "Sequence[Link]", clone: Sequence[str] = ()
-) -> list[str]:
-    """One line for each file of `touched` with no entry in `changed_tests`. `clone`: the forms
-    of the clone's root."""
-    given = {
-        in_clone(str(e.get("path", "")), clone)
-        for e in _list(report.get("changed_tests"))
-        if isinstance(e, Mapping) and str(e.get("why", "")).strip()
-    }
-    scenarios: dict[str, dict[str, None]] = {}
-    for link in touched:
-        if link.path not in given:
-            scenarios.setdefault(link.path, {})[link.scenario] = None
-    problems = []
-    for path, of_file in scenarios.items():
-        shown = ", ".join(list(of_file)[:_SHOWN])
-        more = len(of_file) - _SHOWN
-        problems.append(
-            f"You changed {path}, which has the test of {shown}"
-            f"{f' and {more} more' if more > 0 else ''}. Add an entry to `changed_tests` for each"
-            " test that you changed, moved or removed there, with the reason. When you only added"
-            " tests, say so."
-        )
-    return problems
 
 
 def fix_problems(
