@@ -56,7 +56,8 @@ A pure function in a new module `development/startcheck.py` decides it from the 
   wave 1. WO-2 starts as today, and the check comes after it.
 - With the barrier open, a repo is **due** when it has a start command and one of these is true:
   - its last start check for this TDD is `interrupted`;
-  - a run of this TDD in this repo was merged after the confirmation of the start command and after the start of its last start check.
+  - a run of this TDD in this repo was merged after the confirmation of the start command and after its last start check was made
+    (`created_at`, decided in the build).
 - The confirmation time counts, so a new start command does not start a check for each finished TDD. It changes only when the start
   command changes, not when the owner changes only the check command.
 
@@ -68,8 +69,12 @@ coding runs.
 
 | State | Reason |
 |---|---|
-| due, waiting or running | "Meridian starts shop on main first" |
 | red | "shop does not start on main (abc1234)" (a `Step`: the owner acts) |
+| due, waiting or running | "Meridian starts shop on main first" |
+| a ticket is done, but its pull request has no end yet, in a repo with a start command | "The pull request of WO-1 is not merged or closed yet" |
+
+Decided in the build: red is first, because the owner can repair that repo while another check runs. The third reason is new: the ticket is
+completed before the run is `merged`, and without it the next wave could start with no check.
 
 The reasons of a red check hold only while the repo has a start command. When the owner clears the command, the hold ends.
 
@@ -79,10 +84,11 @@ The reasons of a red check hold only while the repo has a start command. When th
   sandbox (`srt`), `allowed_domains`, the environment and the time limit of `code` (60 minutes by default), as the check on the base
   commit does. `basecheck.py` has this code; the common part becomes one function that both use. `Workspaces` needs only `id`,
   `base_ref`, `base_sha` and `branch` of a run, so it takes a small protocol and not `DevRunRow`.
-- Before the command, Meridian tries the port of each local address in it (`http://localhost:8080/health`). When a program already takes
+- Before the command, Meridian tries the port of each local address that it calls (`http://localhost:8080/health`, or `localhost:8080/health`
+  with a port and no scheme). The value of a variable (`API_URL=http://localhost:8000`) is no call. When a program already takes
   a connection there, the check is red with that reason, and the command does not run. Otherwise the `curl` could read the answer of the other
   program, and an app that does not start would be green. Meridian's own portal (3000) and API (8000) are such programs.
-- After a red check with Docker, Meridian adds the last lines of `docker compose logs` of that project to the output: `--wait` says only
+- After a red check with Docker, Meridian adds the last 40 lines of each container of that project (`docker compose logs`) to the output: `--wait` says only
   that a container stopped, not why. After the time limit the output is kept too.
 - After the end, also after an error, Meridian removes the containers of the check and deletes its folder. The next start of Meridian does
   this for a check that a hard stop left.
@@ -98,10 +104,12 @@ Migration 0060:
 
 - `repo`: `start_command`, `start_confirmed_at`.
 - `start_check`: `id`, `tdd_id` (of `dev_queue`, cascade), `repo_id`, `state` (`waiting`, `running`, `passed`, `red`, `skipped`, `interrupted`), `sha`,
-  `reason` (one clean line), `output` (the cleaned last 40 lines), `actor` (who started it), `skipped_by`, `started_at`, `ended_at`.
+  `reason` (one clean line), `output` (cleaned: the last 40 lines of the command, and after a red check the last 40 lines of each container), `actor` (who started it),
+  `skipped_by`, `created_at` (the rule for "due" uses it), `started_at`, `ended_at`.
 
 A check that could not run (no `srt`, the clone failed) is `red` with that reason. A stop of Meridian makes a running check
-`interrupted`; the repo is due again, so the next poll starts it. A `waiting` check stays.
+`interrupted`; the repo is due again, so the next poll starts it. A `waiting` check stays. Decided in the build: a check whose repo or start
+command is gone when it begins is `interrupted` too; with no start command nothing is due and nothing holds.
 
 ## What the owner sees
 
@@ -109,8 +117,8 @@ A check that could not run (no `srt`, the clone failed) is `red` with that reaso
   main", "shop does not start on main (abc1234): exit 1", or "shop: continued without the start check". A red line opens the output and has
   two buttons:
   - **Check again:** a new clone of the present `main`, the present start command.
-  - **Continue without the check:** the check becomes `skipped`, and the next wave can start. It is valid until the next wave ends. The
-    row keeps who pressed it.
+  - **Continue without the check:** the check becomes `skipped`, and the next wave can start. It is valid until Meridian
+    records the next merge of a pull request of this TDD in this repo. The row keeps who pressed it.
   The page reads on while a check runs.
 - **Projects page:** a red check is the next step of the project, also after the last wave: "Repair main: shop does not start". While a
   check is due, waits or runs, the project shows no step for the owner. A project is not "done" while its last start check is due, waits,

@@ -2444,15 +2444,18 @@ and the check runs again.
 | shop does not start on main (abc1234): exit 1 | off: "shop does not start on main (abc1234)" | See below |
 | shop: continued without the start check | not held | Nothing |
 
-The Projects page names a red check as the next step: "Repair main: shop does not start".
+The Projects page names a red check as the next step: "Repair main: shop does not start". When the work queue is out of date or development is
+paused, that comes first: "Build the work queue again" or "Resume the development".
 
-**A port that is in use.** Before the line runs, Meridian reads each `http://` and `https://` address of this machine in it (`localhost`,
-`127.0.0.1`, `[::1]`, `0.0.0.0`) and tries its port. When a program already answers there, the check is red and the line does not run:
+**A port that is in use.** Before the line runs, Meridian reads each address of this machine that the line calls (`localhost`,
+`127.0.0.1`, `[::1]`, `0.0.0.0`), with `http://` or `https://`, or without them when the address has a port (`curl localhost:3100/health`). It
+tries the port of each one. The value of a variable is no call, so Meridian does not try it: `API_URL=http://localhost:8000 npm start`. When a program already answers there, the check is red and the line does not run:
 "shop does not start on main (abc1234): another program uses port 3000. Stop it, or start the app on another port". Without this, the
 `curl` could get its answer from the other program. Stop that program, or correct the start command; then press "Check again".
 
-**What you do with a red check.** Open "Output". It has the last 40 lines of the command, then the last 40 lines of each container of the
-check, also of a container that stopped.
+**What you do with a red check.** Read the reason in the line, then open "Output". It has the last 40 lines of the command, then the last 40
+lines of each container of the check, also of a container that stopped. A check that did not run the line has no "Output": its reason says why,
+for example a port that is in use, or a clone that failed.
 
 1. The line itself is wrong, for example a wrong port or path (`curl: (22)` with a 404): correct the start command on the system's page.
    For a host that is not in `allowed_domains`, add it in `meridian.toml` and start `meridian serve` again. When the switch is off, switch
@@ -2460,8 +2463,14 @@ check, also of a container that stopped.
 2. The app is broken: repair `main` in the repo yourself. No agent does it.
 3. Press **"Check again"**. It takes the present `main` and the present start command. While development is paused it is off.
 
-**"Continue without the check"** asks first. Then the next wave can start on a `main` that does not start. It is valid until the next merge
-in that repo: the check then comes back after that wave. The row keeps who pressed it.
+**"Continue without the check"** asks first. Then the next wave can start on a `main` that does not start. It is valid until
+Meridian records the next merge of a pull request of this TDD in that repo. After that wave a new check runs. A merge of another TDD, or your
+own commit on `main`, brings no new check. The row keeps who pressed it.
+
+**A start check that does not end**, for example `npm start` without `&`. It ends at its time limit (60 minutes by default) and is then red. Until
+then the start checks of all TDDs wait. With `time_cap_seconds = "none"` for the verb `code` it never ends by itself. No press ends it, and
+"Pause development" does not end it. Correct the start command on the system's page, then stop and start `meridian serve`. The stop ends the
+command, and a new check then uses the new line. A coding run that works at the stop becomes `interrupted`: press "Start again" for it.
 
 **"The pull request of WO-… is not merged or closed yet"** at "Start wave N": the ticket is done, but Meridian does not know the end of
 its pull request. After a merge this goes away by itself at the next poll. When you closed the ticket by hand, merge or close the pull
@@ -3916,8 +3925,8 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   Orders gives dollars, Billing reads cents, and the test agent finds it (`MERIDIAN_RUN_AGENT_LIVE=1`). Both need Docker.
 - `test_start_check_live.py` starts a small HTTP app as a start check does, in `srt`, without Docker and with Compose: green, 404, a
   container that stops, a port that is in use, the switch off. After each check nothing is left (`MERIDIAN_RUN_SANDBOX_LIVE=1`, no model,
-  30 seconds). With `MERIDIAN_RUN_AGENT_LIVE=1` an agent proposes the start command of three small repos, and Meridian runs it
-  (three sessions, 1 minute). Both need Docker and the image `pgvector/pgvector:pg18`. Add `-s` to read the proposals.
+  30 seconds). With `MERIDIAN_RUN_AGENT_LIVE=1` an agent makes a proposal for three small repos, and Meridian runs
+  two of them; the third is a library and gets no start command (three sessions, 1 minute). Both need Docker and the image `pgvector/pgvector:pg18`. Add `-s` to read the proposals.
 - `test_app_session_live.py` proves that a real coder (Sonnet) builds and tests an iPhone app with only what its prompt says. It
   needs the tools of the test above. It stops after 3600 seconds. Add `-s` to read each tool call of the coder.
 - `test_traces_live.py` proves that a real describe run writes the row of its session (tokens, cost,
