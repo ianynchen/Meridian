@@ -42,6 +42,32 @@ export function appTestsLine(e: WorkOrder["events"][number]): string | null {
   return `App tests ran outside the sandbox: ${platform === "ios" ? "iPhone" : "Mac"}, ${ran} ${ran === 1 ? "test" : "tests"}, ${result}, ${Math.round(Number(seconds))} s`;
 }
 
+const EARLIER: [string, string][] = [
+  ["held", "held"],
+  ["fails", "failed"],
+  ["proves", "still proven"],
+  ["other_rule", "other rule"],
+  ["no_test", "with no test"],
+];
+/** One check of the tests of earlier scenarios, by result; null for another event. */
+export function earlierTestsLine(
+  e: WorkOrder["events"][number],
+): string | null {
+  if (e.kind !== "earlier_tests") return null;
+  const results = e.detail.results as { result: string }[];
+  // the run took its earlier edits back, or the text is not in force any more
+  if (results.length === 0) return "Earlier tests: none to check now";
+  const counts = EARLIER.map(([result, words]) => {
+    const n = results.filter((r) => r.result === result).length;
+    return n > 0 ? `, ${n} ${words}` : "";
+  });
+  return `Earlier tests: ${results.length} checked${counts.join("")}`;
+}
+
+/** Where a finding comes from: the API's word, or plain words for it. */
+export const findingSource = (source: string) =>
+  source === "earlier-test" ? "Test of an earlier scenario" : source;
+
 /** The question before a merge with open issues; null when one press merges. */
 export function mergeQuestion(
   v: WorkOrder,

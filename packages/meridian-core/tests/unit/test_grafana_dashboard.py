@@ -11,6 +11,7 @@ from metric_recorder import MetricRecorder
 
 from meridian.application.assistants.prompt_metrics import measure_prompts
 from meridian.application.assistants.prompts import active_prompts
+from meridian.application.development.earlier_metrics import earlier_ended
 from meridian.application.development.planted_metrics import planted_ended
 from meridian.application.development.plantedbugs import Stats
 from meridian.application.improvement.cases import control_cases
@@ -164,3 +165,19 @@ def test_the_planted_bugs_are_read_by_the_names_that_the_code_makes(
     assert set(re.findall(r"(\w+)\{job=", query)) == {"meridian_planted_bugs_total"}
     used = {n for by in re.findall(r"by \(([^)]*)\)", query) for n in by.split(", ")}
     assert used == {"meridian_result"} <= labels
+
+
+def test_the_earlier_tests_are_read_by_the_names_that_the_code_makes(
+    measured: MetricRecorder,
+) -> None:
+    results = {"held", "fails", "proves", "other_rule", "no_test", "no_answer"}
+    earlier_ended(sorted(results))
+    points = list(measured.metrics()[0]["meridian.earlier_tests"].data.data_points)
+    assert {p.attributes["meridian.result"] for p in points if p.attributes} == results
+
+    [panel] = [p for p in panels() if p["title"] == "Tests of earlier scenarios: results"]
+    query = panel["targets"][0]["expr"]
+    assert set(re.findall(r"(\w+)\{job=", query)) == {"meridian_earlier_tests_total"}
+    assert re.findall(r"by \(([^)]*)\)", query) == ["meridian_result"]
+    colored = {o["matcher"]["options"] for o in panel["fieldConfig"]["overrides"]}
+    assert colored == results

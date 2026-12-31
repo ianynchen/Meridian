@@ -1,8 +1,8 @@
 ---
 description: The first prompt of the test agent of an integration run, also on a new start. It gives the repository, the branch, the base, and the paths of the brief and the run report.
-version: 3
-updated: 2026-12-29
-hash: 5bf4ae139f5f
+version: 5
+updated: 2026-12-30
+hash: 9ef554e8b1f9
 ---
 # The run
 
@@ -35,5 +35,8 @@ The brief and the run report are outside the clone. Do not copy them into it.
    - `summary`: two to four sentences: what the tests show, and which tests are red.
    - `calls`: each choice that you made, one line each.
    - `tests`: one entry for each scenario: `scenario`, `path`, `name`, `command` and `services`.
+   - `changed_tests`: one entry for each test that was there before your work and that you changed, moved
+     or removed, with `path`, `name` and `why`. Also one entry for a
+     file that was there before when you only added tests to it. Empty when there is none.
    - `breaks`: one entry for each scenario: `scenario`, `path`, `old`, `new` and `why`.
    - `gap`: only for `design_gap`. `needs`: only for `needs_services`.

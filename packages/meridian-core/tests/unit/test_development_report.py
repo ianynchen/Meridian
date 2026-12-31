@@ -2,18 +2,22 @@
 
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
+from meridian.application.development.earlierlinks import Link, changed_problems, touched
 from meridian.application.development.report import (
     FIX_SCHEMA,
     INTEGRATION_FIX_SCHEMA,
     SCHEMA,
     TESTER_SCHEMA,
+    FixOutcome,
     clean,
     fix_problems,
     in_clone,
     merge_proof,
+    merge_round,
     report_problems,
 )
 from meridian.application.development.workspace import NO_ACCESS, Access, CloneState
@@ -25,6 +29,7 @@ DONE: dict[str, object] = {
     "status": "done",
     "summary": "Built.",
     "calls": [],
+    "changed_tests": [],
     "tests": [
         {
             "scenario": "IS-1",
@@ -252,7 +257,7 @@ def test_each_problem_of_a_fix_answer() -> None:
         *entries: dict[str, str], state: CloneState = GOOD, refused: tuple[str, ...] = ()
     ) -> list[str]:
         return fix_problems(
-            {"answers": list(entries), "tests": [], "proof": []},
+            {"answers": list(entries), "tests": [], "proof": [], "changed_tests": []},
             {"a": None, "b": None},
             {"c2", "c2full"},
             state,
@@ -337,7 +342,7 @@ def test_a_proof_finding_is_fixed_without_a_commit_when_its_command_changed() ->
     fixed = {"id": "a", "action": "fixed", "commit": "", "evidence": ""}
     answer = {"answers": [fixed], "proof": [_entry()]}
     assert _fix(answer, {"a": "S1"}) == []
-    assert _fix({**answer, "proof": []}, {"a": "S1"}) == [
+    assert _fix({**answer, "proof": [], "changed_tests": []}, {"a": "S1"}) == [
         "The finding a is `fixed` with no commit, which is not a commit of this round."
     ]
     assert _fix(answer, {"a": None}) == [
@@ -363,7 +368,7 @@ def test_a_round_of_an_integration_run_can_also_give_a_finding_away_and_a_break(
 def test_a_finding_goes_to_the_other_agent_once_and_with_a_reason() -> None:
     def ask(action: str, evidence: str, **over: tuple[str, ...]) -> list[str]:
         entry = {"id": "a", "action": action, "commit": "", "evidence": evidence}
-        answer = {"answers": [entry], "tests": [], "proof": []}
+        answer = {"answers": [entry], "tests": [], "proof": [], "changed_tests": []}
         return fix_problems(
             answer, {"a": None}, set(), GOOD, ("S1",), set(), CLONE, refused=(), **over
         )
@@ -380,7 +385,7 @@ def test_a_finding_goes_to_the_other_agent_once_and_with_a_reason() -> None:
 
 def test_a_new_break_alone_fixes_its_finding() -> None:
     fixed = {"id": "a", "action": "fixed", "commit": "", "evidence": ""}
-    answer: dict[str, object] = {"answers": [fixed], "proof": []}
+    answer: dict[str, object] = {"answers": [fixed], "proof": [], "changed_tests": []}
     assert _fix({**answer, "breaks": [{"scenario": "S1"}]}, {"a": "S1"}) == []
     assert _fix({**answer, "breaks": []}, {"a": "S1"}) != []
 
@@ -389,3 +394,63 @@ def test_a_new_break_takes_the_place_of_the_old_one() -> None:
     old = [{"scenario": "S1", "old": "a"}, {"scenario": "S2", "old": "b"}]
     new = {"scenario": "S1", "old": "c"}
     assert merge_proof({"breaks": old}, [new], "breaks") == {"breaks": [old[1], new]}
+
+
+def _link(scenario: str, path: str = "tests/test_refund.py") -> Link:
+    return Link(uuid4(), "Refunds", scenario, {}, path, "test_refund", "")
+
+
+def _changed(path: str) -> dict[str, str]:
+    return {"path": path, "name": "test_refund", "why": "I only added tests."}
+
+
+def test_a_changed_test_file_without_an_entry_is_a_problem() -> None:
+    assert changed_problems({"changed_tests": []}, [_link("IS-PAY-03")]) == [
+        (
+            "You changed tests/test_refund.py, which has the test of IS-PAY-03. Add an entry to"
+            " `changed_tests` for each test that you changed, moved or removed there, with the"
+            " reason. When you only added tests, say so."
+        )
+    ]
+
+
+def test_a_file_with_the_tests_of_many_scenarios_is_one_problem() -> None:
+    links = [_link(f"IS-PAY-{n:02}") for n in range(1, 31)]
+    [line] = changed_problems({}, links)  # a report from before this version has no list
+    assert "has the test of IS-PAY-01, IS-PAY-02, IS-PAY-03 and 27 more. Add" in line
+    assert changed_problems({"changed_tests": [_changed("tests/test_refund.py")]}, links) == []
+
+
+@pytest.mark.parametrize("path", ["./tests/test_refund.py", f"{CLONE[1]}/tests/test_refund.py"])
+def test_the_path_of_an_entry_is_read_as_one_in_the_clone(path: str) -> None:
+    report = {"changed_tests": [_changed(path)]}
+    assert changed_problems(report, [_link("IS-PAY-03")], CLONE) == []
+
+
+def test_no_touched_link_is_no_problem() -> None:
+    links = [_link("IS-PAY-03")]
+    assert changed_problems({}, touched(links, ["src/refund.py"])) == []
+    # a deleted file is among the changed files of the caller (`deleted=True`)
+    assert len(changed_problems({}, touched(links, ["tests/test_refund.py"]))) == 1
+
+
+def test_two_rounds_keep_the_changed_tests_of_both() -> None:
+    first, second = _changed("tests/test_a.py"), _changed("tests/test_b.py")
+    report = merge_round({"status": "done"}, FixOutcome({}, None, changed_tests=(first,)))
+    assert report is not None  # also when only these changed
+    report = merge_round(report, FixOutcome({}, None, changed_tests=(second,)))
+    assert report is not None and report["changed_tests"] == [first, second]
+    assert merge_round(report, FixOutcome({}, None)) is None
+
+
+def test_each_answer_of_a_coding_agent_gives_the_changed_tests() -> None:
+    schemas: tuple[Any, ...] = (SCHEMA, TESTER_SCHEMA, FIX_SCHEMA, INTEGRATION_FIX_SCHEMA)
+    for schema in schemas:
+        assert "changed_tests" in schema["required"]
+        item = schema["properties"]["changed_tests"]["items"]
+        assert item["required"] == ["path", "name", "why"]
+
+
+def test_a_blank_reason_is_no_entry() -> None:
+    blank = {**_changed("tests/test_refund.py"), "why": "  "}
+    assert len(changed_problems({"changed_tests": [blank]}, [_link("IS-PAY-03")])) == 1

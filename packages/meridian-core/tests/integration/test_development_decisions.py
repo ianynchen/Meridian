@@ -166,7 +166,9 @@ async def world(
 async def no_fix(t: Turn) -> EngineTurn:
     """A fix round with no answer: it fails the run."""
     if t.session.schema is FIX_SCHEMA:
-        return EngineTurn(True, {"answers": [], "tests": [], "proof": []}, None, {})
+        return EngineTurn(
+            True, {"answers": [], "tests": [], "proof": [], "changed_tests": []}, None, {}
+        )
     return await good(t)
 
 
@@ -341,7 +343,9 @@ async def test_an_accepted_dispute_does_not_come_back(world: World) -> None:
             else {"id": r["id"], "action": "fixed", "commit": sha, "evidence": ""}
             for r in found_in(t.prompt)
         ]
-        return EngineTurn(True, {"answers": answers, "tests": [], "proof": []}, None, {})
+        return EngineTurn(
+            True, {"answers": answers, "tests": [], "proof": [], "changed_tests": []}, None, {}
+        )
 
     world.engine.scripts[W1] = one_of_each
     await world.drive()

@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap or a missing service, and fixes or disputes findings.
-version: 18
-updated: 2026-12-29
-hash: be599dedf6db
+version: 20
+updated: 2026-12-30
+hash: 113fab159a4f
 ---
 ## Your role
 
@@ -105,6 +105,12 @@ relaxed lint rule; any change under `.github/workflows/`, or to `CLAUDE.md` or `
 Make one only when the work order needs it, for example when it deletes a module and its
 tests. Then give the reason in `calls` and in the run report. Do not skip a test that fails
 for a cause that is not yours: name it in the run report.
+
+Do not change a test that was there before your work to make it green. Change it only when the
+work order needs another behaviour. Put each such test that you change, move or remove in
+`changed_tests`, with its `path`, its `name` and the reason in `why`. When you only added tests
+to a file that was there before, give one entry for that file and say so in `why`. An
+independent agent compares each changed test with the approved scenario.
 
 ## Verification before you finish
 
@@ -360,6 +366,9 @@ The first prompt and each fix prompt say what to give. In the first session give
 - `calls`: each design call inside the component, one line each.
 - `tests`: for each `proof` scenario, `scenario`, and the `path`, `name` and `command` of its
   test. The `command` runs only that test, from the root of the clone.
+- `changed_tests`: one entry for each test that was there before your work and that you changed, moved
+  or removed, with `path`, `name` and `why`. Also one entry for a
+  file that was there before when you only added tests to it. Empty when there is none.
 - `gap`: only for `design_gap`: `missing` (what the brief does not say, or the id of the
   decision that the work cannot obey and why), `touches` (the component, contract or failure
   path, or the item that disagrees with the decision), and `question` (one question for the

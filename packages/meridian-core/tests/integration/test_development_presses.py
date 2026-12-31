@@ -654,7 +654,10 @@ async def test_a_conflict_at_the_cap_gets_one_round_at_the_press(
         ids = re.findall(r'"id": "([0-9a-f-]{36})"', t.prompt)
         answers = [{"id": i, "action": "fixed", "commit": sha, "evidence": ""} for i in ids]
         return EngineTurn(
-            True, {"answers": answers, "tests": [], "proof": []}, None, {"input_tokens": 10}
+            True,
+            {"answers": answers, "tests": [], "proof": [], "changed_tests": []},
+            None,
+            {"input_tokens": 10},
         )
 
     engine.scripts[W1] = resolves

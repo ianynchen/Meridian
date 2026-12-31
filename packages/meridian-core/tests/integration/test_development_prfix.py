@@ -56,6 +56,7 @@ from meridian.application.assistants.prompts import code_fresh_prompt
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.development.actions import Button, actions
 from meridian.application.development.coding import Job, RunGone
+from meridian.application.development.earlierlinks import Link
 from meridian.application.development.plantedbugs import NotDone
 from meridian.application.development.ports import (
     CAP,
@@ -192,7 +193,10 @@ def answer_all(t: Turn, action: str, sha: str = "") -> EngineTurn:
         for i in dict.fromkeys(IDS.findall(t.prompt))
     ]
     return EngineTurn(
-        True, {"answers": answers, "tests": [], "proof": []}, None, {"input_tokens": 10}
+        True,
+        {"answers": answers, "tests": [], "proof": [], "changed_tests": []},
+        None,
+        {"input_tokens": 10},
     )
 
 
@@ -259,21 +263,45 @@ async def test_a_round_after_the_polls_base_merge_records_only_the_agents_commit
     assert [e["sha"] for e in await world.events("commit")] == [after.head_sha]
 
 
-async def test_a_conflict_round_holds_the_base_commits_out_of_the_checks(world: World) -> None:
+async def test_a_conflict_round_holds_the_base_commits_out_of_the_checks(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # the base's own commit: a workflow change and a file of its own, beside the conflict
     (world.remote / ".github/workflows").mkdir(parents=True)
     (world.remote / ".github/workflows/ci.yml").write_text("on: [push]\n")
     (world.remote / "docs").mkdir()
     (world.remote / "docs/base_only.md").write_text("the base's own text\n")
-    git(world.remote, "add", ".github", "docs")
+    (world.remote / "tests").mkdir(exist_ok=True)
+    (world.remote / "tests/test_left.py").write_text("# the base's test\n")
+    (world.remote / "tests/test_edited.py").write_text("# the base's test\n")
+    git(world.remote, "add", ".github", "docs", "tests")
     git(world.remote, "commit", "-q", "-m", "the base changes its workflow")
     world.base_moves()
 
+    async def links(*_: object, **__: object) -> list[Link]:
+        return [
+            Link(uuid4(), "T", "IS-OLD-1", {}, path, "test_it", "")
+            for path in ("tests/test_left.py", "tests/test_edited.py", "tests/test_it.py")
+        ]
+
+    monkeypatch.setattr("meridian.application.development.coding.links_of", links)
+
     async def resolves(t: Turn) -> EngineTurn:
-        (t.cwd / "tests/test_it.py").write_text("# both\n")
-        git(t.cwd, "add", "tests/test_it.py")
-        git(t.cwd, "commit", "-q", "--no-edit")
-        return answer_all(t, "fixed", git(t.cwd, "rev-parse", "HEAD"))
+        if t.n == 1:
+            (t.cwd / "tests/test_it.py").write_text("# both\n")
+            git(t.cwd, "add", "tests/test_it.py")
+            git(t.cwd, "commit", "-q", "--no-edit")
+            commit(t.cwd, "tests/test_edited.py", "make the base's test green")
+        # the second turn gives the answers again, with the reason
+        first = replace(t, prompt=t.session.prompts[0])
+        out = answer_all(first, "fixed", git(t.cwd, "rev-parse", "HEAD"))
+        assert out.structured_output is not None
+        if t.n > 1:
+            out.structured_output["changed_tests"] = [
+                {"path": f"tests/test_{n}.py", "name": "test_it", "why": "Both stay."}
+                for n in ("it", "edited")
+            ]
+        return out
 
     world.engine.scripts[W1] = resolves
     conflict = NewFinding(
@@ -287,6 +315,11 @@ async def test_a_conflict_round_holds_the_base_commits_out_of_the_checks(world: 
     [re_review] = [a for a in world.engine.asks if a.kind == "re_review"]
     assert "base_only.md" not in re_review.prompt and "ci.yml" not in re_review.prompt
     assert "tests/test_it.py" in re_review.prompt  # the run's own change
+    # a conflict file and a brought file that the agent edits need their reason; a file with
+    # the content that the base brought needs none
+    repair = world.engine.of(W1)[-1].prompts[1]
+    assert "tests/test_it.py" in repair and "tests/test_edited.py" in repair
+    assert "test_left.py" not in repair
 
 
 async def test_an_open_pre_pr_weakened_check_still_in_the_change_stays_open(
@@ -955,7 +988,7 @@ async def test_the_dispute_after_a_base_merge_has_only_the_runs_own_change(
         git(t.cwd, "add", "tests/test_it.py")
         git(t.cwd, "commit", "-q", "--no-edit")
         sha, [own] = git(t.cwd, "rev-parse", "HEAD"), await world.findings(source)
-        return EngineTurn(True, {"tests": [], "proof": [], "answers": [
+        return EngineTurn(True, {"tests": [], "proof": [], "changed_tests": [], "answers": [
             {"id": i, "action": "disputed", "commit": "", "evidence": "a refactor"}
             if i == str(own.id) else {"id": i, "action": "fixed", "commit": sha, "evidence": ""}
             for i in dict.fromkeys(IDS.findall(t.prompt))

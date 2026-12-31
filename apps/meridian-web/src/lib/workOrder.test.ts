@@ -7,7 +7,9 @@ import {
   briefLine,
   changedLine,
   decisionPress,
+  earlierTestsLine,
   findingCounts,
+  findingSource,
   mergeQuestion,
   pollsWorkOrder,
   press,
@@ -108,6 +110,37 @@ describe("appTestsLine", () => {
   });
   it("is null for another event", () => {
     expect(appTestsLine(event("gate", {}))).toBeNull();
+  });
+});
+
+describe("earlierTestsLine", () => {
+  const line = (...results: string[]) =>
+    earlierTestsLine(
+      event("earlier_tests", {
+        results: results.map((result) => ({ result })),
+      }),
+    );
+
+  it("counts each result that is there", () => {
+    expect(line("held", "other_rule", "held")).toBe(
+      "Earlier tests: 3 checked, 2 held, 1 other rule",
+    );
+    expect(line("no_test", "proves", "fails")).toBe(
+      "Earlier tests: 3 checked, 1 failed, 1 still proven, 1 with no test",
+    );
+  });
+  it("says that a later change leaves none to check", () => {
+    expect(line()).toBe("Earlier tests: none to check now");
+  });
+  it("is null for another event", () => {
+    expect(earlierTestsLine(event("gate", {}))).toBeNull();
+  });
+});
+
+describe("findingSource", () => {
+  it("names the test of an earlier scenario, and keeps each other source", () => {
+    expect(findingSource("earlier-test")).toBe("Test of an earlier scenario");
+    expect(findingSource("gate:red-proof")).toBe("gate:red-proof");
   });
 });
 

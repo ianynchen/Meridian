@@ -1056,6 +1056,26 @@ def decision_check_retry_prompt(missing: str) -> str:
     return Template(_text("decision-check-retry.md")).substitute(missing=missing)
 
 
+def earlier_tests_system() -> str:
+    """The system prompt of the check of the changed tests of earlier scenarios."""
+    return _text("earlier-tests-system.md")
+
+
+def earlier_tests_prompt(
+    sources: str, brief: str, instructions: str, scenarios: str, files: str, package: str
+) -> str:
+    """The first prompt of a check of the changed tests of earlier scenarios."""
+    return Template(_text("earlier-tests.md")).substitute(
+        sources=sources, brief=brief, instructions=instructions, scenarios=scenarios, files=files,
+        package=package,
+    )  # fmt: skip
+
+
+def earlier_tests_retry_prompt(problems: str) -> str:
+    """The second turn: `problems` names the scenarios to answer again."""
+    return Template(_text("earlier-tests-retry.md")).substitute(problems=problems)
+
+
 def pr_review_system() -> str:
     """The system prompt of a lens of the pull request review and of its dispute answer."""
     return _text("pr-review-system.md")

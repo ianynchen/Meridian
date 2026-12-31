@@ -1419,3 +1419,40 @@ async def test_migration_0060_rolls_back_and_applies_again(
     await asyncio.to_thread(run, "apply")
     assert await meridian_store.start_checks(tdd_id) == []
     assert await meridian_store.repos() == []
+
+
+async def test_merged_tests_reads_only_the_merged_runs_of_the_repo(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    repo, other_tdd = uuid4(), await make_tdd(meridian_store, "Other")
+
+    async def make(tdd: UUID, order: str, repo_id: UUID, day: int | None, report: object) -> UUID:
+        [run] = await meridian_store.start_development(
+            tdd, 1, [replace(new_run(order), repo_id=repo_id)]
+        )
+        at = None if day is None else datetime(2026, 12, day, tzinfo=UTC)
+        state = "pr_open" if day is None else "merged"
+        assert await meridian_store.change_run(
+            run.id, "waiting", state, None, report=report, merged_at=at
+        )
+        return run.id
+
+    tests = [{"scenario": "IS-1"}]
+    late = await make(tdd_id, "WO-1", repo, 2, {"tests": tests})
+    early = await make(other_tdd, "WO-1", repo, 1, {"summary": "no tests list"})
+    await make(tdd_id, "WO-2", uuid4(), 1, {"tests": tests})
+    await make(tdd_id, "WO-3", repo, None, {"tests": tests})
+    for result in ("held", "proves"):
+        event = NewEvent("meridian", "earlier_tests", detail={"results": [{"result": result}]})
+        await meridian_store.add_event(late, event)
+
+    found = await meridian_store.merged_tests(repo)
+    assert [(m.run_id, m.tests, m.places) for m in found] == [
+        (early, [], []),
+        (late, tests, [{"result": "proves"}]),
+    ]
+    assert found[1].merged_at == datetime(2026, 12, 2, tzinfo=UTC)
+    assert (found[1].component, found[1].plan_id) == (
+        "orders",
+        (await meridian_store.dev_run(late)).plan_id,
+    )  # type: ignore[union-attr]

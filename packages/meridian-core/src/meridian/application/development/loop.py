@@ -8,7 +8,9 @@ of code), `fixing` (a fix round of the coding agent) and `gate`. A step's own ev
 trail; a state change between two steps writes no event of its own.
 
 In an integration run the system tests run first, and after each round. The reviewer comes when
-they are green, and each round belongs to one of the two agents."""
+they are green, and each round belongs to one of the two agents.
+
+The guard for the tests of earlier scenarios runs before the first review and after each round."""
 
 import asyncio
 import json
@@ -33,6 +35,8 @@ from meridian.application.development.coding import (
 )
 from meridian.application.development.decisionchanges import DecisionChanges
 from meridian.application.development.decisionstep import DecisionStep
+from meridian.application.development.earlierguard import EarlierGuard
+from meridian.application.development.earlierrules import EarlierQuestion
 from meridian.application.development.findings import (
     KNOWN,
     add_reviewer_findings,
@@ -49,6 +53,7 @@ from meridian.application.development.planted_metrics import planted_ended
 from meridian.application.development.ports import (
     CAP,
     DECISION,
+    EARLIER_TEST,
     JUDGED_BY_CHANGE,
     PLANTED_BUG,
     SCENARIO_BREAK,
@@ -100,10 +105,18 @@ class _Disputed(Exception):
         self.gap = gap
 
 
+class _Changed(Exception):
+    """The change has another rule than an earlier scenario: the owner decides."""
+
+    def __init__(self, question: EarlierQuestion) -> None:
+        super().__init__(question.question)
+        self.question = question
+
+
 @dataclass(frozen=True)
 class LoopOutcome:
     """`pr_open` with its `pull`, `failed` with one clean line, or `stopped` with the question for
-    the owner in `gap`. `expect`: the state that the run is in now, which the last write
+    the owner in `gap` or `question`. `expect`: the state that the run is in now, which the last write
     expects."""
 
     state: Literal["pr_open", "failed", "stopped"]
@@ -113,6 +126,7 @@ class LoopOutcome:
     opened: NewEvent | None = None  # the `pr_opened` event, written with `pr_open`
     tier: Tier | None = None  # of `pr_open`: the run's tier then, after a round's bump
     gap: dict[str, str] | None = None
+    question: EarlierQuestion | None = None  # about an earlier scenario
 
 
 class ReviewLoop:
@@ -167,6 +181,8 @@ class ReviewLoop:
             return self._failed(str(stop))
         except _Disputed as disputed:
             return LoopOutcome("stopped", None, self._state, gap=disputed.gap)
+        except _Changed as changed:
+            return LoopOutcome("stopped", None, self._state, question=changed.question)
         except ReviewFailed as error:
             return self._failed(f"The reviewer gave no answer: {first_line(error)}")
         except (GateUnavailable, ProtectedChanged, ServicesMissing, TimeoutError) as error:
@@ -185,6 +201,11 @@ class ReviewLoop:
         )  # fmt: skip
         self._brief = await coder.read_brief(decisions=False)
         self._instructions = await self._ws.instructions(self._run)
+        self._guard = EarlierGuard(
+            self._store, self._documents, self._declaration, self._job, self._repo,
+            proof=refs(self._brief.order, "proof"), brief=self._brief.text,
+            instructions=self._instructions,
+        )  # fmt: skip
         # after Start again: an open gate finding waits for the gate, which checks it first; no
         # round is for a finding whose decision is gone
         left = await self._store.findings(self._run.id)
@@ -200,6 +221,7 @@ class ReviewLoop:
             if self._run.reviewed_sha is None:  # a reviewer reads tests that are right first
                 await self._fix_rounds()
         async with self._app_tests():
+            await self._earlier()
             await self._review()
         while True:
             await self._fix_rounds()
@@ -227,6 +249,25 @@ class ReviewLoop:
         await self._sync(found, is_scenario, head, keep=keep)
         assert run.integration is not None  # the first accepted report made it
         await self._move("review", integration=self._system.kept(run.integration))
+
+    async def _earlier(self) -> None:
+        """The tests of the earlier scenarios at the head. A changed rule stops the run before the
+        reviews use time."""
+        run = await self._fresh()
+        head = await self._ws.head(run)
+        assert run.base_sha is not None  # a coded run has its base
+        try:
+            checked = await self._guard.check(
+                run, base=run.base_sha, head=head, before=run.started_at
+            )
+        except ReviewFailed as error:  # its line says which check it was
+            line = first_line(error)
+            raise _Stop(line[:1].upper() + line[1:]) from error
+        await self._sync(checked.findings, lambda s: s == EARLIER_TEST, head)
+        if checked.event is not None:
+            await self._store.add_event(run.id, checked.event)
+        if checked.question is not None:
+            raise _Changed(checked.question)
 
     async def _review(self) -> None:
         """Step 1: the findings of code, then the full review and at the same time the full check
@@ -324,6 +365,7 @@ class ReviewLoop:
         else:
             await self._move("review", **stored)
         await self._scenarios()
+        await self._earlier()
         if run.reviewed_sha is None:  # an integration run whose tests are not right yet
             return
         # also a round of disputes only: a dispute can come with a commit (a test)

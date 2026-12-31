@@ -1,9 +1,9 @@
 """One fix round after the PR (MERIDIAN-173, "One round"): the clone at the PR head, the base
 merge of a due conflict, the coding session's fix and its answers, the checks of the round's own
-commits, the gate of a repo with no CI, and the push. In an integration run the round belongs to one
-of its two agents, and the system tests run before the push, with and without CI. Each end, also a
-failure, puts the run back in `pr_open`: a run with a PR is never `failed` or `interrupted`, so the
-poll keeps reading it."""
+commits and of the tests of earlier scenarios, the gate of a repo with no CI, and the push. In an
+integration run the round belongs to one of its two agents, and the system tests run before the
+push, with and without CI. Each end, also a failure, puts the run back in `pr_open`: a run with a
+PR is never `failed` or `interrupted`, so the poll keeps reading it."""
 
 import asyncio
 import json
@@ -25,6 +25,8 @@ from meridian.application.development.coding import (
     first_line,
 )
 from meridian.application.development.decisionstep import DecisionStep
+from meridian.application.development.earlierguard import Checked, EarlierGuard
+from meridian.application.development.earlierpr import EarlierRecord
 from meridian.application.development.findings import (
     add_reviewer_findings,
     check_quotes,
@@ -278,11 +280,12 @@ class PrFixLoop:
         fork = await ws.fork(run, repo)
         if repo.has_ci is False:
             await self._gate(run, brief, head, fork)
-        missing = False
+        missing, earlier = False, Checked()
         if head != self._pr_head:
             said = _MERGED if coder.report is None else json.dumps(coder.report, indent=2)
             decided = [f for f in due if f.source == DECISION and f.id in (fixed or ())]
             async with self._app_tests():
+                earlier = await self._earlier(run, brief, fork, head)
                 missing = await self._checks(run, brief, fork, head, said, decided, merged=merged)
         # nothing pushed: the head waits for the poll's verdict before a slot takes it again
         fields = {"head_sha": self._pr_head, "verdict_sha": None}
@@ -305,6 +308,11 @@ class PrFixLoop:
         if in_pr:
             # else the report and the protected files would name a test that the PR does not have
             fields |= stored
+            if head != self._pr_head:
+                record = EarlierRecord(
+                    self._store, self._documents, self._declaration, run, self._hide
+                )
+                await record.write(earlier, head, round=self._n, closing=self._closing)
             if self._system and run.integration:
                 fields["integration"] = self._system.kept(replace(run.integration, head=head))
             for fid in self._closing:
@@ -337,6 +345,20 @@ class PrFixLoop:
             self._store, run.id, found, is_scenario, head=head, round=self._n, stage="pr",
             settled=True, closing=self._closing, keep=keep,
         )  # fmt: skip
+
+    async def _earlier(self, run: DevRunRow, brief: Brief, fork: str, head: str) -> Checked:
+        """The tests of the earlier scenarios on the run's own change; nothing is written before the
+        push."""
+        guard = EarlierGuard(
+            self._store, self._documents, self._declaration, self._job, self._repo,
+            proof=refs(brief.order, "proof"), brief=brief.text,
+            instructions=await self._ws.instructions(run),
+        )  # fmt: skip
+        try:
+            return await guard.check(run, base=fork, head=head, before=None)
+        except ReviewFailed as error:  # its line says which check it was
+            line = first_line(error)
+            raise _Stop(line[:1].upper() + line[1:]) from error
 
     def _app_tests(self) -> AbstractAsyncContextManager[None]:
         """For the reviews of the round, or for its gate; the coding session opens its own."""

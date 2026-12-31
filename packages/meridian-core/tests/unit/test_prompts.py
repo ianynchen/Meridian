@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable
 from datetime import date
 from importlib.resources import files
+from uuid import uuid4
 
 import pytest
 import yaml
@@ -28,6 +29,10 @@ from meridian.application.assistants.prompts import (
     ste_system,
 )
 from meridian.application.assistants.sessions import _built, _Verb
+from meridian.application.development.earlierback import Failing, failing_finding
+from meridian.application.development.earlierjudge import Judged
+from meridian.application.development.earlierlinks import Link
+from meridian.application.development.earlierrules import Case, findings_of
 
 
 def test_the_system_prompt_says_who_decides() -> None:
@@ -810,7 +815,7 @@ def test_the_start_command_has_the_rules_of_the_sandbox_one_order_and_a_whole_ex
 @pytest.mark.parametrize(
     "name",
     ["plan.md", "integration-plan.md", "code-review-system.md", "decision-check-system.md",
-     "pr-review-system.md", "verify-system.md"],
+     "earlier-tests-system.md", "pr-review-system.md", "verify-system.md"],
 )  # fmt: skip
 def test_the_prompts_that_name_commands_give_the_rules_of_the_sandbox(name: str) -> None:
     text = " ".join(prompts._text(name).split())
@@ -824,7 +829,8 @@ def test_the_prompts_that_name_commands_give_the_rules_of_the_sandbox(name: str)
     "name",
     ["check-propose-system.md", "code-system.md", "integration-test-system.md", "plan.md",
      "integration-plan.md",
-     "code-review-system.md", "decision-check-system.md", "pr-review-system.md", "verify-system.md"],
+     "code-review-system.md", "decision-check-system.md", "earlier-tests-system.md",
+     "pr-review-system.md", "verify-system.md"],
 )  # fmt: skip
 def test_the_prompts_that_name_commands_say_how_an_app_builds_in_the_sandbox(name: str) -> None:
     text = " ".join(prompts._text(name).split())
@@ -844,7 +850,7 @@ TEST_PLANS = "When the scheme has more than one test plan, add `-testPlan 'NAME'
 @pytest.mark.parametrize(
     "name",
     ["code-system.md", "integration-test-system.md", "code-review-system.md",
-     "decision-check-system.md", "pr-review-system.md",
+     "decision-check-system.md", "earlier-tests-system.md", "pr-review-system.md",
      "verify-system.md"],
 )  # fmt: skip
 def test_a_session_knows_how_to_test_an_app_and_what_a_refusal_means(name: str) -> None:
@@ -956,8 +962,8 @@ def test_the_compose_file_of_the_example_is_there_for_the_red_proof() -> None:
 # Each of these sessions gets Docker and the local ports with the owner's switch.
 @pytest.mark.parametrize(
     "name",
-    ["code-review-system.md", "decision-check-system.md", "pr-review-system.md",
-     "verify-system.md"],
+    ["code-review-system.md", "decision-check-system.md", "earlier-tests-system.md",
+     "pr-review-system.md", "verify-system.md"],
 )  # fmt: skip
 def test_a_reviewer_never_uses_a_service_of_the_machine_also_without_docker(name: str) -> None:
     text = " ".join(prompts._text(name).split())
@@ -968,7 +974,8 @@ def test_a_reviewer_never_uses_a_service_of_the_machine_also_without_docker(name
 @pytest.mark.parametrize(
     "name",
     ["code-system.md", "integration-test-system.md", "code-review-system.md",
-     "decision-check-system.md", "pr-review-system.md", "verify-system.md"],
+     "decision-check-system.md", "earlier-tests-system.md", "pr-review-system.md",
+     "verify-system.md"],
 )  # fmt: skip
 def test_a_session_with_docker_knows_what_it_must_not_touch(name: str) -> None:
     text = " ".join(prompts._text(name).split())
@@ -1143,6 +1150,26 @@ def test_the_correction_agent_changes_no_protected_file_and_can_dispute_a_test()
     assert "What the test expects" in text and "what the code does" in text
     assert "When it shows that the test is wrong, change nothing in the product" in text
     assert "the test agrees with the answer" not in text
+
+
+def test_the_correction_agent_can_give_a_kept_earlier_test_to_the_test_agent() -> None:
+    """`CodingRun.fix` accepts `other_agent` for it, but not when the product is wrong (`fails`)."""
+    link = Link(uuid4(), "Pay", "IS-1", {"expected": "E."}, "tests/a.py", "test_a", "run a")
+    judged = Judged(link, "no_test", "", "", "", "", "", "", "keep")
+    [kept] = findings_of([Case(judged, "", "Keep it.")])
+    failing = failing_finding(Failing(link, "exit 1", "Keep it."))
+    named = failing_finding(Failing(link, "exit 1", None, named=True))
+    text = " ".join(integration_prompts()["correct"].split())
+    [_, item] = text.split("- An `earlier-test` with `refused`: ")
+    rule, wrong_product = item.split(" - It says ")[1:3]
+    for finding, part in ((kept, rule), (failing, wrong_product)):
+        assert finding.detail["refused"] and part.split('"')[1] in finding.scenario
+    assert (
+        "then answer `other_agent`" in rule and "`other_agent`" not in wrong_product.split(" - ")[0]
+    )
+    assert "two exceptions, a `gate:scenario-test` and an `earlier-test`" in text
+    assert "the command is `run a`" in named.scenario
+    assert "the command that an `earlier-test` finding gives for its test" in text
 
 
 def test_the_correction_agent_knows_what_its_answer_about_a_wrong_test_does() -> None:

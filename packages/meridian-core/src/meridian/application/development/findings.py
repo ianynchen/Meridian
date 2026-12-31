@@ -22,6 +22,7 @@ from meridian.application.development.languages import (
 )
 from meridian.application.development.ports import (
     DECISION,
+    EARLIER_TEST,
     JUDGED_BY_CHANGE,
     PROOF_COMMAND,
     RED_PROOF,
@@ -231,7 +232,10 @@ async def add_reviewer_findings(
 def finding_key(f: NewFinding | FindingRow) -> tuple[object, ...]:
     """A finding of code on a later head: its line moves, its quote (or first line) stays.
     One of the red proof step or of a system test is the test's: its command and its exit code can
-    change. One of a break is the scenario's, which can get another break."""
+    change. One of a break is the scenario's, which can get another break. One of an earlier test is
+    that of its scenario too: the owner can answer, and the test can move."""
+    if f.source == EARLIER_TEST:
+        return (f.source, f.detail.get("document_id"), f.detail.get("scenario"))
     if f.source in (RED_PROOF, PROOF_COMMAND, SCENARIO_TEST, SCENARIO_BREAK):
         return (f.source, f.path, f.detail.get("scenario"), f.detail.get("name"))
     return (f.source, f.path, f.quote or f.scenario.split("\n", 1)[0])
@@ -258,12 +262,13 @@ async def sync_findings(
     closing: list[UUID] | None = None, keep: Mapping[UUID, str] = MappingProxyType({}),
 ) -> tuple[list[NewFinding], set[UUID]]:  # fmt: skip
     """The findings of one check of code: an open one that the check no longer gives is fixed;
-    a known one is not added again. One of the gate, and with `refresh` each one, takes the check's
+    a known one is not added again. One of the gate or of an earlier test, and with `refresh` each one, takes the check's
     new text and detail, also when it is `disputed`: a round works on the last command and its
     output, and a job red again on a later head shows its new log. With `settled`, a `disputed`
     one that the check no longer gives is fixed too: the check itself answered the dispute (a job
     that is green after a re-run). One whose dispute was answered keeps its text and is not added
-    again; a rejected one that the check no longer gives is fixed. With `closing`, the ids to fix
+    again; a rejected one that the check no longer gives is fixed. A `disputed` one of an earlier test
+    is open again when the check gives it as `refused`. With `closing`, the ids to fix
     go there and the caller fixes them. One in `keep` was not tested, for the reason there: it
     keeps its state, its text says so, and `detail.not_tried` starts no round after the PR. Returns
     the new ones and the ids of the rows it read, without those in `keep`."""
@@ -290,12 +295,17 @@ async def sync_findings(
                 closing.append(f.id)
         # a log still missing after its one re-read stays as it is (no re-read loop)
         elif (
-            (refresh or f.source.startswith("gate:"))
+            (refresh or f.source == EARLIER_TEST or f.source.startswith("gate:"))
             and f.state in KNOWN
             and (n.scenario, detail) != (f.scenario, dict(f.detail))
             and not (f.detail.get("retried") and n.detail.get("log") == f.detail.get("log"))
         ):
             await store.set_finding_detail(f.id, n.scenario, detail)
+        if (  # the owner answered: a dispute from before the answer keeps no round away
+            n is not None and f.source == EARLIER_TEST and f.state == "disputed"
+            and n.detail.get("refused")
+        ):  # fmt: skip
+            await store.set_finding(f.id, "open")
     known = {k for k, _ in live}
     new = [f for k, f in keyed(found) if k not in known]
     if new:

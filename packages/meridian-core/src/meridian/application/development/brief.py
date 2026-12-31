@@ -25,10 +25,8 @@ from meridian.application.docmodel.work_orders import (
     usable_checks,
 )
 from meridian.domain.authoring import StoredContent
+from meridian.domain.authoring.model import ITEM_META
 from meridian.domain.docmodel import Declaration, Item
-
-#: Fields that a save sets: not the owner's text.
-_SAVED = frozenset({"block_id", "authored_by"})
 
 _RULES = """\
 - Build test first: write a failing test, see it fail, then write the code.
@@ -139,7 +137,7 @@ def brief_parts(
     own = {  # the fields that hold text, without the tier
         k: v
         for k, v in work_order.items()
-        if k not in TIER_FIELDS | _SAVED and v not in (None, "", [], ())
+        if k not in TIER_FIELDS.union(ITEM_META) and v not in (None, "", [], ())
     }
     integration = system_scenarios_id(plan_type) is not None
     make = _integration_parts if integration else _component_parts
@@ -157,7 +155,7 @@ def brief_parts(
         access,
     )
     if answers:
-        parts["Answers"] = [_fenced(f"Question: {q}\nAnswer: {a}") for q, a in answers]
+        parts["Answers"] = [answer_text(q, a) for q, a in answers]
     if open_findings:
         parts["The findings still open"] = [_fenced(findings_text(open_findings))]
     if decisions is not None:  # None: no RunDecisions is wired; []: none applies
@@ -323,7 +321,7 @@ def _items(
             if isinstance(item_id := values.get("id"), str):
                 found[item_id] = (
                     section.item,
-                    {k: v for k, v in values.items() if k not in _SAVED},
+                    {k: v for k, v in values.items() if k not in ITEM_META},
                 )
     return found
 
@@ -368,6 +366,10 @@ def services_line(access: Access) -> str:
 
 def _longest_run(text: str) -> int:
     return max((len(m) for m in re.findall(r"`+", text)), default=0)
+
+
+def answer_text(question: str, answer: str) -> str:
+    return _fenced(f"Question: {question}\nAnswer: {answer}")
 
 
 def _fenced(text: str) -> str:
