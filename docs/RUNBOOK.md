@@ -2973,6 +2973,8 @@ decides.
 - Meridian does not check tests that people wrote, a change of a shared helper when the test file stays the same, or a commit that you push.
 - One test for each scenario is known: the last one in the newest report. A second test of the same scenario is not guarded.
 - Rust can have tests in the product file. The old file would bring the old code back, so the old test does not run: the separate agent decides.
+- Meridian sees another rule only when the old test fails, or is not in its file any more. Example: the old test tries only a refund of $1200.
+  A new limit of $1000 passes it, so the result is `held`. The same is true when the change only adds a test with another rule.
 - `held` can be wrong when the command finds no test and exits 0, or when the title of a test is only its value (`it.each(['/refunds'])('%s')`).
 - Two runs of one wave that change the same test file: the second one sees the change of the first only after a merge of the base branch.
 - The shown reason of the coder can be an older one, when a failed fix round left its commits. After the pull request, the agent can have to
@@ -4004,6 +4006,10 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
 - `test_integration_run_live.py` has two tests of an integration work order. The first calls no model: the scenario step in `srt` with
   a real PostgreSQL in Docker (`MERIDIAN_RUN_SANDBOX_LIVE=1`). The second goes from the start to an open pull request with real agents:
   Orders gives dollars, Billing reads cents, and the test agent finds it (`MERIDIAN_RUN_AGENT_LIVE=1`). Both need Docker.
+- `test_earlier_tests_live.py` proves the guard for the tests of earlier scenarios with real agents (Sonnet coder, Opus reviewer and judge).
+  A work order that raises a limit from $500 to $1000 stops with one question, and one that only renames the function opens its pull request.
+  Three more cases use only the judge. It needs `srt`, `gitleaks`, `semgrep`, `uv` and the network (PyPI). Each test stops after 3600 seconds.
+  Add `-s` to read the sessions and the `note` of the judge.
 - `test_start_check_live.py` starts a small HTTP app as a start check does, in `srt`, without Docker and with Compose: green, 404, a
   container that stops, a port that is in use, the switch off. After each check nothing is left (`MERIDIAN_RUN_SANDBOX_LIVE=1`, no model,
   30 seconds). With `MERIDIAN_RUN_AGENT_LIVE=1` an agent makes a proposal for three small repos, and Meridian runs
@@ -4021,7 +4027,7 @@ subscription, so they cost real usage. Each test stops after 300 seconds; only t
 describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the traces test, the
 two design tests, the integration plan test and the decisions test stop after 2100; the options test after 900, the
 low-level design test after 2100 times the rounds (4 at most), and the two tests of the proven
-findings, the test of the rule scenario and the test of the app session after 3600. The default model is
+findings, the test of the rule scenario, the tests of the earlier scenarios and the test of the app session after 3600. The default model is
 `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
 
 ```
