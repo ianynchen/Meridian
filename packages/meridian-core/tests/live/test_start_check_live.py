@@ -8,13 +8,17 @@ app in the real `srt`, without Docker and with Compose. Nothing of a check is le
 """
 
 import asyncio
+import contextlib
 import json
 import os
+import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -118,6 +122,7 @@ class World:
     services: LocalServices
     #: In the command line of each app that a test starts without Docker.
     mark: str
+    checks: list[StartCheckRow] = field(default_factory=list)
 
     def main(self, files: dict[str, str]) -> str:
         """The new `main`; its commit."""
@@ -139,6 +144,7 @@ class World:
             output="", actor="meridian", skipped_by=None, created_at=now, started_at=now,
             ended_at=None,
         )  # fmt: skip
+        self.checks.append(check)
         try:
             return await run_start(check, repo, self.job)
         finally:
@@ -148,12 +154,29 @@ class World:
         assert left(check) == []  # type: ignore[arg-type]
         assert not has_image(f"{project_name(check.id)}-web")
         assert not self.job.workspaces.folder(check.id).root.exists()
-        processes = subprocess.check_output(["ps", "-axo", "command"], text=True)
-        assert self.mark not in processes and str(check.id) not in processes
+        assert self.processes(str(check.id)) == []
+
+    def processes(self, more: str) -> list[int]:
+        """The processes with the mark of this test, or with `more`, in the command line."""
+        lines = subprocess.check_output(["ps", "-axo", "pid,command"], text=True).splitlines()
+        return [int(x.split()[0]) for x in lines if self.mark in x or more in x]
+
+    def clean(self) -> None:
+        """For a test that fails in the middle: only what its own checks started."""
+        for check in self.checks:
+            for pid in self.processes(str(check.id)):
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+            if left(check):  # type: ignore[arg-type]
+                subprocess.run(
+                    ["docker", "compose", "-p", project_name(check.id), "down", "--volumes",
+                     "--remove-orphans", "--rmi", "local"],
+                    cwd="/", check=True, capture_output=True,
+                )  # fmt: skip
 
 
 @pytest.fixture
-def world(remotes: Path, tmp_path: Path) -> World:
+def world(remotes: Path, tmp_path: Path) -> Iterator[World]:
     if not MACOS or not shutil.which("srt") or not shutil.which("docker"):
         pytest.skip("not macOS, or no srt or Docker")
     workspaces = Workspaces(tmp_path / "work")
@@ -161,7 +184,9 @@ def world(remotes: Path, tmp_path: Path) -> World:
     services.on = True
     settings = DevelopmentSettings(work_dir=tmp_path / "work", coder={})
     job = Job(None, settings, workspaces, {}, services=services)  # type: ignore[arg-type]
-    return World(remotes / "api.git", job, services, f"mark-{uuid4().hex}")
+    made = World(remotes / "api.git", job, services, f"shop_{uuid4().hex}")
+    yield made
+    made.clean()
 
 
 @in_sandbox
@@ -268,9 +293,11 @@ async def test_the_start_command_that_an_agent_proposes_is_green(
         # the port of Meridian's portal: the line must use another one
         app = "import os\n" + _APP.replace("sys.argv[1]", 'os.environ.get("PORT", "3000")')
         more = "\nSet `PORT` to use another port.\n"
-        world.main({"app.py": app, "README.md": _readme("python3 app.py", 3000) + more})
+        name = f"{world.mark}.py"
+        world.main({name: app, "README.md": _readme(f"python3 {name}", 3000) + more})
     command = (await proposal(engine, world))["start_command"]
-    assert isinstance(command, str) and command and "3000" not in command
+    assert isinstance(command, str) and "curl " in command
+    assert not re.search(r"\b3000\b", command)
     result = await world.start(command)
     print(f"== start check\n{result}", flush=True)
     assert result.state == "passed", result

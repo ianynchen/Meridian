@@ -37,7 +37,7 @@ from test_development_service import (  # noqa: F401
     view_of,
     with_services,
 )
-from test_development_store import new_run
+from test_development_store import make_tdd, new_run
 from test_integration_plan_checks import W1B, Integration, design  # noqa: F401
 from test_low_level_state import service  # noqa: F401
 from test_ticket_service import Hub, hub, queued, shop, systems, tickets  # noqa: F401
@@ -238,6 +238,19 @@ async def test_two_repos_start_one_after_the_other(world: World) -> None:
     assert await world.wave_2() is not None
 
 
+async def test_a_check_takes_no_slot_of_the_coding_runs(world: World) -> None:
+    await world.dev.aclose()
+    other = await make_tdd(world.store, "Other")
+    await world.store.start_development(other, 1, [new_run("WO-X")])
+    assert await world.store.take_waiting(1) is not None  # a run of another TDD has the one slot
+    await world.command("api")
+    world.app("api", GREEN)
+    await world.merged(world.make(parallel=1))
+    assert [c.state for c in await world.checks()] == ["passed"]
+    run = await world.wave_2()
+    assert run is not None and run.state == "waiting"
+
+
 async def test_a_work_order_added_to_a_wave_with_merges_starts_with_no_check(
     make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,  # noqa: F811
     systems: SystemsService, remotes: Path, tmp_path: Path,  # noqa: F811
@@ -390,6 +403,18 @@ async def test_a_paused_tdd_takes_continue_but_not_check_again(world: World) -> 
     await world.dev.wait_idle()
     assert [c.state for c in await world.checks()] == ["skipped"]
     assert await world.wave_2() is None
+
+
+async def test_check_again_is_refused_while_the_project_is_marked(world: World) -> None:
+    red = await world.red()
+
+    async def hold(_: UUID) -> str | None:
+        return "The project is marked as done"
+
+    world.dev.use_hold(hold)
+    with pytest.raises(DevelopmentRefused, match="^The project is marked as done$"):
+        await world.dev.check_start_again(world.tdd, red.id, ME)
+    assert [c.id for c in await world.checks()] == [red.id]
 
 
 async def test_no_start_command_now_ends_the_hold(world: World) -> None:
