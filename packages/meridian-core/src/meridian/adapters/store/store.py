@@ -622,6 +622,7 @@ class MeridianStore:
             await self._lock(conn, revision.document_id)
             if required_open is not None:
                 await self._require_open(conn, required_open)
+                await self._refuse_waiting_answer(conn, required_open)
             await self._refuse_foreign_run(conn, revision.document_id, None)
             latest = await self._latest_seq_is_base(conn, revision)
             if saved_proposal_id is None:
@@ -893,6 +894,19 @@ class MeridianStore:
             raise ThreadNotFound(str(thread_id))
         if found["state"] != "open":
             raise ValueError(f"thread {thread_id} is {found['state']}, not open")
+
+    async def _refuse_waiting_answer(self, conn: Conn, thread_id: UUID) -> None:
+        """Refuse while a suggestion of an answer run on the thread waits; the caller holds the
+        document lock, which the store of a suggestion takes too."""
+        cur = await conn.execute(
+            self._q(
+                "SELECT 1 FROM {s}.suggestion s JOIN {s}.agent_run r ON r.id = s.run_id"
+                " WHERE r.item_id = %s AND s.state = 'waiting' LIMIT 1"
+            ),
+            (thread_id,),
+        )
+        if await cur.fetchone() is not None:
+            raise ValueError("Accept or reject the waiting suggestion for this example first.")
 
     async def _close(
         self, conn: Conn, close: ThreadClose, *, settled_is_done: bool = False

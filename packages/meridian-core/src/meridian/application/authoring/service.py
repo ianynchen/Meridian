@@ -2617,7 +2617,8 @@ class AuthoringService(DocumentReads, RunRecords):
         """The owner says "Correct" to an open example (MERIDIAN-295): one transaction saves
         the document with the example as the next acceptance criterion of its requirement,
         opens the 'save' review request, and accepts the example. Human only. Raises
-        `ValueError` (no example, not open, out of date), `ThreadNotFound`, `ChecksFailed`
+        `ValueError` (no example, not open, out of date, a suggestion of "Change it" waits: the
+        two answers would give opposite criteria), `ThreadNotFound`, `ChecksFailed`
         (nothing stored), `StaleBase`, `ProposalPending`, `RunInProgress`."""
         thread = await self._open_thread(thread_id, actor, "accept")
         if (example := Example.of(thread)) is None:

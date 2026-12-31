@@ -34,6 +34,7 @@ STATEMENTS = {
     LEND: "The system lends a book to one reader.",
 }
 OPEN = "1 blocking item open"
+SUGGESTION_WAITS = r"^Accept or reject the waiting suggestion for this example first\.$"
 OUT_OF_DATE = r"^The text changed after this example\. Press Review\.$"
 
 
@@ -274,6 +275,40 @@ async def test_a_rejection_between_the_read_and_the_save_stands(
         await correct(case, thread_id)
     assert await case.seq() == before
     assert await case.state(thread_id) == ("rejected", "Nobody does this.")
+
+
+async def test_correct_waits_for_the_suggestion_of_the_other_answer(case: Case) -> None:
+    """The owner sent "Change it" before: the two answers give opposite criteria."""
+    thread_id, other = await case.example(), await case.example(LEND)
+    suggestion = await case.suggest(await case.new_rule(), thread_id)
+    before, criteria = await case.seq(), await case.criteria()
+    with pytest.raises(ValueError, match=SUGGESTION_WAITS):
+        await correct(case, thread_id)
+    assert (await case.seq(), await case.criteria()) == (before, criteria)
+    assert (await case.thread(thread_id)).state == "open"
+    assert await case.requests() == []
+    await correct(case, other)  # the suggestion is not about this example
+    await case.service.reject_suggestion(suggestion, "The text is right.", operator())
+    await correct(case, thread_id)
+    assert await case.state(thread_id) == ("accepted", "Confirmed: added as AC-ACME-001.3")
+
+
+async def test_a_suggestion_stored_between_the_read_and_the_save_refuses_correct(
+    case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stored suggestion makes no revision, so the base of the save is still the latest one."""
+    thread_id, before = await case.example(), await case.seq()
+    real = case.store.save_revision
+
+    async def suggest_first(*args: Any, **kwargs: Any) -> Any:
+        await case.suggest(await case.new_rule(), thread_id)
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(case.store, "save_revision", suggest_first)
+    with pytest.raises(ValueError, match=SUGGESTION_WAITS):
+        await correct(case, thread_id)
+    assert await case.seq() == before
+    assert (await case.thread(thread_id)).state == "open"
 
 
 async def test_a_refused_save_stores_nothing(case: Case) -> None:

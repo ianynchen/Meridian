@@ -1199,9 +1199,9 @@ class DocumentStore(Protocol):
         `DocumentNotFound`, `RunInProgress` while a run works on the document, and
         `ThreadNotFound` for an unknown thread close. A thread
         settled since the closes were computed keeps its settlement (it is skipped).
-        `required_open`: the thread that this save is the answer to. When it is not open under
-        the document lock, `ValueError` before all other checks of the save, and nothing is
-        written."""
+        `required_open`: the example that this save is the answer to. When it is not open under
+        the document lock, or a suggestion of an answer run on it waits, `ValueError` before all
+        other checks of the save, and nothing is written."""
         ...
 
     async def attach_revision(
