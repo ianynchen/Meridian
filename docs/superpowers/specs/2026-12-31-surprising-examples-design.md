@@ -184,7 +184,7 @@ on it.
 |---|---|
 | `assistants/examples.py` | The set of requirements; the session's input; the checks; the items |
 | `authoring/examples.py` | The answers: the criterion of "Correct", the closes, "out of date" |
-| `assistants/example_metrics.py` | The metric and the log line |
+| `authoring/example_metrics.py` | The metric and the log line |
 | Prompts `examples.md`, `examples-system.md`, `examples-repair.md` | The session |
 | `assistants/review.py` | One new task in the list of review tasks, before the rating pass; `review_scope` and `new_blocking` leave examples out |
 | Web: `ExampleItem.tsx` | The block of part 7 |
