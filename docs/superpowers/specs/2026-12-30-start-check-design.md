@@ -38,8 +38,8 @@ After each wave, also the last one, Meridian runs the **start command** of each 
 - One shell line for each repo, next to the check command, on the system's page. It is optional. A repo with none (a library) has no
   start check, and its waves go on as today.
 - It must end by itself: exit 0 means "the app started". Example with Compose:
-  `docker compose up --build --wait && curl -fsS http://localhost:8080/health`. Example without:
-  `npm ci && npm run build && (npm start & curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://localhost:3000/)`.
+  `docker compose up --build --wait && curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8080/health`. Example without:
+  `npm ci && npm run build && (npm start & curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:3000/)`.
   Meridian stops what the command leaves: its process group, as for a check, and the containers of its Compose project.
 - The agent turn that proposes the check command (`check-propose`) proposes the start command too, from the same files, plus the
   Compose file and the `Dockerfile` at the root. It proposes nothing when no file shows how to start the app. Only the owner confirms
