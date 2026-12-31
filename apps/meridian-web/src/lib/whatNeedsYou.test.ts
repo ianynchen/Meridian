@@ -6,6 +6,7 @@ import {
   type Decision,
   decidedDecisions,
   decisionOrigins,
+  examplesNote,
   firstSentence,
   firstToAnswer,
   questionParts,
@@ -260,6 +261,31 @@ describe("waitingLine", () => {
     expect(waitingLine({ ...base, explanation: null })).toBe(
       "[failure] Note one.",
     );
+  });
+
+  it("shows an example as its case and its result", () => {
+    const example = {
+      when: "the reader returns it on Tuesday at 00:01",
+      // biome-ignore lint/suspicious/noThenProperty: a part of the example, as the API names it
+      then: "the fee is one full day",
+    };
+    expect(waitingLine(item({ text: "The note.", example }))).toBe(
+      "Example: the reader returns it on Tuesday at 00:01 → the fee is one full day",
+    );
+  });
+});
+
+describe("examplesNote", () => {
+  it("says why the last review made no examples, and what to do", () => {
+    expect(examplesNote("TimeoutError: 300 seconds are over.")).toBe(
+      "The examples were not made: TimeoutError: 300 seconds are over. Press Review to try again.",
+    );
+    expect(examplesNote("no output")).toBe(
+      "The examples were not made: no output. Press Review to try again.",
+    );
+  });
+  it("is null when they were made", () => {
+    expect(examplesNote(null)).toBeNull();
   });
 });
 

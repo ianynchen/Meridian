@@ -42,7 +42,7 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 AGENTS_KEYS = frozenset(
     {
         "profiles", "verbs", "types", "web_lookups", "research_skip", "delete_transcripts", "consistency_pass",
-        "rating_pass", "explain_pass", "completeness_pass", "owner_brief_pass", "appraisal",
+        "rating_pass", "explain_pass", "completeness_pass", "examples_pass", "owner_brief_pass", "appraisal",
         "improve_start", "improve_after", "improve_rounds",
         "time_cap_seconds", "tool_calls", "max_attempts", "prompt_chars", "read_chars",
         "input_tokens", "output_tokens", "allowed_tools", "tools",
@@ -92,6 +92,7 @@ class MeridianConfig:
     rating_pass: bool = False
     explain_pass: bool = False
     completeness_pass: bool = False
+    examples_pass: bool = True
     owner_brief_pass: bool = True
     appraisal: bool = True
     research_skip: str = "ask"
@@ -622,6 +623,9 @@ def parse_config(text: str, where: str, *, resolve_tokens: bool = False) -> Meri
     completeness_pass = table.get("completeness_pass", False)
     if not isinstance(completeness_pass, bool):
         raise ConfigError("[agents] completeness_pass: true or false is required")
+    examples_pass = table.get("examples_pass", True)
+    if not isinstance(examples_pass, bool):
+        raise ConfigError("[agents] examples_pass: true or false is required")
     owner_brief_pass = table.get("owner_brief_pass", True)
     if not isinstance(owner_brief_pass, bool):
         raise ConfigError("[agents] owner_brief_pass: true or false is required")
@@ -668,6 +672,7 @@ def parse_config(text: str, where: str, *, resolve_tokens: bool = False) -> Meri
         rating_pass,
         explain_pass,
         completeness_pass,
+        examples_pass,
         owner_brief_pass,
         appraisal,
         research_skip,

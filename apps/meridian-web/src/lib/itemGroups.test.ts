@@ -19,6 +19,7 @@ function item(over: Partial<ItemOut> = {}): ItemOut {
     can_defer: false,
     created_at: "2026-11-30T00:00:00Z",
     explanation: null,
+    example: null,
     gates: false,
     origin: null,
     owner_replied: false,

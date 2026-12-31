@@ -15,6 +15,7 @@ export type ViewItem = {
   reply_authors: string[];
   created_at: string;
   explanation?: { plain: string } | null;
+  example?: { when: string; then: string } | null;
 };
 
 /** A decided Design Decision: its item id, its block, and its text fields. */
@@ -54,10 +55,19 @@ export function firstSentence(text: string): string {
   return end ? flat.slice(0, end.index + 1) : flat;
 }
 
-/** The line the view shows for an item: the first sentence of its note. Readable-items'
+/** The line the view shows for an item: the case of a surprising example, else the first sentence of its note. Readable-items'
  * "In plain words" goes first here once items carry an explanation (§3.1). */
 export function waitingLine(item: ViewItem): string {
+  if (item.example)
+    return `Example: ${item.example.when} → ${item.example.then}`;
   return firstSentence(item.explanation?.plain || item.text);
+}
+
+/** Why the last review made no surprising examples (`reason`), and what to do; null when its
+ * session did not fail. */
+export function examplesNote(reason: string | null): string | null {
+  if (reason === null) return null;
+  return `The examples were not made: ${reason.replace(/\.$/, "")}. Press Review to try again.`;
 }
 
 /** The open items that gate ratification, then the other open questions (§3.1). */

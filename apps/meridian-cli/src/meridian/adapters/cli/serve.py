@@ -165,6 +165,7 @@ def _runner_settings(config: MeridianConfig) -> RunnerSettings:
         rating_pass=config.rating_pass,
         explain_pass=config.explain_pass,
         completeness_pass=config.completeness_pass,
+        examples_pass=config.examples_pass,
         owner_brief_pass=config.owner_brief_pass,
         appraisal=config.appraisal,
         research_skip=config.research_skip,

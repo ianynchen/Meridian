@@ -403,6 +403,12 @@ A question before a costly or one-way act (the build of the work queue, a scan, 
 - **Focus:** the border turns `accent` and the outline sits on the border.
 - **Choice:** a check box or a radio button is in one line with its text, in `ink` at weight 400.
 
+### Surprising example
+
+An item of an FRD in "Waiting on you" and in the Items list (MERIDIAN-295), the same block in both: "Example" with the id of the requirement, the quote, then Given, When and Then in two columns (3.5rem for the term, also on a phone), and "Why look at it". Under it the question "Is this what you want?" (600) with three default buttons: "Correct"; "Change it" after its choices; "Not useful" after its reason.
+- **Off:** a button that is off has its reason as its title. When the text changed, or a run works, the reason is also a line above the question, and it is the accessible description of "Correct" and "Change it".
+- **Closed:** the case stays, and the state with its reason is in the place of the question.
+
 ### Tables
 
 Full column width. Each row has a `line` rule under it; the head has a `line-strong` rule and small muted text. Cells align to the top and to the left, with no ground and no vertical rules.

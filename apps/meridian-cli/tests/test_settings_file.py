@@ -234,6 +234,17 @@ async def test_a_save_writes_the_settings_of_an_improvement(path: Path) -> None:
     assert "improve_rounds" not in text  # a default that nobody changed stays out of the file
 
 
+async def test_a_save_turns_the_examples_off(path: Path) -> None:
+    applied = Applied()
+    e = await edits(path)
+    assert e.agents.examples_pass is True
+    e.agents.examples_pass = False
+    out = await SettingsFile(path, applied).save(e)
+    assert out.agents.examples_pass is False
+    assert [c.examples_pass for c in applied] == [False]
+    assert "examples_pass = false" in path.read_text(encoding="utf-8")
+
+
 async def test_a_limit_takes_three_states(path: Path) -> None:
     async def save_tool_calls(value: int | str | None) -> str:
         e = await edits(path)

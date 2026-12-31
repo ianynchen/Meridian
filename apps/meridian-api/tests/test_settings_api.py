@@ -25,6 +25,7 @@ SWITCHES = SwitchesBody(
     rating_pass=False,
     explain_pass=False,
     completeness_pass=True,
+    examples_pass=True,
     owner_brief_pass=False,
     appraisal=True,
     delete_transcripts=False,

@@ -464,6 +464,17 @@ def test_owner_brief_pass_defaults_to_true_and_reads_false(tmp_path: Path) -> No
         load(tmp_path, '[agents]\nowner_brief_pass = "yes"\n' + one)
 
 
+def test_examples_pass_defaults_to_true_and_reads_false(tmp_path: Path) -> None:
+    """On by default (MERIDIAN-295); `false` turns it off."""
+    assert load(tmp_path, ONE).examples_pass is True
+    assert load(tmp_path, "[agents]\nexamples_pass = false\n" + ONE).examples_pass is False
+    for wrong in ('"yes"', "1"):
+        with pytest.raises(
+            ConfigError, match=r"\[agents\] examples_pass: true or false is required"
+        ):
+            load(tmp_path, f"[agents]\nexamples_pass = {wrong}\n" + ONE)
+
+
 def test_appraisal_defaults_to_true_and_reads_false(tmp_path: Path) -> None:
     """On by default: without data there is no improvement (MERIDIAN-256)."""
     one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
@@ -652,7 +663,7 @@ def test_the_example_file_loads(tmp_path: Path) -> None:
     # the switches and the two sizes in the example are the defaults: a copy changes nothing
     plain = load(tmp_path, ONE)
     for key in ("web_lookups", "delete_transcripts", "consistency_pass", "rating_pass",
-                "explain_pass", "completeness_pass", "owner_brief_pass", "appraisal",
+                "explain_pass", "completeness_pass", "examples_pass", "owner_brief_pass", "appraisal",
                 "prompt_chars", "read_chars", "portal_origin"):  # fmt: skip
         assert getattr(cfg, key) == getattr(plain, key), key
     for key in CONFIG_LIMIT_KEYS:
@@ -689,7 +700,7 @@ def test_the_example_file_names_each_setting_that_the_code_knows(tmp_path: Path)
         assert f"[agents.types.{kind}]" in text, f"the example does not show the type {kind}"
     for key in (*CONFIG_LIMIT_KEYS, "prompt_chars", "read_chars", "web_lookups",
                 "delete_transcripts", "consistency_pass", "rating_pass", "explain_pass",
-                "completeness_pass", "owner_brief_pass", "appraisal", "portal_origin",
+                "completeness_pass", "examples_pass", "owner_brief_pass", "appraisal", "portal_origin",
                 "api_key_file", "ref"):  # fmt: skip
         assert re.search(rf"^{key} = ", text, re.MULTILINE), f"the example does not set {key}"
     assert "[[sources]]" in text

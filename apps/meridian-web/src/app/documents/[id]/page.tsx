@@ -45,6 +45,7 @@ import {
   coverageGroups,
   decidedDecisions,
   decisionOrigins,
+  examplesNote,
   firstSentence,
   firstToAnswer,
   sortByOrigin,
@@ -53,6 +54,7 @@ import {
 } from "@/lib/whatNeedsYou";
 import { ProjectCrumb, useProject } from "../ProjectCrumb";
 import { DecisionActs } from "./DecisionActs";
+import { ExampleItem } from "./ExampleItem";
 import { FlowDiagram } from "./FlowDiagram";
 import {
   type Act,
@@ -952,6 +954,11 @@ export default function DocumentPage() {
     : running
       ? "Wait for the agent's run to finish."
       : undefined;
+  // The note asks for a review: not while a run works, and not after the approval.
+  const noExamples =
+    running || detail.state === "ratified"
+      ? null
+      : examplesNote(detail.examples_failed);
   const briefNotes = ownerBriefNotes(
     detail.owner_brief?.revision_seq ?? null,
     detail.revision?.seq ?? null,
@@ -1042,6 +1049,7 @@ export default function DocumentPage() {
         <section>
           <h2>What needs you</h2>
           <h3>Waiting on you</h3>
+          {noExamples && <p>{noExamples}</p>}
           {waiting.length === 0 ? (
             <p>Nothing gates ratification, and no question is open.</p>
           ) : (
@@ -1886,23 +1894,41 @@ export default function DocumentPage() {
             <div key={section}>
               <h3>{section}</h3>
               <ul>
-                {items.map((item) => (
-                  <ItemRow
-                    key={item.id}
-                    item={item}
-                    api={api}
-                    act={act}
-                    busy={running || busy}
-                    childType={detail.child_type ?? undefined}
-                    reviewHref={
-                      project
-                        ? `/projects/${project.id}/plans#${PART}`
-                        : undefined
-                    }
-                    answerWhy={answerWhy}
-                    landed={landed === `item-${item.id}`}
-                  />
-                ))}
+                {items.map((item) =>
+                  item.example ? (
+                    <li
+                      key={item.id}
+                      id={`item-${item.id}`}
+                      className={
+                        landed === `item-${item.id}` ? "landed" : undefined
+                      }
+                    >
+                      <ExampleItem
+                        item={item}
+                        api={api}
+                        act={act}
+                        busy={running || busy}
+                        answerWhy={answerWhy}
+                      />
+                    </li>
+                  ) : (
+                    <ItemRow
+                      key={item.id}
+                      item={item}
+                      api={api}
+                      act={act}
+                      busy={running || busy}
+                      childType={detail.child_type ?? undefined}
+                      reviewHref={
+                        project
+                          ? `/projects/${project.id}/plans#${PART}`
+                          : undefined
+                      }
+                      answerWhy={answerWhy}
+                      landed={landed === `item-${item.id}`}
+                    />
+                  ),
+                )}
               </ul>
             </div>
           ))}
