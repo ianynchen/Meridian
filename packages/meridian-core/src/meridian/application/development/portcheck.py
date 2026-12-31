@@ -5,19 +5,28 @@ import asyncio
 import re
 from urllib.parse import urlsplit
 
-_URL = re.compile(r"""https?://[^\s'"`;|&()<>]+""", re.IGNORECASE)
+#: A value that the shell gives to a variable: the command does not call an address in it.
+_VALUE = re.compile(
+    r"""(?<![^\s;&|('"`])[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s;&|()<>'"`])*""",
+)
+#: A whole address, or a local one with a port and no scheme, which `curl` accepts too.
+_URL = re.compile(
+    r"""https?://[^\s'"`;|&()<>]+"""
+    r"""|(?<![\w./:@-])(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d+(?![\w$])""",
+    re.IGNORECASE,
+)
 _LOCAL = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 _DEFAULT = {"http": 80, "https": 443}
 _SECONDS = 1.0
 
 
 def local_ports(command: str) -> list[int]:
-    """The port of each address of this machine in `command`, each one time. An address whose port
-    is a variable of the shell gives none."""
+    """The port of each address of this machine that `command` calls, each one time. An address
+    whose port is a variable of the shell gives none."""
     found = []
-    for text in _URL.findall(command):
+    for text in _URL.findall(_VALUE.sub(" ", command)):
         try:
-            url = urlsplit(text)
+            url = urlsplit(text if "://" in text else f"http://{text}")
             port = url.port or _DEFAULT[url.scheme]
         except ValueError:  # `$PORT`, or no address
             continue
