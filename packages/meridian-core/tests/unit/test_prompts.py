@@ -783,6 +783,22 @@ def test_the_check_proposal_says_how_a_start_command_ends_and_what_it_must_not_u
     assert "`command`, `start_command`, `has_ci`, `why` and `unsure`" in " ".join(first.split())
 
 
+def test_the_start_command_has_the_rules_of_the_sandbox_one_order_and_a_whole_example() -> None:
+    text = " ".join(prompts.check_propose_system().split())
+    start = text[text.index("## The start command") : text.index("## Has CI")]
+    # `in_clone` runs both commands in the same sandbox
+    assert "The sandbox rules of the check command apply here too" in start
+    assert "`--disable-sandbox` to `swift build` and `swift run`" in start
+    order = ["install and build", "`docker compose up --wait`", "the database steps", "the app in"]
+    places = [start.index(x, start.index("keep this order")) for x in order]
+    assert places == sorted(places)
+    # the exit code stays that of the step: a loop that ends with `sleep` would hide the error
+    assert "`(npm run migrate || (sleep 10 && npm run migrate))`" in start
+    assert "needs a real key at start, give the start command all the same" in start
+    example = start[start.index("Example, a Compose app") :]
+    assert "Give `docker compose up --build --wait && curl -fsS " in example
+
+
 # The gate runs a plan check as it is, and the coder cannot change the plan. The reviewers' `run` tool
 # starts the same sandbox (MERIDIAN-278).
 @pytest.mark.parametrize(
