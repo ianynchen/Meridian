@@ -25,10 +25,8 @@ from meridian.application.docmodel.work_orders import (
     usable_checks,
 )
 from meridian.domain.authoring import StoredContent
+from meridian.domain.authoring.model import ITEM_META
 from meridian.domain.docmodel import Declaration, Item
-
-#: Fields that a save sets: not the owner's text.
-_SAVED = frozenset({"block_id", "authored_by"})
 
 _RULES = """\
 - Build test first: write a failing test, see it fail, then write the code.
@@ -139,7 +137,7 @@ def brief_parts(
     own = {  # the fields that hold text, without the tier
         k: v
         for k, v in work_order.items()
-        if k not in TIER_FIELDS | _SAVED and v not in (None, "", [], ())
+        if k not in TIER_FIELDS.union(ITEM_META) and v not in (None, "", [], ())
     }
     integration = system_scenarios_id(plan_type) is not None
     make = _integration_parts if integration else _component_parts
@@ -323,7 +321,7 @@ def _items(
             if isinstance(item_id := values.get("id"), str):
                 found[item_id] = (
                     section.item,
-                    {k: v for k, v in values.items() if k not in _SAVED},
+                    {k: v for k, v in values.items() if k not in ITEM_META},
                 )
     return found
 

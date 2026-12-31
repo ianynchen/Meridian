@@ -15,6 +15,7 @@ from meridian.application.development.ports import (
 from meridian.application.development.report import in_clone
 from meridian.application.docmodel.integration import system_scenarios_id
 from meridian.application.docmodel.work_orders import with_ids
+from meridian.domain.authoring.model import ITEM_META
 from meridian.domain.docmodel import Declaration
 
 
@@ -34,7 +35,7 @@ class Link:
         return "\n".join(
             f"{k}: {', '.join(map(str, v)) if isinstance(v, list | tuple) else v}"
             for k, v in self.item.items()
-            if v not in (None, "", [], ())
+            if k not in ITEM_META and v not in (None, "", [], ())
         )
 
     @property
@@ -73,13 +74,15 @@ async def links_of(
         if before is not None and merged.merged_at >= before:
             continue
         if merged.tests and (held := await holder(merged.plan_id)) is not None:
-            places.update({(held, str(t.get("scenario"))): t for t in merged.tests})
+            places.update(
+                {(held, str(t.get("scenario"))): _in_repo(t, merged.run_id) for t in merged.tests}
+            )
         for found in merged.places:  # after `tests`: the check of the run saw the newer place
             if found.get("result") not in ("proves", "no_test"):
                 continue
             key = UUID(str(found["document_id"])), str(found["scenario"])
             if found["result"] == "proves":
-                places[key] = found
+                places[key] = _in_repo(found, merged.run_id)
             else:
                 places.pop(key, None)
 
@@ -95,11 +98,15 @@ async def links_of(
         if scenario not in items:
             continue
         path, name, command = (str(place.get(k) or "") for k in ("path", "name", "command"))
-        # shortcut: an absolute path of the old clone never matches a changed file; strip the
-        # clone's root here when a report has one.
-        path = in_clone(path, ()) or path
         links.append(Link(document_id, title, scenario, items[scenario], path, name, command))
     return links
+
+
+def _in_repo(place: Mapping[str, object], run_id: UUID) -> Mapping[str, object]:
+    """`place` with its `path` relative to the root of the repo. An agent can give a path of the
+    clone of its run, under any form of the work folder (a symlink): see `Workspaces.folder`."""
+    path = str(place.get("path") or "").split(f"/runs/{run_id}/repo/", 1)[-1]
+    return {**place, "path": in_clone(path, ()) or path}
 
 
 async def _ratified(

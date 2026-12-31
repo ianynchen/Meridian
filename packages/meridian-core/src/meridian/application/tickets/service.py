@@ -45,6 +45,7 @@ from meridian.application.trackers import (
     parse_issues_link,
 )
 from meridian.domain.authoring import StoredContent
+from meridian.domain.authoring.model import ITEM_META
 
 logger = logging.getLogger(__name__)
 
@@ -56,8 +57,6 @@ REBUILD_IN_RUN = "Tickets are being made: rebuild after the run"
 _NEW = "new"
 #: The fields of a work order that its ticket shows.
 _GOAL, _BUILDS, _PROOF = "goal", "builds", "proof"
-#: The fields of a stored item that a save sets.
-_SAVED = frozenset({"block_id", "authored_by"})
 
 
 class TicketsRefused(Exception):
@@ -168,7 +167,7 @@ def _item(content: StoredContent, wo: str) -> Mapping[str, object]:
 def _bare(item: Mapping[str, object]) -> dict[str, object]:
     """The item without the fields that a save sets (not the owner's text) and the tier, which
     its ticket does not show."""
-    return {k: v for k, v in item.items() if k not in _SAVED | TIER_FIELDS}
+    return {k: v for k, v in item.items() if k not in TIER_FIELDS.union(ITEM_META)}
 
 
 def _differs(before: Mapping[str, object], after: Mapping[str, object]) -> bool:

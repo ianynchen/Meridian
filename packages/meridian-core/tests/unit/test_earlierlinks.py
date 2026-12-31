@@ -1,11 +1,13 @@
 """The links from the scenarios of earlier runs to their tests (MERIDIAN-294): the rules."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
+
+import pytest
 
 from meridian.application.development.earlierlinks import Link, links_of, touched
 from meridian.application.development.ports import MergedTests
@@ -81,8 +83,37 @@ async def test_a_link_has_the_scenario_and_the_place_of_its_test() -> None:
     assert (link.document_id, link.title, link.scenario) == (low, "Title of low-level-tdd", "IS-PAY-03")  # fmt: skip
     assert (link.path, link.name, link.item) == ("tests/test_pay.py", "test_cap", CAP_500)
     assert link.command == "pytest ./tests/test_pay.py::test_cap"
-    assert "expected: A refund above $500 is refused." in link.text.splitlines()
     assert len(link.text_sha) == 12
+
+
+async def test_the_text_leaves_out_the_fields_that_a_save_sets() -> None:
+    texts = []
+    for who in ("agent", "operator"):
+        world = World()
+        _, plan = world.low({**CAP_500, "block_id": "b-1", "authored_by": who})
+        world.run(plan, entry())
+        [link] = await world.links()
+        texts.append((link.text, link.text_sha))
+    assert texts[0] == texts[1]
+    assert texts[0][0] == (
+        "id: IS-PAY-03\nname: Refund cap\nexpected: A refund above $500 is refused."
+    )
+
+
+@pytest.mark.parametrize("root", ["/tmp/work", "/private/tmp/work"])
+async def test_an_absolute_path_of_the_old_clone_matches_a_changed_file(root: str) -> None:
+    world = World()
+    low, plan = world.low(CAP_500, {"id": "IS-PAY-04"})
+    world.run(plan, entry(), entry("IS-PAY-04"))
+    first, run_id = world.merged[0], world.merged[0].run_id
+    clone = f"{root}/runs/{run_id}/repo"
+    moved = {**entry("IS-PAY-04", path=f"{clone}/tests/b.py"), "document_id": str(low), "result": "proves"}  # fmt: skip
+    world.merged[0] = replace(first, tests=[entry(path=f"{clone}/./tests/a.py")], places=[moved])
+    links = await world.links()
+    assert [link.path for link in touched(links, {"tests/a.py", "tests/b.py"})] == [
+        "tests/a.py",
+        "tests/b.py",
+    ]
 
 
 async def test_the_newest_run_wins_and_a_report_without_a_command_gives_an_empty_one() -> None:

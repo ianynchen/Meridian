@@ -24,7 +24,8 @@ from meridian.domain.docmodel import Normalization
 from meridian.domain.docmodel.content import DocumentContent, NarrativeBlock
 
 _FROZEN = ConfigDict(frozen=True, extra="forbid")
-_ITEM_META = ("block_id", "authored_by")
+#: The fields of an item that a save sets; they are not part of its text.
+ITEM_META = ("block_id", "authored_by")
 _RAW_KEYS = frozenset({"id", "block_id", "authored_by"})
 
 
@@ -58,7 +59,7 @@ class StoredContent(BaseModel):
             for index, item in enumerate(items, 1):
                 if not isinstance(item, Mapping):
                     continue
-                for key in _ITEM_META:
+                for key in ITEM_META:
                     if not isinstance(item.get(key), str):
                         raise ValueError(  # noqa: TRY004 - pydantic wraps ValueError only
                             f"structured {section!r} item #{index} needs a string {key}"
