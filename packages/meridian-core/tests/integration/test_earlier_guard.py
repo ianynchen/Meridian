@@ -4,7 +4,7 @@ that the fake sandbox runs them for real."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -94,7 +94,7 @@ class Shop:
 
     async def linked(
         self, plan: UUID, scenario: str, path: str = TEST, command: str = CAP,
-        moved: str | None = None,
+        moved: str | None = None, merged: datetime | None = None,
     ) -> None:  # fmt: skip
         """A merged run of the repo with the test of this scenario; `moved`: its place then."""
         n = len(await self.store.merged_tests(self.repo))
@@ -112,7 +112,7 @@ class Shop:
             ))  # fmt: skip
         assert await self.store.change_run(
             run.id, "waiting", "merged", NewEvent("meridian", "merged"),
-            report={"tests": [place]}, merged_at=datetime(2026, 1, 1 + n, tzinfo=UTC),
+            report={"tests": [place]}, merged_at=merged or datetime(2026, 1, 1 + n, tzinfo=UTC),
         )  # fmt: skip
 
     async def scenario(self, low: UUID) -> dict[str, Any]:
@@ -333,6 +333,18 @@ async def test_a_moved_test_is_checked_at_its_new_place(pay: Shop) -> None:
     assert (run.state, await pay.results()) == ("stopped", [["other_rule"]]), run.error
 
 
+async def test_a_test_that_merged_after_the_start_of_the_run_is_not_an_earlier_one(
+    pay: Shop,
+) -> None:
+    [plan] = await pay.service.children_of(pay.ready.low[C2])
+    scenario = (await pay.scenario(pay.ready.low[C2]))["id"]
+    later = datetime.now(UTC) + timedelta(days=1)
+    await pay.linked(plan.id, scenario, "tests/test_later.py", merged=later)
+    pay.said = other_rule()
+    run = await pay.start(works(RAISED, TEST))
+    assert (run.state, await pay.results()) == ("stopped", [["other_rule"]]), run.error
+
+
 async def test_a_deleted_test_is_a_finding_that_closes_when_another_file_has_the_test(
     pay: Shop,
 ) -> None:
@@ -340,7 +352,7 @@ async def test_a_deleted_test_is_a_finding_that_closes_when_another_file_has_the
 
     def said(ask: Ask) -> Said:
         there = (ask.clone / new).exists()
-        return gives("proves", path=new)(ask) if there else gives("no_test")(ask)
+        return gives("proves", path=str(ask.clone / new))(ask) if there else gives("no_test")(ask)
 
     pay.said = said
 
@@ -360,6 +372,9 @@ async def test_a_deleted_test_is_a_finding_that_closes_when_another_file_has_the
     assert (run.state, run.rounds_pre) == ("pr_open", 1), run.error
     assert [(f.state, f.severity) for f in await pay.found()] == [("fixed", "important")]
     assert await pay.results() == [["no_test"], ["proves"]]
+    events = await pay.store.dev_events(run.id)
+    last: Any = [e for e in events if e.kind == "earlier_tests"][-1].detail["results"]
+    assert last[0]["path"] == new  # an agent can give the full path in its clone
 
 
 async def test_a_dispute_about_a_lost_test_goes_to_the_owner_on_the_pull_request(pay: Shop) -> None:
