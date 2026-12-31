@@ -1835,14 +1835,16 @@ profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
   checks of a repo. The development stage runs it on the base commit before the first session of a
   work order, and again in the gate after the coding. After a scan, one agent
   turn (`check-propose`) reads the README, the CI workflows, `CLAUDE.md`, `AGENTS.md`, the
-  Makefile, `pyproject.toml` and `package.json`, and proposes the command. Each repo shows one
+  Makefile, `pyproject.toml`, `package.json`, and the Compose file and the `Dockerfile` at the root, and proposes the
+  command. It also proposes the optional start command (see "The start check after each wave"). Each repo shows one
   state: "confirm the check command" (a proposal waits), "set the check command" (no proposal,
   or it failed; the reason is under the tag), "proposing the check command" (the turn runs;
   the page reads on) and "check command confirmed". Press "Check command" to edit the line
   and to tick whether the repo has CI on pull requests, then "Confirm". Only you confirm a
   command. A later proposal never changes it: the page shows "The last scan proposes" with
   "Use it". A new repo URL clears the command and the proposal. A scan with the same check
-  files makes no new turn, except after an error.
+  files makes no new turn, except after an error, or when the stored proposal is from before the start command
+  (MERIDIAN-293). When that new turn fails, its error takes the place of the old proposal until a later scan.
   - **A limit:** a repo gets a proposal only with a scan, and Scan is off while every repo is
     current. A repo that was current before this version, and a repo whose proposal failed,
     get a proposal at the next scan after main moves. Until then, type the command yourself.
@@ -2172,13 +2174,14 @@ When Docker is not there or does not answer in 5 seconds, a run gets only the lo
 no Docker". Meridian keeps this answer for 30 seconds.
 
 **When it acts.** The switch goes on only when no run works, else the save is refused with "Docker and local services can go on
-only when no run works. Pause development of each TDD, wait for the runs, then save again." You can switch it off at any time. Each
-next command of a check, a gate or a reviewer, and each next session, then runs without it. A coding session that is open keeps its
+only when no run works. Pause development of each TDD, wait for the runs, then save again." A start check counts as a run here.
+You can switch it off at any time. Each next command of a check, a gate or a reviewer, and each next session, then runs without it. A coding session that is open keeps its
 access until it ends.
 
 **Containers of a run.** Each run has its own Compose project, `meridian-run-<run id>`. Meridian removes the containers, networks,
 volumes and built images of that project before the checks of a gate, before each command of the red proof or of the scenario step, before the planted bugs, when the run
-stops to work for any reason, and when `meridian serve` starts (for runs that a hard stop left). It does not touch another
+stops to work for any reason, and when `meridian serve` starts (for runs that a hard stop left). A start check has such a project too, with
+the id of the check, and Meridian removes it at the end of the check. It does not touch another
 project. An image that Compose built for the project (`build:` in the Compose file) goes too, so that old code never runs in
 the image of new code. A pulled image stays, because the next run uses it. The build cache of Docker also stays. To find
 the built images, Meridian needs the Docker program `buildx`, which Docker Desktop and OrbStack have: without it, one can stay
@@ -2382,6 +2385,94 @@ What you do with a red `main`:
   red in the gate.
 - Each work order starts later by the time of one check. When `main` is red, each work order of the wave
   that takes a slot fails with the same line.
+
+### The start check after each wave (MERIDIAN-293)
+
+Each pull request can be green alone, and the app that they make together does not start. Example: Orders and Billing merge in wave 1,
+and both use port 8080. So after each wave, also the last one, Meridian runs the **start command** of each repo in which a pull request
+of the wave was merged. It uses a new clone of the present `main`. The design is in
+`docs/superpowers/specs/2026-12-30-start-check-design.md`. (`main` here is the branch that the repo has in Systems.)
+
+- **Green:** the next wave starts by itself.
+- **Red:** the next wave does not start, and the project is not "done". You repair `main`.
+
+**The start command** is one optional shell line for each repo. A repo with none, for example a library, has no start check, and its
+waves go on as before. To set it, open the system's page, press "Check command" and fill "Start command (optional)". The agent turn that
+proposes the check command proposes this line too. It reads the Compose file and the `Dockerfile` at the root in addition. Press
+"Use it", then "Confirm". Only you confirm a line, and a later proposal never changes it. An empty field removes the line, and then
+nothing holds the next wave. A new repo URL clears it. The first check comes after the first merge after you confirmed the line.
+
+**How to write a line that ends by itself.** Exit 0 means "the app started". Each other exit code is red.
+
+- With Compose:
+  `docker compose up --build --wait && curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8080/health`
+- Without Compose:
+  `npm ci && npm run build && (npm start & curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:3000/)`
+
+The rules:
+
+- Start the app in the background (`&`), and put the app and the `curl` in one pair of parentheses. `npm start` alone never ends: the
+  check is then red at the time limit.
+- Do not stop the app in the line. Meridian stops its processes and removes the containers of its Compose project.
+- Keep `--retry-all-errors`. With `--retry-connrefused` in its place, `curl` on macOS can end with 0 after a 404, and a broken app looks
+  good.
+- `--retry 30 --retry-delay 1` waits about 30 seconds for the app. Give a slow app more. When the app can accept a call and never
+  answer, add `--max-time 10`: else `curl` waits until the time limit.
+- `--wait` alone does not see an app that has no health check in the Compose file. The `curl` sees it.
+- The clone has only the files that Git keeps: no `.env`, no installed package. Put these steps in the line.
+- The line gets no secret. An app that needs a real key at its start needs a development configuration in the repo.
+- Do not use `docker run`, `-p` or `--project-name`: Meridian does not remove such containers.
+
+**The switch.** Almost each app needs "Docker and local services in runs" (Settings page; see "Docker and local services in runs"). With
+it off, the app cannot open a port, and the reason of the red check ends with "Docker and local services in runs is off (Settings).".
+Only a Gradle or C# repo has local ports without the switch, and it has no Docker. While a start check runs, you cannot switch on this switch or the one for app tests.
+
+**How it runs.** In the sandbox (`srt`), with `allowed_domains`, the environment and the time limit of the verb `code` (60 minutes by
+default), as the check command on the base commit. One start check runs at a time, for all TDDs, and it takes no slot of the coding runs.
+While development is paused, no new check begins. At the end Meridian deletes the clone and removes the containers, networks, volumes and
+built images of the check. A pulled image and the build cache stay. When Meridian stops in the middle, it cleans up at its next start,
+and the check runs again.
+
+**What you see on the Plans page**, near "Start wave N", one line for each repo:
+
+| Line | "Start wave N" | What you do |
+|---|---|---|
+| Meridian starts shop on main | off: "Meridian starts shop on main first" | Wait |
+| shop starts on main (abc1234) | not held | Nothing |
+| shop does not start on main (abc1234): exit 1 | off: "shop does not start on main (abc1234)" | See below |
+| shop: continued without the start check | not held | Nothing |
+
+The Projects page names a red check as the next step: "Repair main: shop does not start".
+
+**What you do with a red check.** Open "Output". It has the last 40 lines of the command, then the last 40 lines of each container of the
+check, also of a container that stopped.
+
+1. The line itself is wrong, for example a wrong port or path (`curl: (22)` with a 404): correct the start command on the system's page.
+   For a host that is not in `allowed_domains`, add it in `meridian.toml` and start `meridian serve` again. When the switch is off, switch
+   it on.
+2. The app is broken: repair `main` in the repo yourself. No agent does it.
+3. Press **"Check again"**. It takes the present `main` and the present start command. While development is paused it is off.
+
+**"Continue without the check"** asks first. Then the next wave can start on a `main` that does not start. It is valid until the next merge
+in that repo: the check then comes back after that wave. The row keeps who pressed it.
+
+**"The pull request of WO-… is not merged or closed yet"** at "Start wave N": the ticket is done, but Meridian does not know the end of
+its pull request. After a merge this goes away by itself at the next poll. When you closed the ticket by hand, merge or close the pull
+request too.
+
+**Known limits.**
+
+- **Another program uses the port.** Example: your own copy of the shop runs on port 8080. Then the `curl` can get its answer from your copy,
+  and the check is green for an app that did not start. When the other program does not answer well, the check is red for a good app. So
+  stop the programs on the ports of your start commands. A coding run of another TDD can use the same port too: "Check again" repairs that.
+- An app that starts and stops some seconds later is green. The start command decides how long it looks.
+- Two TDDs that change the same repo have a start check each, of the same `main`.
+- A container that writes a folder into the clone can make a good app red, with a Git error. Put that folder in `.gitignore`.
+- A pull request that you merge on GitHub while the Plans page is open: the line of its start check can need a reload of the page.
+- In the last wave, a ticket that you closed by hand while its pull request is open: the project shows "done" until the pull request ends.
+- The proposal does not read `compose.override.yaml`. When only that file has the ports, the proposed line has no `curl`. Add it.
+- When the clock of the database is wrong, for example in a Docker machine after a sleep, a check can run two times, or a merge in that
+  time gets no check.
 
 ### The review, the fix loop and the gate
 
@@ -3174,6 +3265,7 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
                                      and the Maven local repository
 ```
 
+- A start check has a clone too, `<work_dir>/runs/<id of the check>`. Meridian deletes it at the end of the check.
 - The bare clone fetches only the base branch of the repo, from its URL. The run's clone is
   made from it with `--no-hardlinks`. So the agent never writes into a file that the bare clone
   shares.
@@ -3386,7 +3478,7 @@ Each address is optional. Both get the same trace id, so to go from one to the o
 the trace id. The id is also in `agent_session.trace_id` and in the log lines. In LangFuse, the
 session is the PRD: it has the traces of all runs below that PRD.
 
-One trace is one run on a document, or one pass of a coding run (the coding, the review loop, a PR
+Each start check is one trace too, "start check". One trace is one run on a document, or one pass of a coding run (the coding, the review loop, a PR
 review, a fix of the PR). The passes of one coding run have the same `meridian.run.id`.
 
 ### What each address gets
@@ -3468,6 +3560,8 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `meridian.planted_bugs` | How many planted bugs do the tests of a coding run catch? | `meridian.language`, `meridian.result` (`caught`, `not_caught`, `no_test`: no test runs the line) |
 | `meridian.planted_bugs.steps` | In how many gates did the step that plants bugs end, and why not? | `meridian.language`, `meridian.result` (`done`, or the reason: `checks`, `baseline`, `no_tests`, `tool`, `report`, `time`, `runner`) |
 | `meridian.planted_bugs.duration` | How long does the step take? A step that failing checks stop before its start has none | `meridian.language` |
+| `meridian.start_checks` | How many start checks are green and how many are red? | `meridian.result` (`passed`, `red`) |
+| `meridian.start_checks.duration` | How long does a start check take? | None |
 | `meridian.prompt.info` (always 1) | Which version of each prompt is in use? | `gen_ai.prompt.name` (the file without `.md`), `meridian.prompt.version`, `meridian.prompt.hash` |
 | `system.cpu.utilization` | Is the processor of the machine at its limit? | `state`: `idle`, `user`, `system`; `cpu`: the number of the core |
 | `system.memory.usage` (bytes), `system.memory.utilization` (a part of 1) | Is the memory of the machine at its limit? | `state`: `used`, `free` |
@@ -3813,6 +3907,10 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
 - `test_integration_run_live.py` has two tests of an integration work order. The first calls no model: the scenario step in `srt` with
   a real PostgreSQL in Docker (`MERIDIAN_RUN_SANDBOX_LIVE=1`). The second goes from the start to an open pull request with real agents:
   Orders gives dollars, Billing reads cents, and the test agent finds it (`MERIDIAN_RUN_AGENT_LIVE=1`). Both need Docker.
+- `test_start_check_live.py` starts a small HTTP app as a start check does, in `srt`, without Docker and with Compose: green, 404, a
+  container that stops, a port that is in use, the switch off. After each check nothing is left (`MERIDIAN_RUN_SANDBOX_LIVE=1`, no model,
+  30 seconds). With `MERIDIAN_RUN_AGENT_LIVE=1` an agent proposes the start command of three small repos, and Meridian runs it
+  (three sessions, 1 minute). Both need Docker and the image `pgvector/pgvector:pg18`. Add `-s` to read the proposals.
 - `test_app_session_live.py` proves that a real coder (Sonnet) builds and tests an iPhone app with only what its prompt says. It
   needs the tools of the test above. It stops after 3600 seconds. Add `-s` to read each tool call of the coder.
 - `test_traces_live.py` proves that a real describe run writes the row of its session (tokens, cost,
