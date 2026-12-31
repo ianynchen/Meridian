@@ -23,6 +23,8 @@ type Actions = {
   busy: boolean;
   // Why nothing can change the text now (a run works, an edit is open); undefined when it can.
   answerWhy?: string;
+  // "Correct" or "Not useful" closed the example: the page keeps it in view.
+  onAnswered: (itemId: string) => void;
 };
 
 const OUT_OF_DATE = "The text changed after this example. Press Review.";
@@ -104,6 +106,7 @@ export function ExampleForm({
   reason,
   setReason,
   ids,
+  onAnswered,
 }: Actions & {
   example: Example;
   state: ChoiceState;
@@ -113,8 +116,8 @@ export function ExampleForm({
   ids: string;
 }) {
   const path = { params: { path: { item_id: item.id } } };
-  // Why the two answers that change the text are off.
-  const why = example.current ? answerWhy : OUT_OF_DATE;
+  // Why the two answers that change the text are off. `answerWhy` is first: Review is off too.
+  const why = answerWhy ?? (example.current ? undefined : OUT_OF_DATE);
   const whyId = why ? `${ids}-why` : undefined;
   const reply = choiceReply(
     [example.proposal],
@@ -132,7 +135,10 @@ export function ExampleForm({
         title={why}
         aria-describedby={whyId}
         onClick={() =>
-          void act(() => api.POST("/items/{item_id}/accept", path))
+          void act(
+            () => api.POST("/items/{item_id}/accept", path),
+            () => onAnswered(item.id),
+          )
         }
       >
         Correct
@@ -177,7 +183,7 @@ export function ExampleForm({
         Change it
       </button>
       <label>
-        Reason
+        Reason why it is not useful
         <input value={reason} onChange={(e) => setReason(e.target.value)} />
       </label>
       <button
@@ -193,7 +199,10 @@ export function ExampleForm({
                 ...path,
                 body: { reason, fix_in_child: false },
               }),
-            () => setReason(""),
+            () => {
+              setReason("");
+              onAnswered(item.id);
+            },
           )
         }
       >

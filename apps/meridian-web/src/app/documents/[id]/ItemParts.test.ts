@@ -45,6 +45,7 @@ function fold(item: Item, answerWhy?: string, openAtStart = false): string {
       busy: false,
       answerWhy,
       openAtStart,
+      onAnswered: () => {},
     }),
   );
 }

@@ -40,6 +40,7 @@ import { claimGroups, RESEARCH } from "@/lib/research";
 import { keepsPolling, runStatusText } from "@/lib/runStatus";
 import { PART, REVIEW_WORDS } from "@/lib/systemReview";
 import {
+  answeredNote,
   citedParentDecisions,
   clarificationDecisions,
   coverageGroups,
@@ -586,13 +587,20 @@ export default function DocumentPage() {
   // open its section once. A link from the Plans page names an item (a design gap): show it
   // in the Items list, also when it is closed.
   const [hashShown, setHashShown] = useState(false);
-  const [shownItem, setShownItem] = useState<string | null>(null);
+  const [shownItems, setShownItems] = useState<string[]>([]);
+  // The example that the owner answered last. It is closed now, but it stays in the Items
+  // list until a reload, and "Waiting on you" says what became of it.
+  const [answered, setAnswered] = useState<string | null>(null);
+  function onAnswered(itemId: string) {
+    setAnswered(itemId);
+    setShownItems((prev) => [...prev, itemId]);
+  }
   useEffect(() => {
     if (!detail || hashShown) return;
     setHashShown(true);
     const item = /^#item-(.+)$/.exec(window.location.hash)?.[1];
     if (item && detail.items.some((i) => i.id === item)) {
-      setShownItem(item);
+      setShownItems([item]);
       setLanded(`item-${item}`);
       requestAnimationFrame(() =>
         document.getElementById(`item-${item}`)?.scrollIntoView(),
@@ -665,7 +673,7 @@ export default function DocumentPage() {
         detail.children,
       )
     : new Set<string>();
-  const groups = openItemGroups(detail.items, shownItem);
+  const groups = openItemGroups(detail.items, shownItems);
 
   function startEdit(b: Block, sec: Section) {
     const fields = b.fields ?? {};
@@ -954,6 +962,7 @@ export default function DocumentPage() {
     : running
       ? "Wait for the agent's run to finish."
       : undefined;
+  const result = answeredNote(detail.items, answered);
   // The note asks for a review: not while a run works, and not after the approval.
   const noExamples =
     running || detail.state === "ratified"
@@ -1049,6 +1058,8 @@ export default function DocumentPage() {
         <section>
           <h2>What needs you</h2>
           <h3>Waiting on you</h3>
+          {/* always there, so that a screen reader reads a new text in it */}
+          <div role="status">{result && <p style={PRE}>{result}</p>}</div>
           {noExamples && <p>{noExamples}</p>}
           {waiting.length === 0 ? (
             <p>Nothing gates ratification, and no question is open.</p>
@@ -1063,6 +1074,7 @@ export default function DocumentPage() {
                     act={act}
                     busy={running || busy}
                     answerWhy={answerWhy}
+                    onAnswered={onAnswered}
                     openAtStart={i.id === firstToAnswer(waiting)}
                   />
                 </li>
@@ -1909,6 +1921,7 @@ export default function DocumentPage() {
                         act={act}
                         busy={running || busy}
                         answerWhy={answerWhy}
+                        onAnswered={onAnswered}
                       />
                     </li>
                   ) : (

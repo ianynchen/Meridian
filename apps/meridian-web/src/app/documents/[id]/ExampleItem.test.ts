@@ -100,6 +100,7 @@ function form(
     choose: (a) => steps.push(a),
     reason,
     setReason: (r) => steps.push(r),
+    onAnswered: (id) => steps.push(`answered ${id}`),
     ids: "x",
   });
   const buttons = new Map<string, { disabled?: boolean; title?: string }>();
@@ -143,6 +144,11 @@ describe("the three answers to an example", () => {
     const f = form(ITEM);
     await f.press("Correct");
     expect(f.calls).toEqual([["accept", undefined]]);
+    expect(f.steps).toEqual([`answered ${ITEM.id}`]);
+
+    const refused = form(ITEM, { fails: ["accept"] });
+    await refused.press("Correct");
+    expect(refused.steps).toEqual([]);
   });
 
   it("Change it sends the proposal as the reply, then asks for the edit", async () => {
@@ -194,7 +200,7 @@ describe("the three answers to an example", () => {
     expect(f.calls).toEqual([
       ["reject", { reason: "Nobody does this.", fix_in_child: false }],
     ]);
-    expect(f.steps).toEqual([""]);
+    expect(f.steps).toEqual(["", `answered ${ITEM.id}`]);
   });
 });
 
@@ -243,6 +249,15 @@ describe("a button that is off says why", () => {
     });
   });
 
+  it("out of date while a run works: Review is off too, so the line is to wait", () => {
+    const answerWhy = "Wait for the agent's run to finish.";
+    expect(off(form(OLD, { busy: true, answerWhy }))).toEqual({
+      Correct: answerWhy,
+      "Change it": answerWhy,
+      "Not useful": answerWhy,
+    });
+  });
+
   it("while a block is open for an edit: the two that change the text", () => {
     const answerWhy = "Save or cancel the open edit first.";
     expect(
@@ -256,7 +271,12 @@ describe("a button that is off says why", () => {
 });
 
 describe("ExampleItem", () => {
-  const actions = { api: {} as Api, act: async () => {}, busy: false };
+  const actions = {
+    api: {} as Api,
+    act: async () => {},
+    busy: false,
+    onAnswered: () => {},
+  };
   const html = (item: Item) =>
     renderToStaticMarkup(createElement(ExampleItem, { item, ...actions }));
 
@@ -267,6 +287,7 @@ describe("ExampleItem", () => {
     expect(shown).toContain("Is this what you want?");
     expect(shown.match(/type="radio"/g)).toHaveLength(2); // the proposal and Other
     expect(shown).not.toContain(OUT_OF_DATE);
+    expect(shown).toContain("Reason why it is not useful<input");
   });
 
   it("has no reply box, no check box for the agent and no Defer", () => {

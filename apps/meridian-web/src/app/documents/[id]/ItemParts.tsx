@@ -277,8 +277,13 @@ export function ItemText({
 export function WaitingFold({
   line,
   openAtStart = false,
+  onAnswered,
   ...actions
-}: Actions & { line: string; openAtStart?: boolean }) {
+}: Actions & {
+  line: string;
+  openAtStart?: boolean;
+  onAnswered: (itemId: string) => void;
+}) {
   const { item } = actions;
   const [open, setOpen] = useState(openAtStart);
   return (
@@ -287,7 +292,7 @@ export function WaitingFold({
         {item.severity ?? item.kind}: {line}
       </summary>
       {item.example ? (
-        <ExampleItem {...actions} />
+        <ExampleItem {...actions} onAnswered={onAnswered} />
       ) : (
         <>
           <ItemText item={item} />

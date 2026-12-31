@@ -444,6 +444,7 @@ li > details:last-of-type {
 }
 
 li > details > summary {
+  overflow-wrap: anywhere;
   padding: 0.15rem 0;
 }
 
@@ -546,6 +547,12 @@ details[id] {
 
 .example > .fields dt {
   margin-top: 0;
+}
+
+/* The words of the documents, the agent and the owner: a long word wraps, a line stays. */
+.example > p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .example > .question {
