@@ -1,6 +1,6 @@
 # Problems outside the task (MERIDIAN-296, MERIDIAN-181)
 
-Status: draft, waits for the owner's approval.
+Status: approved by the owner, 2026-12-31.
 
 ## Intent
 
