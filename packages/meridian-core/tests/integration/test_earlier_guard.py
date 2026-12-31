@@ -488,6 +488,26 @@ async def test_a_kept_scenario_needs_the_product_too(pay: Shop) -> None:
     assert len(pay.judged) == 2  # code reads the result of the old test
 
 
+async def test_a_later_round_cannot_break_a_kept_scenario_again(pay: Shop) -> None:
+    """The round changes only the product, after the old test was held."""
+    pay.said = other_rule()
+    await pay.start(works(RAISED, TEST))
+    await pay.reply("No, $500 is the limit.")
+
+    async def one_finding(ask: Ask) -> dict[str, object] | None:
+        return {"spec": [], "findings": [important(ask)]} if ask.kind == "review" else None
+
+    pay.engine.reviews[W1] = one_finding
+
+    async def script(t: Turn) -> EngineTurn:
+        breaks = t.session.schema is FIX_SCHEMA and "The owner answered" not in t.prompt
+        return await works({PAY: product(1000)} if breaks else OLD, TEST)(t)
+
+    run = await pay.again(script)
+    assert (run.state, run.rounds_pre, pay.rule(run)) == ("pr_open", 2, "cap = 500"), run.error
+    assert await pay.results() == [["other_rule"], ["held"], ["fails"], ["held"]]
+
+
 async def test_a_test_that_is_back_and_fails_is_a_finding_that_the_coder_can_dispute(
     pay: Shop,
 ) -> None:
