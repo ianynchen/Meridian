@@ -18,11 +18,13 @@ OLD_TEST_SECONDS = 600.0
 
 @dataclass(frozen=True)
 class OldTest:
-    """`held`, or why not: `output` is the cleaned end of the old test's output, or one line."""
+    """`held`, or why not: `output` is the cleaned end of the old test's output, or one line.
+    `ran`: the command ran to its end."""
 
     link: Link
     held: bool
     output: str
+    ran: bool
 
 
 def _only_adds(old: str, new: str) -> bool:
@@ -58,6 +60,24 @@ def _times(text: str, form: str) -> int:
     """How often `text` has `form`, not in a comment line and not in a longer word."""
     code = (x for x in text.splitlines() if not x.lstrip().startswith(("#", "//", "/*", "*")))
     return sum(len(re.findall(rf"(?<!\w){re.escape(form)}(?!\w)", line)) for line in code)
+
+
+async def run_tests(
+    links: Sequence[Link], *, call: Call, deadline: float, fresh: Fresh = nothing
+) -> list[OldTest]:
+    """The test of each link on the code that the clone has now; the same command runs one time. A
+    `TimeoutError` at `deadline` goes up. `fresh`: see `red_proof`."""
+    ran: dict[str, tuple[int, str] | None] = {}
+    for command in dict.fromkeys(link.command for link in links):
+        ran[command] = await on_other_code(command, OLD_TEST_SECONDS, call, deadline, fresh)
+
+    def result(link: Link) -> OldTest:
+        if (done := ran[link.command]) is None:
+            return OldTest(link, False, "The test did not end in 10 minutes.", False)
+        code, tail = done
+        return OldTest(link, not code, f"exit {code}\n{tail}".rstrip("\n") if code else "", True)
+
+    return [result(link) for link in links]
 
 
 async def old_tests(
@@ -103,19 +123,13 @@ async def old_tests(
 
     reasons = [no_run(link) for link in links]
     runnable = [link for link, reason in zip(links, reasons, strict=True) if reason is None]
-    ran: dict[str, tuple[int, str] | None] = {}
+    ran: list[OldTest] = []
     if runnable:
         paths = {link.path for link in runnable}
         async with workspaces.old_code(run, base, head, lambda p: p not in paths):
-            for command in dict.fromkeys(link.command for link in runnable):
-                ran[command] = await on_other_code(command, OLD_TEST_SECONDS, call, deadline, fresh)
-
-    def result(link: Link, reason: str | None) -> OldTest:
-        if reason is not None:
-            return OldTest(link, False, reason)
-        if (done := ran[link.command]) is None:
-            return OldTest(link, False, "The old test did not end in 10 minutes.")
-        code, tail = done
-        return OldTest(link, not code, f"exit {code}\n{tail}".rstrip("\n") if code else "")
-
-    return [result(link, reason) for link, reason in zip(links, reasons, strict=True)]
+            ran = await run_tests(runnable, call=call, deadline=deadline, fresh=fresh)
+    results = iter(ran)
+    return [
+        next(results) if reason is None else OldTest(link, False, reason, False)
+        for link, reason in zip(links, reasons, strict=True)
+    ]

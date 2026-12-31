@@ -1,10 +1,10 @@
 """The guard for the tests of earlier scenarios (MERIDIAN-294), at a head of a run: the links that
-the change touches or whose problem is not solved, their old tests on the new code, then the judge
-for each one that is not `held`. The loop before the pull request and the rounds after it write what it gives."""
+the change touches or whose problem is not solved, their old tests on the new code, the judge for
+each one that is not `held`, then the tests that the judge named. The loop before the pull request and the rounds after it write what it gives."""
 
 import asyncio
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, cast
@@ -17,7 +17,7 @@ from meridian.application.development.earlier_metrics import earlier_ended
 from meridian.application.development.earlierback import (
     Failing,
     failing_finding,
-    new_rule_right,
+    kept,
     unsettled,
 )
 from meridian.application.development.earlierjudge import Asked, EarlierJudge, Judged
@@ -32,7 +32,7 @@ from meridian.application.development.earlierrules import (
     result_entry,
 )
 from meridian.application.development.gate import run_sandbox
-from meridian.application.development.oldtests import OldTest, old_tests
+from meridian.application.development.oldtests import OldTest, old_tests, run_tests
 from meridian.application.development.ports import (
     DevelopmentDocuments,
     DevelopmentStore,
@@ -41,6 +41,7 @@ from meridian.application.development.ports import (
     NewEvent,
     NewFinding,
 )
+from meridian.application.development.redproof import Call, Fresh
 from meridian.application.development.report import clean, in_clone
 from meridian.application.development.reviewers import make_judge
 from meridian.application.development.reviewsession import ReviewFailed
@@ -55,7 +56,7 @@ type _Key = tuple[UUID, str]  # the document and the scenario
 @dataclass(frozen=True)
 class Checked:
     """What a check gives. The texts of `findings` and `question` are clean. `cases`: each scenario
-    that the judge got, for a caller that cannot stop on `question`; the `name` and the `command` of
+    that the judge got and that is not `fails`, for a caller that cannot stop on `question`; the `name` and the `command` of
     a judged test and the place of its `link` are raw there, and also in `event`, because a later
     run uses them. Clean a `name` before it goes into a text. `event`: None when the run never
     touched a link."""
@@ -106,13 +107,11 @@ class EarlierGuard:
         old = await self._old_tests(run, links, base, head)
         hide = hide_of(self._ws.folder(run.id))
         seen = [r for e in checks for r in _results(e)]
-        failing = {}
-        for o in old:
-            link, answer = o.link, answers.get(_key(o.link))
-            if o.held or link.path in changed or not o.output.startswith("exit "):
-                continue  # a test that did not run says nothing about the product
-            if not new_rule_right(seen, link):
-                failing[_key(link)] = Failing(link, clean_output(o.output, hide), answer)
+        # the old test is back, and it ran: when it is red, the product is wrong
+        red = {_key(o.link): o for o in old if o.ran and not o.held and o.link.path not in changed}
+        failing = {
+            k: o for k, o in red.items() if k not in answers or kept(seen, o.link, answers[k])
+        }
         left = [o for o in old if not o.held and _key(o.link) not in failing]
         found = await self._known(run, left, answers, last, head)
         ask = [o for o in left if _key(o.link) not in found]
@@ -130,16 +129,30 @@ class EarlierGuard:
             k: Case(j, _said(why.get(j.link.path, []), j.link.name), answers.get(k))
             for k, j in found.items()
         }
+        # the judge read the answer now: `keep` counts more than its result
+        failing |= {k: red[k] for k, c in cases.items() if k in red and c.judged.owner == "keep"}
+        named = [
+            c.judged for k, c in cases.items()
+            if c.judged.result == "proves" and c.judged.owner != "new_rule" and k not in failing
+        ]  # fmt: skip
+        failing |= {
+            _key(o.link): o for o in await self._named_tests(run, named, head) if not o.held
+        }
         blobs = await self._blobs(run, head, [p for j in found.values() for p in _paths(j)])
         results = []
         for o in old:
             case = cases.get(_key(o.link))
             files = {p: blobs[p] for p in _paths(case.judged)} if case else {}
-            result = case.judged.result if case else "held" if o.held else "fails"
+            result: str = case.judged.result if case else "held"
+            if _key(o.link) in failing:
+                result = "fails"
             results.append(result_entry(o.link, result, files, case))
         earlier_ended([str(r["result"]) for r in results])
-        ordered = [cases[_key(o.link)] for o in left]
-        found_now = [*findings_of(ordered), *map(failing_finding, failing.values())]
+        ordered = [cases[k] for o in left if (k := _key(o.link)) not in failing]
+        found_now = findings_of(ordered) + [
+            failing_finding(Failing(o.link, clean_output(o.output, hide), answers.get(k)))
+            for k, o in failing.items()
+        ]
         question = question_of(ordered)
         return Checked(
             [replace(f, scenario=clean_output(f.scenario, hide)) for f in found_now],
@@ -150,18 +163,44 @@ class EarlierGuard:
     async def _old_tests(
         self, run: DevRunRow, links: Sequence[Link], base: str, head: str
     ) -> list[OldTest]:
+        return await self._sandboxed(
+            run,
+            lambda call, deadline, fresh: old_tests(
+                run, self._ws, links, base=base, head=head, call=call, deadline=deadline,
+                fresh=fresh,
+            ),
+        )  # fmt: skip
+
+    async def _named_tests(
+        self, run: DevRunRow, proved: Sequence[Judged], head: str
+    ) -> list[OldTest]:
+        """The test that the judge named for each scenario, on the product at the head: the judge
+        says what a test expects, not that it passes."""
+        if not proved:
+            return []
+        # shortcut: a command that runs no test and exits 0 passes. To know it, read the count of
+        # the tests in the output of each test tool.
+        links = [replace(j.link, path=j.path, name=j.name, command=j.command) for j in proved]
+        async with self._ws.lent(run, head):
+            return await self._sandboxed(
+                run,
+                lambda call, deadline, fresh: run_tests(
+                    links, call=call, deadline=deadline, fresh=fresh
+                ),
+            )
+
+    async def _sandboxed(
+        self, run: DevRunRow, step: Callable[[Call, float, Fresh], Awaitable[list[OldTest]]]
+    ) -> list[OldTest]:
         """Under the time cap of the verb `code`, as the scenario step."""
         job = self._job
         cap = limits_for(job.limits, VERB).time_cap_seconds
         deadline = asyncio.get_running_loop().time() + (cap or NO_CAP)
+        call = await run_sandbox(
+            run, self._ws, job.settings, deadline, access=lambda: job.access(run.id)
+        )
         try:
-            return await old_tests(
-                run, self._ws, links, base=base, head=head,
-                call=await run_sandbox(
-                    run, self._ws, job.settings, deadline, access=lambda: job.access(run.id)
-                ),
-                deadline=deadline, fresh=lambda: job.clean(run.id),
-            )  # fmt: skip
+            return await step(call, deadline, lambda: job.clean(run.id))
         finally:
             await job.clean(run.id)  # the last command left the services of other code
 

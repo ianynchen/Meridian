@@ -95,7 +95,7 @@ async def test_a_new_test_in_the_same_file_is_held(
 ) -> None:
     run = await changed(ws, origin, {PATH: f"{TESTS}\n\ndef test_small():\n    assert 1\n"})
     one = link()
-    assert await step(ws, run, one) == [OldTest(one, True, "")]
+    assert await step(ws, run, one) == [OldTest(one, True, "", True)]
     assert at_head(ws, run)
 
 
@@ -109,7 +109,7 @@ async def test_a_changed_limit_is_not_held_and_gives_the_output(
     run = await changed(ws, origin, change)
     [result] = await step(ws, run, link())
     assert not result.held
-    assert result.output.startswith("exit 1\n") and "refused(600)" in result.output
+    assert result.ran and result.output.startswith("exit 1\n") and "refused(600)" in result.output
     assert at_head(ws, run)
     assert "refused(1100)" in (ws.folder(run.id).repo / PATH).read_text()
 
@@ -140,7 +140,7 @@ async def test_a_test_that_is_gone_starts_no_command(
 ) -> None:
     run = await changed(ws, origin, change, delete)
     one = link()
-    assert await step(ws, run, one, call=no_command) == [OldTest(one, False, line)]
+    assert await step(ws, run, one, call=no_command) == [OldTest(one, False, line, False)]
 
 
 async def test_links_that_go_to_the_judge_without_a_command(
@@ -240,7 +240,7 @@ async def test_a_go_table_test_with_one_more_case_is_held(
     )
     run = await changed(ws, origin, {"a_test.go": new}, base={"a_test.go": old})
     one = link("a_test.go", "TestR/not_readable", "run it")
-    assert await step(ws, run, one, call=green) == [OldTest(one, True, "")]
+    assert await step(ws, run, one, call=green) == [OldTest(one, True, "", True)]
 
 
 async def test_a_deleted_test_with_the_same_title_in_another_group_is_not_held(
@@ -250,7 +250,7 @@ async def test_a_deleted_test_with_the_same_title_in_another_group_is_not_held(
     base = {TS: group.format("refunds") + group.format("payouts")}
     run = await changed(ws, origin, {TS: group.format("payouts")}, base=base)
     one = link(TS, "refunds > refuses above the limit", "run it")
-    assert await step(ws, run, one, call=no_command) == [OldTest(one, False, NOT_IN_FILE)]
+    assert await step(ws, run, one, call=no_command) == [OldTest(one, False, NOT_IN_FILE, False)]
 
 
 @pytest.mark.parametrize(
@@ -274,7 +274,7 @@ async def test_a_deleted_test_is_not_held_by_a_short_part_of_its_title(
     group = "TestR/" if path.endswith(".go") else "refunds > "
     name = group + (title.replace(" ", "_") if path.endswith(".go") else title)
     one = link(path, name, "run it")
-    assert await step(ws, run, one, call=no_command) == [OldTest(one, False, NOT_IN_FILE)]
+    assert await step(ws, run, one, call=no_command) == [OldTest(one, False, NOT_IN_FILE, False)]
 
 
 async def test_fresh_runs_before_each_command_and_each_path_is_read_once(
@@ -325,7 +325,8 @@ async def test_a_command_that_hangs_reaches_its_limit(
     began = time.monotonic()
     [result] = await step(ws, run, link(command="sleep 60"))
     assert time.monotonic() - began < 30
-    assert (result.held, result.output) == (False, "The old test did not end in 10 minutes.")
+    said = "The test did not end in 10 minutes."
+    assert result == OldTest(result.link, False, said, False)
     with pytest.raises(TimeoutError):  # the limit of the step is not the limit of the test
         await step(ws, run, link(command="sleep 60"), seconds=0.2)
     assert at_head(ws, run)

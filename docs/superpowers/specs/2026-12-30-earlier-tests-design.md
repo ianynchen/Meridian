@@ -82,7 +82,8 @@ For each link whose test file is changed or deleted in the run's own change:
 A link is also checked when its test file is as before, but the owner answered a question about the same text, or its last result was
 not `held` and not `proves`. When its old test is red then, the result is `fails` and there is no judge: the test is back, but the
 product does not pass it. The coder gets an Important finding with the output, and it can dispute it only when the owner did not
-answer. The finding closes when the old test passes.
+answer. The finding closes when the old test passes. Code never reads an answer of the owner: until the judge has read this same
+answer as `keep`, a red old test goes to the judge too, and with `new_rule` the run stops as in part 5.
 
 Some languages keep tests in the product file (Rust: `src/*.rs`). The old file would then bring the old product code back, and the
 result would mean nothing. When the file is not a test file by Meridian's rule for that language, the scenario goes directly to the
@@ -99,6 +100,9 @@ file, the output of part 3, and the reason of the coder, which is marked as a cl
 | `proves` | A test at the head still proves the text in force. The answer gives its `path`, `name` and `command` | Nothing. The place is the new link |
 | `other_rule` | A test at the head expects something that the text does not permit. The answer quotes the text and the test | A question to the owner (part 5) |
 | `no_test` | No test at the head proves the scenario | An Important finding for the coder: "The change removed the test of IS-PAY-03" |
+
+For each `proves`, code then runs the `command` at the head, as in part 3, also when the answer is used again: a red one is `fails`,
+because the test has the rule but the product does not pass it. A command that runs no test and exits 0 passes.
 
 Code checks the answer: one result for each scenario, a `path` that is a file at the head, and quotes that are in their texts. What
 is wrong is asked for one more time. If it is still wrong, the check gave no answer, and the run (or the round after the pull

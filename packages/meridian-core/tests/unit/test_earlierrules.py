@@ -14,7 +14,7 @@ from meridian.application.development.earlier_metrics import earlier_ended
 from meridian.application.development.earlierback import (
     Failing,
     failing_finding,
-    new_rule_right,
+    kept,
     unsettled,
 )
 from meridian.application.development.earlierjudge import Judged
@@ -112,6 +112,11 @@ def test_a_result_is_used_again_only_while_all_is_the_same() -> None:
     assert judged_again(held, link, {}, None, same_head=True) is None
     fails = result_entry(link, "fails", {})
     assert judged_again(fails, link, {}, None, same_head=True) is None
+    # the product failed the test that the judge named: the command runs again, not the judge
+    proves = case("proves")
+    red = result_entry(link, "fails", files, proves)
+    assert red["result"] == "fails"
+    assert judged_again(red, link, files, None, same_head=False) == proves.judged
     # a new file can hold the test now, and `files` does not name it
     lost = result_entry(link, "no_test", files, case("no_test"))
     assert judged_again(lost, link, files, None, same_head=False) is None
@@ -153,15 +158,17 @@ def test_a_link_is_checked_again_until_its_last_result_is_good() -> None:
         assert not unsettled(entries, case(document=OTHER).judged.link)
 
 
-def test_the_judge_said_that_an_answer_calls_the_new_rule_right() -> None:
+def test_only_an_answer_that_the_judge_read_keeps_the_rule() -> None:
     link = case().judged.link
     held = result_entry(link, "held", {})
     new, keep = (
         result_entry(link, "other_rule", {}, case("other_rule", owner))
         for owner in ("new_rule", "keep")
     )
-    assert new_rule_right([keep, new, held], link)
-    assert not new_rule_right([new, keep], link) and not new_rule_right([held], link)
+    assert kept([new, keep, held], link, "THE ANSWER")
+    assert not kept([keep, new], link, "THE ANSWER") and not kept([held], link, "THE ANSWER")
+    assert not kept([keep], link, "THE ANSWER\nThe new rule is right.")
+    assert not kept([keep], replace(link, item={"expected": "Another text."}), "THE ANSWER")
 
 
 def test_the_agent_of_an_integration_run_that_takes_the_finding() -> None:

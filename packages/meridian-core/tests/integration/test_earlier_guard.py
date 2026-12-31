@@ -362,7 +362,8 @@ async def test_a_deleted_test_is_a_finding_that_closes_when_another_file_has_the
 
     def said(ask: Ask) -> Said:
         there = (ask.clone / new).exists()
-        return gives("proves", path=str(ask.clone / new))(ask) if there else gives("no_test")(ask)
+        found = gives("proves", path=str(ask.clone / new), command=f"sh {new}")
+        return found(ask) if there else gives("no_test")(ask)
 
     pay.said = said
 
@@ -494,8 +495,12 @@ async def test_a_later_round_cannot_break_a_kept_scenario_again(pay: Shop) -> No
     await pay.start(works(RAISED, TEST))
     await pay.reply("No, $500 is the limit.")
 
+    pay.said = gives("proves", "keep")
+
     async def one_finding(ask: Ask) -> dict[str, object] | None:
-        return {"spec": [], "findings": [important(ask)]} if ask.kind == "review" else None
+        if ask.kind == "review":
+            return {"spec": [], "findings": [important(ask)]}
+        return await pay.judge(ask)
 
     pay.engine.reviews[W1] = one_finding
 
@@ -529,18 +534,107 @@ async def test_a_test_that_is_back_and_fails_is_a_finding_that_the_coder_can_dis
     assert len(pay.judged) == 1
 
 
+@pytest.mark.parametrize("read", [False, True])
 async def test_an_old_test_that_is_back_does_not_undo_a_rule_that_the_owner_called_right(
-    pay: Shop,
+    pay: Shop, read: bool
 ) -> None:
+    """`read`: the judge read an earlier answer of the owner."""
     pay.said = other_rule()
     await pay.start(works(RAISED, TEST))
     await pay.reply("The new rule is right.")
     pay.said = other_rule("new_rule")
-    await pay.again(works({}, TEST))
-    await pay.reply("I will correct it.")
+    if read:
+        await pay.again(works({}, TEST))
+        await pay.reply("I will correct it.")
     pay.said = other_rule("new_rule", "cap = 500")
     run = await pay.again(works({TEST: cap_test(500)}, TEST))
     assert (run.state, await pay.found()) == ("stopped", []), run.error
+    assert (await pay.question()).startswith("You said that the new rule is right.")
+    assert pay.rule(run) == "cap = 1000"
+
+
+@pytest.mark.parametrize("result", ["proves", "no_test"])
+async def test_the_judge_reads_the_answer_before_an_old_test_that_is_back_is_a_finding(
+    pay: Shop, result: str
+) -> None:
+    """The coder puts back only the test in its first session after the answer."""
+    pay.said = other_rule()
+    await pay.start(works(RAISED, TEST))
+    await pay.reply("No, $500 is the limit.")
+    pay.said = gives(result, "keep")
+    prompts = []
+
+    async def script(t: Turn) -> EngineTurn:
+        if t.session.schema is not FIX_SCHEMA:
+            return await works({TEST: cap_test(500)}, TEST)(t)
+        prompts.append(t.prompt)
+        again = {"src/more.py": "x = 1\n"} if len(prompts) == 1 else {PAY: product(500)}
+        return await works(again)(t)
+
+    run = await pay.again(script)
+    assert (run.state, run.rounds_pre, pay.rule(run)) == ("pr_open", 2, "cap = 500"), run.error
+    assert await pay.results() == [["other_rule"], ["fails"], ["fails"], ["held"]]
+    assert len(pay.judged) == 2  # the answer is known now
+    [found] = await pay.found()
+    assert (found.state, found.detail["refused"]) == ("fixed", True)
+    assert "The owner answered: No, $500 is the limit." in prompts[0]
+
+
+async def test_a_test_that_the_judge_names_must_pass_on_the_product(pay: Shop) -> None:
+    """The old test is back in a file with one more test, so the old test alone gives no result."""
+    pay.said = other_rule()
+    await pay.start(works(RAISED, TEST))
+    await pay.reply("No, $500 is the limit.")
+
+    def said(ask: Ask) -> Said:
+        back = "cap = 500" in (ask.clone / TEST).read_text()
+        return (gives("proves", "keep") if back else other_rule("keep"))(ask)
+
+    pay.said = said
+    prompts = []
+
+    async def script(t: Turn) -> EngineTurn:
+        if t.session.schema is not FIX_SCHEMA:
+            return answer(t.proof, changed_tests=changed(TEST))
+        prompts.append(t.prompt)
+        more = "test_fee() {\n  true\n}\n" + cap_test(500)
+        return await works({TEST: more} if len(prompts) == 1 else {PAY: product(500)}, TEST)(t)
+
+    run = await pay.again(script)
+    assert (run.state, run.rounds_pre, pay.rule(run)) == ("pr_open", 2, "cap = 500"), run.error
+    assert await pay.results() == [["other_rule"], ["other_rule"], ["fails"], ["held"]]
+    for part in ("the product does not pass it", "exit 1", "The owner answered: No, $500 is"):
+        assert part in prompts[1]
+    [found] = await pay.found()
+    assert (found.state, found.detail["refused"]) == ("fixed", True)
+
+
+async def test_a_test_that_is_known_runs_again_on_each_head(pay: Shop) -> None:
+    """A round breaks the product, and the test files stay."""
+    pay.said = gives("proves")
+
+    async def one_finding(ask: Ask) -> dict[str, object] | None:
+        if ask.kind == "review":
+            return {"spec": [], "findings": [important(ask)]}
+        return await pay.judge(ask)
+
+    pay.engine.reviews[W1] = one_finding
+    details = []
+
+    async def script(t: Turn) -> EngineTurn:
+        if t.session.schema is not FIX_SCHEMA:
+            files = {PAY: product(500, "limit"), TEST: cap_test(500, "limit")}
+            return await works(files, TEST)(t)
+        breaks = "the product does not pass it" not in t.prompt
+        details.extend(f.detail for f in await pay.found())
+        return await works({PAY: product(1000 if breaks else 500, "limit")})(t)
+
+    run = await pay.start(script)
+    assert (run.state, run.rounds_pre, pay.rule(run)) == ("pr_open", 2, "limit = 500"), run.error
+    assert await pay.results() == [["proves"], ["fails"], ["proves"]]
+    assert [f.state for f in await pay.found()] == ["fixed"]
+    assert len(details) == 1 and "refused" not in details[0]  # no answer: the coder can dispute it
+    assert len(pay.judged) == 1
 
 
 async def test_an_old_test_that_is_back_and_cannot_run_goes_to_the_judge(pay: Shop) -> None:
@@ -675,7 +769,7 @@ async def test_a_corrected_document_of_another_project_ends_the_question(pay: Sh
     with pytest.raises(DevelopmentRefused, match=f"^Ratify {title} first$"):
         await pay.again()
     await ratify(pay.service, pay.store, other)
-    pay.said = gives("proves", path=path)
+    pay.said = gives("proves", path=path, command="grep -q 'cap = 1000' src/pay.py")
     run = await pay.again(works({}, path))
     assert (run.state, await pay.results()) == ("pr_open", [["other_rule"], ["proves"]]), run.error
     prompt = pay.judged[-1].prompt

@@ -138,7 +138,7 @@ def _correct(case: Case) -> str:
     )
 
 
-def _sha(text: str | None) -> str | None:
+def sha_of(text: str | None) -> str | None:
     return None if text is None else hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
@@ -146,20 +146,21 @@ def result_entry(
     link: Link, result: str, files: Mapping[str, str | None], case: Case | None = None
 ) -> dict[str, object]:
     """One of `results` of the event. `files`: the blob ids at the head of the old test file and of
-    the one that the judge named. `case`: None for `held` and `fails`. The place is not cleaned: a later run
-    runs the command."""
+    the one that the judge named. `case`: None when the judge did not get the scenario. The entry
+    keeps the result of the judge when `result` is another one. The place is not cleaned: a later
+    run runs the command."""
     judged = case.judged if case else None
     place = judged or link
     entry: dict[str, object] = {
         "document_id": str(link.document_id), "scenario": link.scenario, "result": result,
         "path": place.path, "name": place.name, "command": place.command,
         "text_sha": link.text_sha, "files": dict(files),
-        "answer_sha": _sha(case.answer) if case else None, "note": judged.note if judged else "",
+        "answer_sha": sha_of(case.answer) if case else None, "note": judged.note if judged else "",
     }  # fmt: skip
     if judged:
         entry |= {
             "scenario_quote": judged.scenario_quote, "test_quote": judged.test_quote,
-            "owner": judged.owner,
+            "owner": judged.owner, "judged": judged.result,
         }  # fmt: skip
     return entry
 
@@ -171,11 +172,11 @@ def judged_again(
     """The answer of the judge in `entry`, while the text, the files and the answer of the owner are
     the same. `no_test` holds only at the same head: a file with another name can have the test
     now."""
-    result = entry["result"]
+    result = entry.get("judged", entry["result"])
     if result in ("held", "fails") or result == "no_test" and not same_head:
         return None
     if (entry["text_sha"], entry["files"], entry["answer_sha"]) != (
-        link.text_sha, dict(files), _sha(answer),
+        link.text_sha, dict(files), sha_of(answer),
     ):  # fmt: skip
         return None
     return Judged(

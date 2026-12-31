@@ -1,19 +1,20 @@
-"""An earlier scenario whose test file has its old text again (MERIDIAN-294): when it is checked
-again, and the finding when the product does not pass the old test. Pure: no store, no clone."""
+"""An earlier scenario whose test is right and whose product is not (MERIDIAN-294): when it is
+checked again, when the owner's answer counts, and the finding. Pure: no store, no clone."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from meridian.application.development.earlierlinks import Link
+from meridian.application.development.earlierrules import sha_of
 from meridian.application.development.ports import EARLIER_TEST, NewFinding
 
 
 @dataclass(frozen=True)
 class Failing:
-    link: Link
-    output: str  # the end of the output of the old test, clean
-    answer: str | None  # of the owner, about the same text
+    link: Link  # with the place of the test that ran
+    output: str  # the end of its output, clean
+    answer: str | None  # of the owner, who kept the scenario
 
 
 def _of(results: Sequence[Mapping[str, Any]], link: Link) -> list[Mapping[str, Any]]:
@@ -27,15 +28,16 @@ def unsettled(results: Sequence[Mapping[str, Any]], link: Link) -> bool:
     return any(r["result"] not in ("held", "proves") for r in _of(results, link))
 
 
-def new_rule_right(results: Sequence[Mapping[str, Any]], link: Link) -> bool:
-    """The judge last read in the owner's answers that the new rule is right, so no agent gets the
-    order to put the old one back. `results`: of all events, oldest first."""
-    read = [r["owner"] for r in _of(results, link) if r.get("owner")]
-    return read[-1:] == ["new_rule"]
+def kept(results: Sequence[Mapping[str, Any]], link: Link, answer: str) -> bool:
+    """The judge read in this same `answer` that the owner keeps the scenario. Code never reads an
+    answer: it can say that the new rule is right. `results`: of all events, oldest first."""
+    sha = sha_of(answer)
+    read = [r["owner"] for r in _of(results, link) if r.get("owner") and r["answer_sha"] == sha]
+    return read[-1:] == ["keep"]
 
 
 def failing_finding(failing: Failing) -> NewFinding:
-    """For the coder. `refused`: the owner answered, so the coder cannot dispute it."""
+    """For the coder. `refused`: the owner kept the scenario, so the coder cannot dispute it."""
     link = failing.link
     detail: dict[str, object] = {
         "document_id": str(link.document_id), "scenario": link.scenario, "result": "fails",
@@ -47,7 +49,7 @@ def failing_finding(failing: Failing) -> NewFinding:
         last = f"The owner answered: {failing.answer}\n{last}"
         detail["refused"] = True
     text = (
-        f"{first} It says:\n{link.text}\nThe earlier test {link.name} in {link.path} is back, but"
-        f" the product does not pass it:\n{failing.output}\n{last}"
+        f"{first} It says:\n{link.text}\nThe test {link.name} in {link.path} has this rule, but the"
+        f" product does not pass it:\n{failing.output}\n{last}"
     )
     return NewFinding(EARLIER_TEST, "important", text, path=link.path, detail=detail)
