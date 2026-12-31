@@ -22,8 +22,7 @@ from meridian.application.assistants.actions.content import (
 )
 from meridian.application.assistants.groups import Group, coherence_groups, groups_part
 from meridian.application.authoring import CALLS_CLASS, RESEARCH_SECTION, ChecksFailed
-from meridian.application.authoring.render import quotable_texts
-from meridian.application.authoring.service import quoted
+from meridian.application.authoring.render import quotable_texts, quoted
 from meridian.application.docmodel import item_graph
 from meridian.application.identity import agent
 from meridian.application.ports import ThreadMessageRow, ThreadRow

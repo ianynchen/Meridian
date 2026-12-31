@@ -7,7 +7,7 @@ follow the field layout `render_template` announces: id first (when the section'
 has an id pattern), then the declared fields, one line per item.
 """
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from typing import Literal
 
 from meridian.domain.authoring import StoredContent, canonical_form, normalize_markdown
@@ -65,6 +65,13 @@ def folded(text: object, rules: Normalization) -> str:
         return normalize_markdown(str(text or ""), rules).replace("`", "")
     except ValueError:
         return ""
+
+
+def quoted(quote: str, texts: Sequence[str], rules: Normalization) -> bool:
+    """Whether `quote`, `folded`, occurs in one of the normalized `texts`, backticks not
+    counted."""
+    normalized = folded(quote, rules)
+    return bool(normalized) and any(normalized in text.replace("`", "") for text in texts)
 
 
 def quotable_texts(declaration: Declaration, stored: StoredContent) -> list[str]:

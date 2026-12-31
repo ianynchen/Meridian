@@ -15,7 +15,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
-from meridian.application.authoring.service import quoted
+from meridian.application.authoring.render import quoted
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 

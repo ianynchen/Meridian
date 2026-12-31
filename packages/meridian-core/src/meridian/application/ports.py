@@ -237,6 +237,7 @@ class NewThread:
     anchor_meta: Json = None
     origin_document_id: UUID | None = None  # the descendant that raised it on this ancestor
     session_id: str | None = None  # the agent session that wrote it; None: code or a person
+    example: Json = None  # the parts of a surprising example (MERIDIAN-295)
 
 
 @dataclass(frozen=True)
@@ -260,6 +261,7 @@ class ThreadRow:
     origin_document_id: UUID | None = None  # the descendant that raised it (design-evidence §2)
     explanation: Json | None = None  # the explain session's four parts (readable-items §3.5)
     session_id: str | None = None  # the agent session that wrote it; None: code or a person
+    example: Json | None = None  # the parts of a surprising example (MERIDIAN-295)
 
 
 @dataclass(frozen=True)

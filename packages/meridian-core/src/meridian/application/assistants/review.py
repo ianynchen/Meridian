@@ -68,12 +68,11 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.authoring.content import item_anchor
-from meridian.application.authoring.render import folded, quotable_places, quotable_texts
+from meridian.application.authoring.render import folded, quotable_places, quotable_texts, quoted
 from meridian.application.authoring.service import (
     CALL_MARK,
     NOT_CHECKED,
     AuthoringService,
-    quoted,
 )
 from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.docmodel import (

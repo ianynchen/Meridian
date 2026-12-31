@@ -1,13 +1,17 @@
 """Save, edit, comment and settle against the real scratch store (document-storage §4, §5)."""
 
+import asyncio
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from binnacle_core import Actor
 from psycopg import sql
+from test_store_documents import prd
+from yoyo import get_backend, read_migrations
 
 from meridian.adapters.store import MeridianStore
+from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
 from meridian.application.authoring import (
     AuthoringService,
     BlockEdit,
@@ -17,7 +21,7 @@ from meridian.application.authoring import (
 )
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
-from meridian.application.ports import ProposalNotLive, StaleBase, ThreadNotFound
+from meridian.application.ports import NewThread, ProposalNotLive, StaleBase, ThreadNotFound
 from meridian.domain.authoring import (
     DeleteBlock,
     IllegalOp,
@@ -835,3 +839,49 @@ async def test_set_explanations_writes_each_threads_explanation_and_leaves_the_o
     got = {t.id: t.explanation for t in await service.threads(doc_id)}
     assert got == {first.id: explanation, other.id: None}
     assert [m.body for m in await service.thread_messages(doc_id)] == ["Who owns this?", "Why now?"]
+
+
+async def test_a_thread_keeps_its_example(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    example = {"requirement": "REQ-LIB-007", "read": {"b1": "h"}}
+    rows = await meridian_store.insert_threads(
+        [
+            NewThread(uuid4(), doc, "b1", "question", "blocking", "example", example=example),
+            NewThread(uuid4(), doc, "b2", "question", "blocking"),
+        ]
+    )
+    assert [r.example for r in rows] == [example, None]
+    found = await meridian_store.get_thread(rows[0].id)
+    assert found is not None
+    assert found.example == example
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0061_adds_the_example_column_and_rolls_back(
+    meridian_store: MeridianStore,
+) -> None:
+    def run(action: str) -> None:
+        backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0061-examples")
+        with backend.lock():
+            if action == "rollback":
+                backend.rollback_migrations(backend.to_rollback(last))
+            else:
+                backend.apply_migrations(backend.to_apply(last))
+
+    async def columns() -> int:
+        return len(
+            await query(
+                meridian_store,
+                "SELECT 1 FROM information_schema.columns WHERE table_schema = %s"
+                " AND table_name = 'thread' AND column_name = 'example'",
+                meridian_store.schema_name,
+            )
+        )
+
+    await meridian_store.create_document(prd())  # opens the pool
+    assert await columns() == 1
+    await asyncio.to_thread(run, "rollback")
+    assert await columns() == 0
+    await asyncio.to_thread(run, "apply")
+    assert await columns() == 1

@@ -42,8 +42,8 @@ from meridian.application.authoring.evidence import EvidenceService
 from meridian.application.authoring.plan_review import PlanReviewService, from_system_review
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.authoring.render import (
-    folded,
     quotable_texts,
+    quoted,
     render_markdown,
 )
 from meridian.application.authoring.research import (
@@ -3155,13 +3155,6 @@ def _text_problem(text: str) -> tuple[str, str] | None:
     if CONTROL_CHARS.search(text):
         return "door-control", "contains a control character (only tab and newline)"
     return None
-
-
-def quoted(quote: str, texts: Sequence[str], rules: Normalization) -> bool:
-    """Whether `quote`, `folded`, occurs in one of the normalized `texts`, backticks not
-    counted."""
-    normalized = folded(quote, rules)
-    return bool(normalized) and any(normalized in text.replace("`", "") for text in texts)
 
 
 def _forgery(text: str, *, owns_first_line: bool) -> str | None:
