@@ -85,13 +85,12 @@ async def links_of(
                 }
             )
         for found in merged.places:  # after `tests`: the check of the run saw the newer place
-            if found.get("result") not in ("proves", "no_test"):
-                continue
+            result = found.get("result")
             key = UUID(str(found["document_id"])), str(found["scenario"])
-            if found["result"] == "proves":
-                places[key] = _in_repo(found, merged.run_id), later
-            else:
+            if result == "no_test":
                 places.pop(key, None)
+            elif found.get("judged", result) in ("proves", "other_rule"):  # it named a test
+                places[key] = _in_repo(found, merged.run_id), later
 
     mine = await holder(run.plan_id)
     read: dict[UUID, tuple[str, dict[str, Mapping[str, object]]]] = {}

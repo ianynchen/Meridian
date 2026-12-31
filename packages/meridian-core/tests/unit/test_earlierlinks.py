@@ -196,6 +196,17 @@ async def test_a_link_knows_that_its_run_was_merged_after_the_start() -> None:
         assert link.later is later
 
 
+@pytest.mark.parametrize(("result", "judged"), [("other_rule", "other_rule"), ("fails", "proves"), ("fails", "other_rule")])  # fmt: skip
+async def test_the_test_that_the_judge_named_is_the_new_place(result: str, judged: str) -> None:
+    world = World()
+    low, plan = world.low()
+    world.run(plan, entry())
+    moved = {**entry(path="tests/new.py"), "document_id": str(low), "result": result, "judged": judged}  # fmt: skip
+    world.run(world.low()[1], day=2, places=[moved])
+    [link] = await world.links()
+    assert link.path == "tests/new.py"
+
+
 async def test_each_document_is_read_one_time() -> None:
     world = World()
     low, plan = world.low(CAP_500, {"id": "IS-PAY-04"})
