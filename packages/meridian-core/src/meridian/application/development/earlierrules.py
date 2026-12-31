@@ -33,13 +33,19 @@ class EarlierQuestion:
 def shown(link: Link) -> str:
     """The scenario for a person: its name and its own words. `Link.text` also has the ids and the
     references, for the judge."""
-    name = str(link.item.get("name") or "").rstrip(".")
     words = [
-        f"{key.capitalize()}: {link.item[key]}"
+        f"{key.capitalize()}: {_sentence(link.item[key])}"
         for key in ("given", "input", "steps", "expected")
         if link.item.get(key)
     ]
-    return "\n".join([f"{name}.", *words] if name else words)
+    name = link.item.get("name")
+    return "\n".join([_sentence(name), *words] if name else words)
+
+
+def _sentence(value: object) -> str:
+    """With its end: a question to the owner is one line."""
+    text = str(value).rstrip()
+    return text if text.endswith((".", "!", "?", ":")) else f"{text}."
 
 
 def _for_owner(case: Case) -> bool:

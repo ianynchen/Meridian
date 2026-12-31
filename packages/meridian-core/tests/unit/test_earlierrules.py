@@ -25,6 +25,7 @@ from meridian.application.development.earlierrules import (
     judged_again,
     question_of,
     result_entry,
+    shown,
     waiting_of,
 )
 from meridian.application.development.findings import finding_key
@@ -238,3 +239,14 @@ def test_each_check_counts_its_results_and_writes_one_line(
         "Earlier tests: 4 checked, 2 held, 1 fails, 1 other rule",
         "Earlier tests: 1 checked, 1 no answer",
     ]
+
+
+def test_each_field_of_the_shown_scenario_ends_as_a_sentence() -> None:
+    link = case().judged.link
+    item = {"name": "Is it refused?", "given": "A paid order", "input": "Refund $900!",
+            "steps": "Pay, then:", "expected": "It is refused. "}  # fmt: skip
+    assert shown(replace(link, item=item)).split("\n") == [
+        "Is it refused?", "Given: A paid order.", "Input: Refund $900!", "Steps: Pay, then:",
+        "Expected: It is refused.",
+    ]  # fmt: skip
+    assert shown(replace(link, item={"name": "Refund cap"})) == "Refund cap."
