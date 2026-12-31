@@ -433,6 +433,17 @@
           "has_ci": {
             "title": "Has Ci",
             "type": "boolean"
+          },
+          "start_command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Command"
           }
         },
         "required": [
@@ -450,6 +461,10 @@
           },
           "proposing": {
             "title": "Proposing",
+            "type": "boolean"
+          },
+          "start_other": {
+            "title": "Start Other",
             "type": "boolean"
           },
           "state": {
@@ -470,7 +485,8 @@
           "state",
           "tag",
           "other",
-          "proposing"
+          "proposing",
+          "start_other"
         ],
         "title": "CheckOut",
         "type": "object"
@@ -1637,6 +1653,13 @@
             ],
             "title": "Started From"
           },
+          "starts": {
+            "items": {
+              "$ref": "#/components/schemas/StartCheckOut"
+            },
+            "title": "Starts",
+            "type": "array"
+          },
           "waiting": {
             "title": "Waiting",
             "type": "integer"
@@ -1649,7 +1672,8 @@
           "running",
           "waiting",
           "parallel",
-          "runs"
+          "runs",
+          "starts"
         ],
         "title": "DevelopmentOut",
         "type": "object"
@@ -6656,6 +6680,17 @@
             ],
             "title": "Read Error"
           },
+          "start_command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Command"
+          },
           "state": {
             "enum": [
               "current",
@@ -6687,6 +6722,7 @@
           "check_proposed",
           "has_ci",
           "check_confirmed_at",
+          "start_command",
           "main_now",
           "read_error",
           "need",
@@ -6776,6 +6812,17 @@
             "title": "Name",
             "type": "string"
           },
+          "start_command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Command"
+          },
           "url": {
             "title": "Url",
             "type": "string"
@@ -6790,7 +6837,8 @@
           "check_command",
           "check_proposed",
           "has_ci",
-          "check_confirmed_at"
+          "check_confirmed_at",
+          "start_command"
         ],
         "title": "RepoRowOut",
         "type": "object"
@@ -7960,6 +8008,81 @@
           "why"
         ],
         "title": "StartButtonOut",
+        "type": "object"
+      },
+      "StartCheckOut": {
+        "description": "The last start check of a repo: the app of the repo is started on its branch.",
+        "properties": {
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "check_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Id"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "output": {
+            "title": "Output",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "repo_id": {
+            "format": "uuid",
+            "title": "Repo Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "due",
+              "waiting",
+              "running",
+              "passed",
+              "red",
+              "skipped",
+              "interrupted"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_id",
+          "repo",
+          "state",
+          "text",
+          "check_id",
+          "output",
+          "ended_at",
+          "branch"
+        ],
+        "title": "StartCheckOut",
         "type": "object"
       },
       "StartChildIn": {
@@ -12183,6 +12306,186 @@
           }
         },
         "summary": "Start a wave"
+      }
+    },
+    "/documents/{document_id}/development/start-checks/{check_id}/again": {
+      "post": {
+        "operationId": "check_start_again_documents__document_id__development_start_checks__check_id__again_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Start the app of a red start check again"
+      }
+    },
+    "/documents/{document_id}/development/start-checks/{check_id}/skip": {
+      "post": {
+        "operationId": "skip_start_documents__document_id__development_start_checks__check_id__skip_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Continue without a red start check"
       }
     },
     "/documents/{document_id}/development/work/{work_order}": {
@@ -17778,7 +18081,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Confirm a repo's check command",
+        "summary": "Confirm a repo's check and start commands",
         "tags": [
           "systems"
         ]

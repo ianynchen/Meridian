@@ -60,10 +60,11 @@ const lines = (value: unknown): string[] => [
   ),
 ];
 
-/** The last scan's proposal of a check command. Its fields are JSON that an agent wrote, so
+/** The last scan's proposal of a check command and a start command. Its fields are JSON that an agent wrote, so
  * each one is read only as the type it must have; an empty command is no command. */
 export function proposedCheck(repo: Repo): {
   command: string | null;
+  start: string | null;
   hasCi: boolean;
   why: string[];
   unsure: string[];
@@ -71,6 +72,7 @@ export function proposedCheck(repo: Repo): {
   const p = repo.check_proposed ?? {};
   return {
     command: lines(p.command)[0] ?? null,
+    start: lines(p.start_command)[0] ?? null,
     hasCi: p.has_ci === true,
     why: lines(p.why),
     unsure: lines(p.unsure),
@@ -90,6 +92,21 @@ export function checkLine(repo: Repo): {
     tag: repo.check.tag,
     other: repo.check.other ? proposed : null,
   };
+}
+
+/** A repo's start command, as `checkLine`; before the first confirmation the proposed one is in
+ * `command` only. */
+export function startLine(repo: Repo): {
+  command: string | null;
+  other: string | null;
+} {
+  const proposed = proposedCheck(repo).start;
+  return repo.check_confirmed_at === null
+    ? { command: repo.start_command ?? proposed, other: null }
+    : {
+        command: repo.start_command,
+        other: repo.check.start_other ? proposed : null,
+      };
 }
 
 /** The file name of an exported document: a module path's `/` would be cut by the browser. */

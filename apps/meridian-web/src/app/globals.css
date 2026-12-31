@@ -1507,6 +1507,54 @@ p.cycle-row > a {
   font-size: var(--step--1);
 }
 
+/* The start checks under the openers: a muted line for each repo; a red one waits on the owner. */
+.start-checks {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+}
+
+.start-checks li {
+  max-width: none;
+  margin: 0;
+}
+
+.start-checks li + li {
+  margin-top: 0.35rem;
+}
+
+.start-checks p[role="status"] {
+  max-width: var(--measure);
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.start-checks .red p[role="status"] {
+  color: var(--ink);
+}
+
+.start-checks .tag {
+  white-space: nowrap;
+}
+
+/* Room for the focus ring, clear of the line above it. */
+.start-checks summary {
+  width: fit-content;
+  margin-top: 0.25rem;
+}
+
+/* An app writes long lines: the box takes the column. All of it shows: the cause is in its last
+   lines. */
+.start-checks pre {
+  max-width: none;
+}
+
+.start-checks .tk-line {
+  margin-top: 0.35rem;
+}
+
 /* The status line under the openers: what a build did, a run's progress, what it made. */
 .tk-status {
   max-width: var(--measure);

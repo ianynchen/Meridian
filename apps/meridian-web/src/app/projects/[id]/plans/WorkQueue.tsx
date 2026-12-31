@@ -35,6 +35,7 @@ import {
   StartConfirm,
   useDevelopment,
 } from "./Development";
+import { StartChecks } from "./StartChecks";
 
 type ComponentsOut = components["schemas"]["ComponentsOut"];
 type Queue = components["schemas"]["QueueOut"];
@@ -497,6 +498,11 @@ export function WorkQueue({
   const [askStart, setAskStart] = useState(false);
   const startButton = useRef<HTMLButtonElement>(null);
   const startWhy = useId();
+  // the red start check whose question is open; a check that is no longer red closes it
+  const [askSkip, setAskSkip] = useState<string | null>(null);
+  const asked =
+    devView?.starts.find((s) => s.state === "red" && s.check_id === askSkip)
+      ?.check_id ?? null;
   const pauseButton = useRef<HTMLButtonElement>(null);
   const devStatus = useRef<HTMLParagraphElement>(null);
 
@@ -663,6 +669,22 @@ export function WorkQueue({
       focusAfter({ current: pressed }, !(await dev.again(r.run_id, skipCheck)));
   }
 
+  async function onCheckStart(
+    checkId: string,
+    press: "again" | "skip",
+    pressed: HTMLButtonElement | null = null,
+  ) {
+    const done = await dev.startCheck(checkId, press);
+    setAskSkip(null);
+    focusAfter({ current: pressed }, !done); // as "Start again"
+  }
+
+  function onCancelSkip() {
+    setAskSkip(null);
+    // the question took the place of its button: the one that comes back is a new element
+    setTimeout(() => document.getElementById(`skip-${asked}`)?.focus());
+  }
+
   if (queue === undefined)
     return <p className="lead">Reading the work queue…</p>;
   if (queue === "failed")
@@ -672,7 +694,7 @@ export function WorkQueue({
   const waiting = queue
     ? queue.waiting.reduce((n, g) => n + g.work_orders.length, 0)
     : 0;
-  const boxOpen = !!preview || askTickets || askStart;
+  const boxOpen = !!preview || askTickets || askStart || asked !== null;
   const startAt = devView?.start;
   const offReason = ticketsOff(view, !!queue, tickets === "failed");
   const notReady = readinessLine(
@@ -782,6 +804,18 @@ export function WorkQueue({
           busy={busy}
           onMake={onMakeTickets}
           onCancel={onCancelTickets}
+        />
+      )}
+      {devView && (
+        <StartChecks
+          view={devView}
+          asked={asked}
+          busy={busy}
+          off={boxOpen}
+          onAgain={(id, pressed) => onCheckStart(id, "again", pressed)}
+          onAsk={setAskSkip}
+          onSkip={(id) => onCheckStart(id, "skip")}
+          onCancel={onCancelSkip}
         />
       )}
       {/* always there, so a screen reader announces the text put in it */}

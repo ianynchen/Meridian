@@ -2,6 +2,7 @@ import type { components } from "./generated/api";
 
 type View = components["schemas"]["DevelopmentOut"];
 type Row = components["schemas"]["DevelopmentRunOut"];
+type Start = components["schemas"]["StartCheckOut"];
 type Queue = components["schemas"]["QueueOut"];
 type Entry = components["schemas"]["QueueEntryOut"];
 
@@ -65,9 +66,30 @@ export const POLLED = new Set([
 ]);
 
 /** The page reads the view again while a run codes, waits, is reviewed, fixes, is in the gate or
- * is in the PR review, the review brief or the check against the decisions. */
+ * is in the PR review, the review brief or the check against the decisions, and while a start check
+ * is due, waits or runs. */
 export function polls(v: View | null): boolean {
-  return !!v?.runs.some((r) => POLLED.has(r.state ?? ""));
+  return (
+    !!v?.runs.some((r) => POLLED.has(r.state ?? "")) ||
+    !!v?.starts.some((s) => begins(s) || s.state === "running")
+  );
+}
+
+/** Meridian has not begun the check yet; it begins none while development is paused. */
+const begins = (s: Start) => s.state === "due" || s.state === "waiting";
+
+/** The line of a start check: the API's; one that a pause holds says what the owner must press. */
+export function startText(s: Start, paused: boolean): string {
+  return paused && begins(s)
+    ? `${s.text} after you press Resume development`
+    : s.text;
+}
+
+/** What follows when the owner continues without the start check. */
+export function skipLine(v: View, s: Start): string {
+  return v.start.wave === null
+    ? `No wave is left to start. The work ends on a ${s.branch} that does not start.`
+    : `The next wave starts on a ${s.branch} that does not start.`;
 }
 
 /** The waves table gets its Development column when a run exists. */

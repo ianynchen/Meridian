@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 
 export type Field = {
   name: string;
@@ -15,6 +15,8 @@ export type Field = {
   check?: boolean;
   /** A select of these choices; `value` is the one chosen at open. */
   options?: { value: string; label: string }[];
+  /** A read-only row under the field. */
+  after?: React.ReactNode;
   /** The value an empty field takes, from the values typed so far; shown as its placeholder. */
   proposed?: (values: Record<string, string>) => string;
 };
@@ -92,8 +94,8 @@ export function SystemForm({
             required: f.required,
             "aria-describedby": f.hint ? `${id}-${f.name}-hint` : undefined,
           };
-          return f.check ? (
-            <div key={f.name}>
+          const row = f.check ? (
+            <div>
               <label className="check">
                 <input
                   type="checkbox"
@@ -104,7 +106,7 @@ export function SystemForm({
               </label>
             </div>
           ) : (
-            <div key={f.name}>
+            <div>
               <label className="row-label" htmlFor={`${id}-${f.name}`}>
                 {f.label}
               </label>
@@ -142,6 +144,12 @@ export function SystemForm({
                 </p>
               )}
             </div>
+          );
+          return (
+            <Fragment key={f.name}>
+              {row}
+              {f.after}
+            </Fragment>
           );
         })}
         {children}

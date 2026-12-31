@@ -144,4 +144,16 @@ def development_router(
         await need().start_again(run_id, actor, skip_check=body is not None and body.skip_check)
         return await view(document_id)
 
+    @router.post(
+        "/start-checks/{check_id}/again", summary="Start the app of a red start check again"
+    )
+    async def check_start_again(document_id: UUID, check_id: UUID) -> DevelopmentOut:
+        await need().check_start_again(document_id, check_id, actor)
+        return await view(document_id)
+
+    @router.post("/start-checks/{check_id}/skip", summary="Continue without a red start check")
+    async def skip_start(document_id: UUID, check_id: UUID) -> DevelopmentOut:
+        await need().skip_start(document_id, check_id, actor)
+        return await view(document_id)
+
     return router

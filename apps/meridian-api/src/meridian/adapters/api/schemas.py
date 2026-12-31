@@ -1048,11 +1048,13 @@ class RepoRowOut(BaseModel):
     check_proposed: dict[str, object] | None  # the agent's: command, has_ci, why, unsure | error
     has_ci: bool | None
     check_confirmed_at: datetime | None
+    start_command: str | None  # confirmed with the check command; None: no start check
 
 
 class CheckIn(BaseModel):
     command: str  # one line
     has_ci: bool
+    start_command: str | None = None  # one line; None clears the stored one
 
 
 class TagOut(BaseModel):
@@ -1081,6 +1083,7 @@ class CheckOut(BaseModel):
     tag: TagOut
     other: bool  # the confirmed command differs from the proposed one
     proposing: bool  # the agent turn of the last scan runs: the page reads on
+    start_other: bool  # the last scan proposes a start command that is not the present one
 
 
 class RepoOut(RepoRowOut):
@@ -1320,6 +1323,19 @@ class WarnedOut(BaseModel):
     text: str
 
 
+class StartCheckOut(BaseModel):
+    """The last start check of a repo: the app of the repo is started on its branch."""
+
+    repo_id: UUID
+    repo: str
+    state: Literal["due", "waiting", "running", "passed", "red", "skipped", "interrupted"]
+    text: str  # the line of the Plans page
+    check_id: UUID | None  # None: `due`, Meridian makes a new one
+    output: str
+    ended_at: datetime | None
+    branch: str
+
+
 class DevelopmentOut(BaseModel):
     start: StartButtonOut
     started_from: int | None  # the wave of the first start; None: not started
@@ -1330,6 +1346,7 @@ class DevelopmentOut(BaseModel):
     runs: list[DevelopmentRunOut]
     # while `start` is on: each project that this one needs and that is not complete
     needs: list[WarnedOut] = []
+    starts: list[StartCheckOut]
 
 
 class StartIn(BaseModel):

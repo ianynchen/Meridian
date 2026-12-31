@@ -219,9 +219,11 @@ def systems_router(
         row = await need().update_repo(repo_id, body.url, body.branch, body.issues_url, body.name)
         return _row(row)
 
-    @router.put("/repos/{repo_id}/check", summary="Confirm a repo's check command")
+    @router.put("/repos/{repo_id}/check", summary="Confirm a repo's check and start commands")
     async def confirm_check(repo_id: UUID, body: CheckIn) -> RepoRowOut:
-        return _row(await need().confirm_check(repo_id, body.command, body.has_ci))
+        return _row(
+            await need().confirm_check(repo_id, body.command, body.has_ci, body.start_command)
+        )
 
     @router.delete("/repos/{repo_id}", status_code=204, summary="Remove a repo")
     async def remove_repo(repo_id: UUID) -> None:

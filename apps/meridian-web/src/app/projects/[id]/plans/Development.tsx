@@ -115,6 +115,13 @@ export function useDevelopment(
           },
         ),
       ),
+    startCheck: (checkId: string, press: "again" | "skip") =>
+      act(() =>
+        createApi().POST(
+          `/documents/{document_id}/development/start-checks/{check_id}/${press}`,
+          { params: { path: { document_id: tddId, check_id: checkId } } },
+        ),
+      ),
   };
 }
 

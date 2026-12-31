@@ -345,10 +345,28 @@ async def test_confirm_the_check_command(http: httpx.AsyncClient) -> None:
         "tag": {"kind": "ok", "text": "check command confirmed", "why": None},
         "other": False,
         "proposing": False,
+        "start_other": False,
     }
     empty = await http.put(f"/repos/{repo['id']}/check", json={"command": "", "has_ci": False})
     assert empty.status_code == 400
     assert empty.json()["detail"] == "Give the check command in one line"
+
+
+async def test_confirm_the_start_command(http: httpx.AsyncClient) -> None:
+    repo = (await http.post("/repos", json={"url": "git@h:o/r.git", "branch": "main"})).json()
+    assert repo["start_command"] is None
+    press = f"/repos/{repo['id']}/check"
+    body = {"command": "make test", "has_ci": True}
+
+    done = await http.put(press, json=body | {"start_command": " make start "})
+    assert done.status_code == 200, done.text
+    [shown] = (await http.get("/repos")).json()["repos"]
+    assert done.json()["start_command"] == shown["start_command"] == "make start"
+
+    two = await http.put(press, json=body | {"start_command": "make\nstart"})
+    assert (two.status_code, two.json()["detail"]) == (400, "Give the start command in one line")
+    cleared = await http.put(press, json=body)  # no start command: the repo has none now
+    assert cleared.json()["start_command"] is None
 
 
 async def test_the_modules_of_a_scan_are_read_and_acted_on(
