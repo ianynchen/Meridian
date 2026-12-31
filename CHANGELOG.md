@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- A run that changes the test of an earlier scenario cannot change its rule without you (MERIDIAN-294). Example: the TDD says "A refund
+  above $500 is refused", and a later work order changes the test to $1000. Meridian runs the old test on the new code. When it does not
+  pass, a separate agent compares the new test with the approved text. Another rule stops the run with a question on the document; after the pull request it is a finding
+  that waits for you. A renamed function or a moved test asks nothing. The coding agent gives a reason for each earlier test that it changes. New metric
+  `meridian.earlier_tests`, with a panel on the dashboard. RUNBOOK, "The tests of earlier scenarios". Core 0.42.0, web 0.29.0.
 - After each wave, also the last one, Meridian starts the app of each changed repo on `main` (MERIDIAN-293). A repo gets an optional
   "Start command" next to its check command; the scan proposes it, and only the owner confirms it. When the app does not start, the
   next wave does not start: the Plans page shows the output, with the last lines of each container, and has "Check again" and "Continue

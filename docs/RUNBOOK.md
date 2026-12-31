@@ -2905,6 +2905,84 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   counts as caught (low). A temporary folder for each test prevents it.
 - The step was tested on macOS only.
 
+### The tests of earlier scenarios (MERIDIAN-294)
+
+A low-level TDD has the scenario IS-PAY-03: "A refund above $500 is refused." Work order 4 builds it with the test `test_refund_cap`, and
+its pull request is merged. Later, work order 12 changes that test to $1000. All tests are green, but the TDD still says $500, and the
+next agent that reads it builds the wrong rule. Meridian finds this, and you decide which one is right. The design is in
+`docs/superpowers/specs/2026-12-30-earlier-tests-design.md`.
+
+**What Meridian does.** It knows the test of each scenario from the reports of the merged runs of the repo, of all projects. When a run
+changes or deletes the file of such a test:
+
+1. The coding agent must give a reason for each earlier test that it changed.
+2. Meridian puts the old test back and runs it on the new code. When it passes and the new version of the file still has it, all is good.
+3. If not, a separate agent, one tier above the coder, compares the new test with the approved text of the scenario. The reason of the
+   coder is only a claim for it.
+
+This runs before the first review, after each fix round, and in each round after the pull request that makes a new commit. Work orders of
+components and integration work orders have it. A run that changes no such file has no extra step. There is no switch.
+
+**What you see.** The audit trail of the work order page has one line for each check, for example "Earlier tests: 3 checked, 2 held, 1
+other rule":
+
+| Words | What it means | What follows |
+|---|---|---|
+| held | The old test is still there and passes | Nothing |
+| still proven | The old test did not pass or is not there, for example after a rename. Another version of it proves the same rule | Nothing. Meridian remembers the new place of the test |
+| other rule | A test now expects something that the approved text does not permit | A question to you |
+| with no test | No test proves the scenario now | A finding. The coding agent adds a test, or disputes the finding with a reason |
+| failed | The old test is back, but the product does not pass it | A finding. The coding agent corrects the product |
+| none to check now | An earlier commit of this run changed such a test, and now no test is in question | Nothing |
+
+A finding has the source "Test of an earlier scenario".
+
+**The question.** It is a blocking question on the document that has the scenario, so it can be on a TDD of another project of the same repo.
+For a system scenario it is on the TDD, but the text to correct is in the integration plan. Example:
+
+> Which one is right, the scenario or the new test? IS-PAY-03 says: "A refund above $500 is refused". The test `test_refund_cap` now has:
+> "assert refund(900) == 'accepted'". The new test accepts a refund of $900. The coding agent says: "Premium customers get a higher limit."
+
+**Before the pull request** the run is `stopped`, and no pull request opens. What you do:
+
+- **Keep the rule.** Answer, for example, "Keep $500", and close the question. Press "Start again". The coding agent puts the rule back in the code and
+  in the test, and it cannot dispute this. The old test must then pass. You get no second question about the same text.
+- **The new rule is right.** Answer "The new limit is right", and close the question. Correct IS-PAY-03 in the document and ratify it. Then press "Start again".
+  With a correction that is not ratified, the press is refused: "Ratify <document> first". With no correction, the run stops again
+  and names the document. The coding agent never gets the order to undo a rule that you called right.
+- **The change is harmless,** for example a new name of a function or a test in another file. There is no question, and you do nothing.
+
+When scenarios of more than one document are in question, you get the questions one document at a time.
+
+**After the pull request** the run does not stop. The finding is "disputed" on the work order page and waits for you, the verdict is "has issues",
+and no round starts for it. Each document in question gets its question. What you do:
+
+- **Keep the rule.** Press "Add a note" and write, for example, "Keep the $500 limit of IS-PAY-03". The round puts the rule back, and the finding closes.
+- **The new rule is right.** Press "Merge", and "Merge" again when the page asks. Then correct the document and ratify it, or the next
+  agent reads the old rule.
+- An answer on the document alone starts no round. Meridian reads it at the next check, so when the pull request gets a new commit from a round.
+- The question stays open until you close it, also when the finding is closed. An open question stops only the next ratification of its
+  document. It does not stop a run.
+
+**When the check gives no answer.** Before the pull request the run fails with "the check of the earlier tests gave no answer: ...": press "Start again".
+After it, the round fails and pushes nothing. An old test that runs longer than 10 minutes is stopped, and the separate agent
+decides.
+
+**Known limits.**
+
+- Meridian does not check tests that people wrote, a change of a shared helper when the test file stays the same, or a commit that you push.
+- One test for each scenario is known: the last one in the newest report. A second test of the same scenario is not guarded.
+- Rust can have tests in the product file. The old file would bring the old code back, so the old test does not run: the separate agent decides.
+- `held` can be wrong when the command finds no test and exits 0, or when the title of a test is only its value (`it.each(['/refunds'])('%s')`).
+- Two runs of one wave that change the same test file: the second one sees the change of the first only after a merge of the base branch.
+- The shown reason of the coder can be an older one, when a failed fix round left its commits. After the pull request, the agent can have to
+  give a reason for an edit that you pushed.
+- When another agent works on the document at that moment, it takes no question. Before the pull request the run fails: press "Start again".
+  After it, the finding says "Meridian did not raise the question", and the next check asks again.
+- Meridian stops at a bad moment (low). Between the question and the stop of the run: you can get the question two times. Between the push and
+  the finding: the finding and the question come only with the next new commit.
+- A finding that comes in the last round after the pull request gets no automatic round. Add a note.
+
 ### The limits
 
 The shipped limits of the verb `code` are 60 minutes and 400 tool calls for the whole session.
@@ -2943,7 +3021,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (it shows its first reason: "The PR review has not run yet", or "CI is running"), "passes" (ready to merge) or "has issues" (the first reason) | Open the work order page. Merge the PR, add a note, or close it (see "Merge, add a note or close") |
 | merged | The PR is merged, from the work order page or on GitHub. The run records who merged it and when. The ticket is closed and the run folder is gone | Nothing. If the page says "The ticket was not closed", close it by hand |
 | closed | The PR is closed without a merge, from the work order page or on GitHub. The run folder is gone and the ticket is open. Meridian does not start the work order again, and its wave is not complete | Close the ticket only when the work is merged in another PR. This completes the wave (the Plans page then shows "done outside Meridian") |
-| stopped | The agent found a design gap, or the work order left the plan | For a gap: answer the item (below). Then "Start again". For a work order that left the plan: close its PR, when it has one |
+| stopped | The agent found a design gap, the change has another rule than an earlier scenario, or the work order left the plan | For a gap: answer the item (below). Then "Start again". For an earlier scenario, see "The tests of earlier scenarios". For a work order that left the plan: close its PR, when it has one |
 | failed | An error, a limit, or a report that stayed wrong. The page shows one line, for example "The run stopped on an error: <text>" | Read the line. Fix the cause. "Start again". For a check command that is red before the coding, see "The check command before the coding" |
 | interrupted | `meridian serve` stopped or started while the run went ("Meridian stopped") | "Start again" |
 
@@ -2955,7 +3033,8 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
   - the queue is out of date;
   - an earlier wave is not complete (a work order that you build by hand does not count);
   - the work order is done;
-  - the design gap has an item that is still open;
+  - the design gap, or the question about an earlier scenario, has an item that is still open;
+  - the document of that scenario has a correction that is not ratified ("Ratify <document> first");
   - the run has a PR ("The run has an open PR"). A run with a PR is never `failed` or
     `interrupted`: see "The loop after the PR".
 - **Pause development** and **Resume development**. A pause starts no new run of the TDD. A run
@@ -3172,6 +3251,7 @@ CI, a conflict, a weakened check, a gate finding), the coding agent fixes it. Yo
 - **Disputes.** A finding that code raised (`ci`, `conflict`, `weakened-check`, `gate:*`) that
   the agent disputes becomes `disputed` and waits for you. No reviewer answers it, except a dispute of
   `gate:red-proof` (see "The red proof") or `gate:planted-bug` (see "The planted bugs"). The same holds for your own note (`owner`).
+  A changed rule of an earlier scenario (`earlier-test`) waits for you from its start: see "The tests of earlier scenarios".
 - **Restart.** A `fixing` run with a PR goes back to `pr_open` when `meridian serve` starts or
   stops. A round after the cap that a restart ended starts again, and so does round 5 with a note of
   yours. A `fixing` run without a PR becomes
@@ -3576,6 +3656,7 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `meridian.planted_bugs` | How many planted bugs do the tests of a coding run catch? | `meridian.language`, `meridian.result` (`caught`, `not_caught`, `no_test`: no test runs the line) |
 | `meridian.planted_bugs.steps` | In how many gates did the step that plants bugs end, and why not? | `meridian.language`, `meridian.result` (`done`, or the reason: `checks`, `baseline`, `no_tests`, `tool`, `report`, `time`, `runner`) |
 | `meridian.planted_bugs.duration` | How long does the step take? A step that failing checks stop before its start has none | `meridian.language` |
+| `meridian.earlier_tests` | How many tests of earlier scenarios did a run change, and what did the check find? | `meridian.result` (`held`, `fails`, `proves`, `other_rule`, `no_test`; `no_answer`: the check failed) |
 | `meridian.start_checks` | How many start checks are green and how many are red? | `meridian.result` (`passed`, `red`) |
 | `meridian.start_checks.duration` | How long does a start check take? | None |
 | `meridian.prompt.info` (always 1) | Which version of each prompt is in use? | `gen_ai.prompt.name` (the file without `.md`), `meridian.prompt.version`, `meridian.prompt.hash` |

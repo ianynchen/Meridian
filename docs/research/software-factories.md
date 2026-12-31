@@ -35,6 +35,7 @@ Meridian is strong before the code. The gap is **after the merge**: I found no s
 - **Meridian today:** the run report holds the scenario, path, name and command of each test (`A/development/report.py:18`); the verdict checks them for that run (`A/development/verdict.py:103`). I found no use in a later run (search: `"tests"` in `A/`).
 - **It would add:** a code check in the verdict. Example: work order 12 edits `test_refund_cap`, the proof of a scenario of work order 4. The run must say "scenario unchanged" or "changed". "Changed" gives the owner a question on the low-level TDD.
 - **Cost:** medium. **Risk:** renamed tests lose the link; refactors cause false alarms.
+- **Built:** MERIDIAN-294 (`docs/superpowers/specs/2026-12-30-earlier-tests-design.md`). The old test runs on the new code first, and a separate agent reads only what does not pass.
 
 #### 2. Show the owner surprising examples, with two answers
 - **Practice:** before approval, show concrete cases that the text allows or forbids.
