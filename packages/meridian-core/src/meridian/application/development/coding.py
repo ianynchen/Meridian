@@ -63,6 +63,7 @@ from meridian.application.development.plantedbugs import Adapter
 from meridian.application.development.planters import ADAPTERS
 from meridian.application.development.ports import (
     CAP,
+    EARLIER_TEST,
     PROOF_COMMAND,
     RED_PROOF,
     SCENARIO_BREAK,
@@ -498,6 +499,8 @@ class CodingRun:
         settled = [f for f in findings if f.detail.get("refused")]
         of_tests = {str(f.id) for f in settled if f.source == SCENARIO_TEST}
         refused = {str(f.id) for f in settled} - of_tests
+        # the correction agent cannot put back the rule of a test, which is a protected file
+        passable = {str(f.id) for f in settled if f.source == EARLIER_TEST} if agent else set[str]()
         # after the PR no "Start again" gives the test to the test agent: each answer is permitted
         answered = of_tests if run.pr_number is None else set[str]()
         conflicts = {str(f.id) for f in findings if f.source == "conflict"}
@@ -594,8 +597,13 @@ class CodingRun:
             known = {x for c in new_shas for x in (c, *(c[:n] for n in range(7, len(c))))}
             entries = {"tests": answer.get("proof")}
             found, clone = await self._found(entries)
+            listed = answer.get("answers")
+            passed_on = passable & {
+                str(e.get("id")) for e in (listed if isinstance(listed, list) else ()) if isinstance(e, Mapping)
+                and e.get("action") == "other_agent"
+            }  # fmt: skip
             problems = fix_problems(
-                answer, scenarios, known, state, proof, found, clone, refused=refused,
+                answer, scenarios, known, state, proof, found, clone, refused=refused - passed_on,
                 answered=answered, handed=handed, conflicts=conflicts,
             )  # fmt: skip
             if agent:
@@ -880,8 +888,11 @@ async def owner_answer(
     owner = [m.body for m in messages[1:] if m.author.startswith("human:")]
     if thread.state_reason and thread.state in ("rejected", "deferred", "overruled"):
         owner.append(thread.state_reason)
-    document = "TDD" if is_integration(run) else "low-level TDD"
-    return "\n".join(owner) or f"The {document} has the answer."
+    if owner:
+        return "\n".join(owner)
+    if thread.document_id == (await documents.document(run.plan_id)).parent_id:
+        return f"The {'TDD' if is_integration(run) else 'low-level TDD'} has the answer."
+    return f"{(await documents.document(thread.document_id)).title} has the answer."
 
 
 def skips_check(events: Sequence[DevEventRow]) -> bool:

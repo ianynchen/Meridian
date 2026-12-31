@@ -73,6 +73,12 @@ from meridian.application.development.decisionview import (
     DecisionsView,
     failed_check,
 )
+from meridian.application.development.earlierquestion import (
+    raise_earlier,
+    ratify_first,
+    stop_detail,
+)
+from meridian.application.development.earlierrules import EarlierQuestion
 from meridian.application.development.findings import end_hand_over
 from meridian.application.development.integration import break_results, corrects, is_integration
 from meridian.application.development.land import land
@@ -104,6 +110,7 @@ from meridian.application.development.prfix import PrFixLoop
 from meridian.application.development.prreview import PrReview
 from meridian.application.development.prstep import PrStep
 from meridian.application.development.publish import FOR_OWNER
+from meridian.application.development.raiseitem import raise_question
 from meridian.application.development.readiness import (
     NOT_SET_UP,
     Order,
@@ -146,14 +153,12 @@ from meridian.application.development.workspace import Workspaces, hide_of
 from meridian.application.docmodel.integration import any_work_order_section, system_scenarios_id
 from meridian.application.docmodel.queue import Tier
 from meridian.application.docmodel.work_orders import refs, with_ids
-from meridian.application.identity import coder
-from meridian.application.ports import RepoRow, TicketLinkRow
+from meridian.application.ports import RepoRow, ThreadRow, TicketLinkRow
 from meridian.application.systems.git import GitError
 from meridian.application.systems.service import Tag
 from meridian.application.tickets.ports import TrackerError
 from meridian.application.tickets.service import NO_QUEUE, OUT_OF_DATE, QueueRead, TicketService
-from meridian.domain.authoring import StoredContent
-from meridian.domain.docmodel import Declaration, ReviewItem
+from meridian.domain.docmodel import Declaration
 
 logger = logging.getLogger(__name__)
 
@@ -162,7 +167,7 @@ LEFT = "The work order left the plan"
 PAUSED = "Development is paused"
 NOT_STARTED = "Development has not started"
 WORKING = "An agent works on a work order now"
-GAP_CLOSED = "The item on the {} is closed"
+GAP_CLOSED = "The item on {} is closed"
 LOCKED = "Another meridian serve uses this database: development does not start here."
 NOT_ON_CHECK = "The run did not stop on the check command"
 SETTLED = "This finding does not wait now. Read the page again."
@@ -182,6 +187,10 @@ _AGAIN: frozenset[RunState] = frozenset({"stopped", "failed", "interrupted"})
 _ENDED: frozenset[RunState] = frozenset({"merged", "closed"})
 #: The states that a poll stops when the work order left the plan; a run with a task keeps it.
 _IDLE: frozenset[RunState] = frozenset({"waiting", "coded", "failed", "interrupted", "pr_open"})
+
+
+#: The event and the fields of a run that stops with a question.
+type _Stopped = tuple[NewEvent, dict[str, object]]
 
 
 class DevelopmentRefused(Exception):
@@ -706,7 +715,8 @@ class DevelopmentService:
         )
         gap = None if run is None else run.gap_thread_id
         if run is not None and gap is not None and not await self._open(gap):
-            document = "TDD" if is_integration(run) else "low-level TDD"
+            assert run.gap_document_id is not None  # as `gap_thread_id`
+            document = await self._document_name(run, run.gap_document_id)
             shown = replace(shown, why=GAP_CLOSED.format(document))
         return shown, started_at, commits
 
@@ -1453,6 +1463,10 @@ class DevelopmentService:
             return PAUSED
         if run.gap_thread_id is not None and await self._open(run.gap_thread_id):
             return run.stop_reason
+        if run.state == "stopped" and (
+            why := await ratify_first(self._documents, await self._store.dev_events(run.id))
+        ):
+            return why
         if read.queue.queue.notices:
             return OUT_OF_DATE
         key = (run.plan_id, run.work_order)
@@ -1662,8 +1676,14 @@ class DevelopmentService:
         tier then (`tier_pr`, the base of the rounds after the PR), `stopped` with its question, or
         `failed`. A run with an open PR has not ended: its `ended_at` (of the coding session) is
         cleared. Returns the state."""
+        hide = hide_of(job.workspaces.folder(run.id))
+        asked: _Stopped | str | None = None
         if end.gap is not None:
-            asked = await self._ask(run, end.gap, hide_of(job.workspaces.folder(run.id)))
+            asked = await self._ask(run, self._raise_gap(run, end.gap, hide), hide)
+        elif end.question is not None:
+            raising = self._raise_earlier(run, end.question)
+            asked = await self._ask(run, raising, hide, "question about an earlier scenario")
+        if asked is not None:
             if not isinstance(asked, str):
                 stopped, question = asked
                 question["ended_at"] = _now()
@@ -1712,7 +1732,7 @@ class DevelopmentService:
         event = NewEvent("meridian", "coded")
         if outcome.state == "stopped":
             assert outcome.gap is not None
-            asked = await self._ask(run, outcome.gap, hide)
+            asked = await self._ask(run, self._raise_gap(run, outcome.gap, hide), hide)
             if isinstance(asked, str):
                 outcome = replace(outcome, state="failed", reason=asked)
                 state = "failed"
@@ -1746,28 +1766,25 @@ class DevelopmentService:
         await land(write, f"run {run.id}", self._closed, self._every)
 
     async def _ask(
-        self, run: DevRunRow, gap: Mapping[str, str], hide: tuple[str, ...]
-    ) -> tuple[NewEvent, dict[str, object]] | str:
+        self, run: DevRunRow, raising: Awaitable[_Stopped], hide: tuple[str, ...],
+        what: str = "design gap",
+    ) -> _Stopped | str:  # fmt: skip
         """The event and the fields of a run that stops with a question, or why the question
         cannot be raised."""
         try:
-            return await self._raise_gap(run, gap, hide)
+            return await raising
         except Exception as error:
-            logger.exception("run %s: the design gap cannot be raised", run.id)
-            return f"Meridian cannot raise the design gap: {clean(first_line(error), hide)}"
+            logger.exception("run %s: the %s cannot be raised", run.id, what)
+            return f"Meridian cannot raise the {what}: {clean(first_line(error), hide)}"
 
     async def _raise_gap(
         self, run: DevRunRow, gap: Mapping[str, str], hide: tuple[str, ...]
-    ) -> tuple[NewEvent, dict[str, object]]:
+    ) -> _Stopped:
         """One blocking question on the parent of the plan, by `agent:coder`: the low-level TDD, or
         the TDD for an integration run. A dispute about a system test names its `scenarios`,
         and the question is then on a flow of them."""
-        plan = (await self._documents.document_view(run.plan_id)).document
+        plan = await self._documents.document(run.plan_id)
         assert plan.parent_id is not None  # a plan has a parent
-        low = await self._documents.document_view(plan.parent_id)
-        row = low.live_proposal or low.latest_revision
-        assert row is not None  # a ratified document has a revision
-        content = StoredContent.model_validate(row.content)
         stored = await self._documents.stored_revision(run.plan_revision_id)
         plan_type = self._declaration.document_type(stored.document_type)
         section = any_work_order_section(plan_type)
@@ -1778,17 +1795,7 @@ class DevelopmentService:
         )
         held = with_ids(stored.structured.get(system_scenarios_id(plan_type) or "", ()))
         disputed = [i for i in gap.get("scenarios", "").split(", ") if i in held]
-        place = {
-            str(e.get("id")): s for s, items in content.structured.items() for e in items
-            if isinstance(e, Mapping)
-        }  # fmt: skip
         flows = [f for i in disputed for f in refs(held[i], "flows")]
-        named = flows if disputed else refs(order, "builds")
-        built = next((b for b in named if b in place), None)
-        gate = next(
-            s.id for s in self._declaration.document_type(content.document_type).sections
-            if s.role == "gate"
-        )  # fmt: skip
         text = {k: clean(v, hide, limit=None, prose=True) for k, v in gap.items()}
         if disputed:
             lines = [
@@ -1799,21 +1806,36 @@ class DevelopmentService:
         else:
             about = f"What is missing: {text['missing']}\nWhat it touches: {text['touches']}"
         note = f"{text['question']}\n\n{about}\nThe work order: {run.work_order} ({run.title})"
-        item = ReviewItem.model_validate(
-            {"kind": "question", "rating": "blocking", "note": note,
-             "section": place[built] if built else gate, "item": built}
+        thread = await raise_question(
+            self._documents, self._declaration, plan.parent_id,
+            flows if disputed else refs(order, "builds"), note,
         )  # fmt: skip
-        [thread] = await self._documents.raise_items(plan.parent_id, [item], coder())
-        document = "TDD" if is_integration(run) else "low-level TDD"
-        reason = clean(f"Waiting on the {document}: {text['question']}", (), prose=True)
+        return await self._stopped(run, thread, text["question"])
+
+    async def _raise_earlier(self, run: DevRunRow, asked: EarlierQuestion) -> _Stopped:
+        thread = await raise_earlier(self._documents, self._declaration, run, asked)
+        return await self._stopped(run, thread, asked.question, earlier=stop_detail(asked))
+
+    async def _stopped(
+        self, run: DevRunRow, thread: ThreadRow, question: str, **more: object
+    ) -> _Stopped:
+        document = await self._document_name(run, thread.document_id)
+        reason = clean(f"Waiting on {document}: {question}", (), prose=True)
         detail = {
-            "reason": reason, "question": text["question"],
-            "document_id": str(plan.parent_id), "thread_id": str(thread.id),
+            "reason": reason, "question": question, "document_id": str(thread.document_id),
+            "thread_id": str(thread.id), **more,
         }  # fmt: skip
         fields: dict[str, object] = {
-            "stop_reason": reason, "gap_document_id": plan.parent_id, "gap_thread_id": thread.id,
+            "stop_reason": reason, "gap_document_id": thread.document_id,
+            "gap_thread_id": thread.id,
         }  # fmt: skip
         return NewEvent("meridian", "stopped", detail=detail), fields
+
+    async def _document_name(self, run: DevRunRow, document_id: UUID) -> str:
+        """For the line about the question of a run: its own document by type, another by title."""
+        if document_id == (await self._documents.document(run.plan_id)).parent_id:
+            return "the TDD" if is_integration(run) else "the low-level TDD"
+        return (await self._documents.document(document_id)).title
 
 
 def _breaks(run: DevRunRow) -> tuple[BreakView, ...] | None:
