@@ -289,6 +289,42 @@ async def test_a_changed_rule_after_a_lost_test_waits_for_the_owner(pull: Pull) 
     assert [f.state for f in await pay.found()] == ["open"]
 
 
+async def test_a_restored_test_that_the_product_does_not_pass_gets_a_round(pull: Pull) -> None:
+    pay = pull.pay  # noqa: F811
+    await pull.note(RAISED, TEST)
+    await pull.round(works({TEST: cap_test(500)}, TEST))
+    [found] = await pay.found()
+    assert (found.state, found.stage, found.detail["result"]) == ("open", "pr", "fails")
+    pay.engine.scripts[W1] = works({PAY: product(500)})
+    await pull.poll()
+    run = await pull.poll()
+    assert await pay.results() == [["other_rule"], ["fails"], ["held"]]
+    assert (run.verdict, [f.state for f in await pay.found()]) == ("passes", ["fixed"])
+    assert git(pay.remote, "show", f"{run.branch}:{PAY}") == "cap = 500"
+    assert len(pay.judged) == 1
+
+
+async def test_a_kept_scenario_from_before_the_pull_request_gets_a_round_after_it(
+    pay: Shop,  # noqa: F811
+    host: Host,  # noqa: F811
+) -> None:
+    """The loop before the pull request used all its rounds."""
+    pay.said = other_rule()
+    await pay.start(works(RAISED, TEST))
+    await pay.reply("No, $500 is the limit.")
+    pay.said = other_rule("keep")
+    assert (await pay.again(works({}, TEST))).state == "pr_open"
+    [found] = await pay.found()
+    assert (found.state, found.stage) == ("open", "pre_pr")
+    pull = Pull(pay, host)
+    await pull.round(works({"src/more.py": "x = 1\n"}, TEST))
+    assert [(f.state, f.stage) for f in await pay.found()] == [("open", "pr")]
+    pay.engine.scripts[W1] = works(OLD, TEST)
+    run = await pull.poll()
+    assert [f.state for f in await pay.found()] == ["fixed"]
+    assert git(pay.remote, "show", f"{run.branch}:{PAY}") == "cap = 500"
+
+
 async def test_each_document_gets_its_question(pull: Pull) -> None:
     pay = pull.pay  # noqa: F811
     [web] = await pay.service.children_of(pay.ready.low[C3])
@@ -305,7 +341,8 @@ async def test_a_judge_with_no_answer_ends_the_round_with_no_push(pull: Pull) ->
     assert (run.state, run.head_sha) == ("pr_open", before.head_sha)
     assert pull.remote_head(run) == before.head_sha
     [failed] = [e for e in await pay.store.dev_events(run.id) if e.kind == "failed"]
-    assert "the check of the earlier tests gave no answer" in str(failed.detail["reason"])
+    reason = str(failed.detail["reason"])
+    assert reason.startswith("The check of the earlier tests gave no answer: ")
     assert (await pay.found(), await pay.results(), await pull.asked()) == ([], [], [])
 
 

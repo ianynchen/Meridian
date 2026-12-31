@@ -69,8 +69,10 @@ class EarlierRecord:
                 said = reasons[key] or "The coding agent gave no reason."
                 await self._store.set_finding(f.id, "disputed", dispute=said, stage="pr")
                 held[key] = f
-            elif f.id in waited:  # the owner answered, or the test is lost now: work for an agent
-                await self._store.set_finding(f.id, "open", stage="pr")
+            elif f.id in waited or f.stage != "pr":
+                # it does not wait for the owner now, or no round before the pull request closed it
+                state = "open" if f.id in waited else f.state
+                await self._store.set_finding(f.id, state, stage="pr")
         return held
 
     async def _ask(

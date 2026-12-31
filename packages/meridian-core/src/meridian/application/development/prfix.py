@@ -354,7 +354,11 @@ class PrFixLoop:
             proof=refs(brief.order, "proof"), brief=brief.text,
             instructions=await self._ws.instructions(run),
         )  # fmt: skip
-        return await guard.check(run, base=fork, head=head, before=None)
+        try:
+            return await guard.check(run, base=fork, head=head, before=None)
+        except ReviewFailed as error:  # its line says which check it was
+            line = first_line(error)
+            raise _Stop(line[:1].upper() + line[1:]) from error
 
     def _app_tests(self) -> AbstractAsyncContextManager[None]:
         """For the reviews of the round, or for its gate; the coding session opens its own."""
