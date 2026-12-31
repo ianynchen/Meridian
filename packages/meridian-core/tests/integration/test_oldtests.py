@@ -198,6 +198,13 @@ FORMS = [
     (SWIFT, "@Test func refuses() {\n", "ATests/refuses()", True),
     (TS, "it('refuses POST /refunds', f)\n", "api > refuses POST /refunds", True),
     (TS, "it('refuses a refund.', f)\n", "refunds > refuses a refund.", True),
+    (TS, "it.each([1.5])('refuses $%s', f)\n", "refunds > refuses $1.5", False),
+    (TS, "it.each(['/refunds'])('refuses %s', f)\n", "refunds > refuses /refunds", False),
+    (PATH, "def test_cap(x):\n", "test_cap[1.5]", True),
+    (PATH, "def test_cap(x):\n", "tests/test_cap.py::test_cap[/refunds-a.b]", True),
+    (JAVA, "@DisplayName(\"refuses above 300\")\nvoid a() {\n", "ATest.refuses above 300", True),
+    ("a_test.go", "func Test_refund(t) {\nt.Run(\"over cap\", f)\n", "Test_refund/over_cap", True),
+    ("a_test.go", GO + 't.Run("refuses POST /refunds", f)\n', "TestR/refuses_POST_/refunds", True),
 ]  # fmt: skip
 
 
@@ -247,6 +254,10 @@ async def test_a_deleted_test_with_the_same_title_in_another_group_is_not_held(
 
 
 @pytest.mark.parametrize(
+    ("path", "line"),
+    [(TS, "it('{}', f)"), ("a_test.go", 't.Run("{}", f)')],
+)
+@pytest.mark.parametrize(
     ("title", "other"),
     [
         ("refuses POST /refunds", "const refunds = 1"),
@@ -256,12 +267,13 @@ async def test_a_deleted_test_with_the_same_title_in_another_group_is_not_held(
     ],
 )
 async def test_a_deleted_test_is_not_held_by_a_short_part_of_its_title(
-    ws: Workspaces, origin: Path, bin_dir: Path, title: str, other: str
+    ws: Workspaces, origin: Path, bin_dir: Path, path: str, line: str, title: str, other: str
 ) -> None:
-    run = await changed(
-        ws, origin, {TS: f"{other}\n{other}\n"}, base={TS: f"{other}\nit('{title}', f)\n"}
-    )
-    one = link(TS, f"refunds > {title}", "run it")
+    base = {path: f"{other}\n{line.format(title)}\n"}
+    run = await changed(ws, origin, {path: f"{other}\n{other}\n"}, base=base)
+    group = "TestR/" if path.endswith(".go") else "refunds > "
+    name = group + (title.replace(" ", "_") if path.endswith(".go") else title)
+    one = link(path, name, "run it")
     assert await step(ws, run, one, call=no_command) == [OldTest(one, False, NOT_IN_FILE)]
 
 

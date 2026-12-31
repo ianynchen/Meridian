@@ -34,17 +34,24 @@ def _only_adds(old: str, new: str) -> bool:
 def _forms(path: str, name: str) -> list[str]:
     """The report's name and its shorter forms, the longest first: without its leading groups,
     without backticks, without its parameters. It needs no knowledge of a language."""
-    separators = re.finditer(r"::| > | › |[#/.]", name)
+    go = path.endswith(".go")  # Go reports the spaces of a subtest name as `_`
+    parts = [name]
+    for m in re.finditer(r"::| > | › |[#/.]", name):
+        own = re.split(r"::| > | › ", name[: m.start()])[-1]
+        if go:  # the first `/` ends the name of the test function
+            own = own.partition("/")[2].replace("_", " ")
+        if m[0] not in "#/." or " " not in own:  # else it is a part of a title
+            parts.append(name[m.end() :])
     forms = []
-    for part in (name, *(name[m.end() :] for m in separators)):
+    for part in parts:
         bare = part.replace("`", "").strip()
         forms += [part.strip(), bare]
         while suffix := re.search(r"(\[[^\[\]]*\]|\([^()]*\))$", bare):
             bare = bare[: suffix.start()].rstrip()
         forms.append(bare)
-    if path.endswith(".go"):  # Go reports the spaces of a subtest name as `_`
-        forms += [form.replace("_", " ") for form in forms]
-    return [form for form in forms if re.search(r"\w", form)]  # punctuation is in each file
+    if go:
+        forms = [spaced for form in forms for spaced in (form, form.replace("_", " "))]
+    return [form for form in forms if re.search(r"[^\W\d_]", form)]  # a number is in each file
 
 
 def _times(text: str, form: str) -> int:
