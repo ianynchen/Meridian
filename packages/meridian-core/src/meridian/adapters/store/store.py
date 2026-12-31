@@ -29,6 +29,7 @@ from meridian.application.development.ports import (
     FindingRow,
     FindingState,
     IntegrationRecord,
+    MergedTests,
     NewEvent,
     NewFinding,
     NewRun,
@@ -1670,6 +1671,24 @@ class MeridianStore:
             )
             found = await cur.fetchone()
         return None if found is None else _run_row(found)
+
+    @cached_read
+    async def merged_tests(self, repo_id: UUID) -> list[MergedTests]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT r.id AS run_id, r.plan_id, r.component, r.merged_at,"
+                    " COALESCE(r.report->'tests', '[]') AS tests,"
+                    " COALESCE(e.results, '[]') AS places"
+                    " FROM {s}.dev_run r LEFT JOIN LATERAL (SELECT detail->'results' AS results"
+                    " FROM {s}.dev_event WHERE run_id = r.id AND kind = 'earlier_tests'"
+                    " ORDER BY id DESC LIMIT 1) e ON true"
+                    " WHERE r.repo_id = %s AND r.state = 'merged' AND r.merged_at IS NOT NULL"
+                    " ORDER BY r.merged_at, r.id"
+                ),
+                (repo_id,),
+            )
+            return [MergedTests(**r) for r in await cur.fetchall()]
 
     @cached_read
     async def brief_due(self, run_id: UUID) -> bool:

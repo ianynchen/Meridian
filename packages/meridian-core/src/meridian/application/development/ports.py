@@ -53,7 +53,7 @@ EventKind = Literal[
     "started", "commit", "refused", "coded", "stopped", "failed", "interrupted", "again",
     "review", "finding", "fix", "dispute", "dispute_answer", "gate", "push", "pr_opened",
     "tier_bump", "ci", "verdict", "merged", "closed", "brief", "merge", "close", "decision_check", "defer",
-    "app_tests",
+    "app_tests", "earlier_tests",
 ]  # fmt: skip
 Verdict = Literal["checking", "passes", "has_issues"]
 #: The states of a start check (MERIDIAN-293).
@@ -240,6 +240,19 @@ class DevQueueRow:
     paused: bool
 
 
+@dataclass(frozen=True)
+class MergedTests:
+    """The tests of a merged run. `tests`: `report.tests`; `places`: `results` of the run's last
+    `earlier_tests` event, or []."""
+
+    run_id: UUID
+    plan_id: UUID
+    component: str
+    merged_at: datetime
+    tests: Sequence[Mapping[str, object]]
+    places: Sequence[Mapping[str, object]]
+
+
 class DevelopmentDocuments(Protocol):
     """What the development stage needs of the documents. Only `raise_items` writes."""
 
@@ -337,6 +350,10 @@ class DevelopmentStore(Protocol):
     async def dev_runs(self, tdd_id: UUID) -> list[DevRunRow]: ...
 
     async def dev_run(self, run_id: UUID) -> DevRunRow | None: ...
+
+    async def merged_tests(self, repo_id: UUID) -> list[MergedTests]:
+        """The `merged` runs of the repo, of all TDDs, by `merged_at`."""
+        ...
 
     async def brief_due(self, run_id: UUID) -> bool:
         """The store's rule for a due brief, for one run (the page asks it, so the rule has one
