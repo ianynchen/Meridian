@@ -615,9 +615,13 @@ class MeridianStore:
         saved_proposal_id: UUID | None,
         thread_closes: Sequence[ThreadClose],
         thread_reanchors: Sequence[ThreadReanchor] = (),
+        *,
+        required_open: UUID | None = None,
     ) -> RevisionRow:
         async with self._tx() as conn:
             await self._lock(conn, revision.document_id)
+            if required_open is not None:
+                await self._require_open(conn, required_open)
             await self._refuse_foreign_run(conn, revision.document_id, None)
             latest = await self._latest_seq_is_base(conn, revision)
             if saved_proposal_id is None:
@@ -878,6 +882,17 @@ class MeridianStore:
             for thread, message in also:
                 await self._insert_thread(conn, thread)
                 await self._insert_message(conn, message)
+
+    async def _require_open(self, conn: Conn, thread_id: UUID) -> None:
+        """Refuse a thread that is not open; the caller holds the document lock, which each
+        change of a thread's state takes too."""
+        cur = await conn.execute(
+            self._q("SELECT state FROM {s}.thread WHERE id = %s"), (thread_id,)
+        )
+        if (found := await cur.fetchone()) is None:
+            raise ThreadNotFound(str(thread_id))
+        if found["state"] != "open":
+            raise ValueError(f"thread {thread_id} is {found['state']}, not open")
 
     async def _close(
         self, conn: Conn, close: ThreadClose, *, settled_is_done: bool = False

@@ -1187,6 +1187,8 @@ class DocumentStore(Protocol):
         saved_proposal_id: UUID | None,
         thread_closes: Sequence[ThreadClose],
         thread_reanchors: Sequence[ThreadReanchor] = (),
+        *,
+        required_open: UUID | None = None,
     ) -> RevisionRow:
         """Moves `thread_reanchors` (each with its note), then applies `thread_closes`,
         with the revision and the 'save' review request `revision.review_request_id`
@@ -1196,7 +1198,10 @@ class DocumentStore(Protocol):
         lock, checked under the document lock so it is never raced),
         `DocumentNotFound`, `RunInProgress` while a run works on the document, and
         `ThreadNotFound` for an unknown thread close. A thread
-        settled since the closes were computed keeps its settlement (it is skipped)."""
+        settled since the closes were computed keeps its settlement (it is skipped).
+        `required_open`: the thread that this save is the answer to. When it is not open under
+        the document lock, `ValueError` before all other checks of the save, and nothing is
+        written."""
         ...
 
     async def attach_revision(

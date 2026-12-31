@@ -13,6 +13,9 @@ from meridian.domain.docmodel import Normalization
 
 EXAMPLE_CLASS: Final = "example"
 
+#: Why "Correct" and "Change it" are refused.
+OUT_OF_DATE: Final = "The text changed after this example. Press Review."
+
 #: An example the owner answered: its requirement gets no new one.
 _ANSWERED: Final = frozenset({"accepted", "answered", "rejected"})
 
@@ -80,6 +83,11 @@ def criterion_change(example: Example) -> dict[str, object]:
         "action": "insert",
         "item": {"label": "NEW-1", "requirement": example.requirement, "criterion": criterion},
     }
+
+
+def added_criterion(final: StoredContent) -> str:
+    """The id of the criterion that `criterion_change` added: the insert is at the end."""
+    return str(final.structured["acceptance-criteria"][-1]["id"])
 
 
 def note_of(example: Example) -> str:

@@ -7,6 +7,7 @@ from docmodel_fixtures import _stored
 
 from meridian.application.authoring.examples import (
     Example,
+    added_criterion,
     criterion_change,
     is_current,
     note_of,
@@ -29,6 +30,7 @@ def frd(
     statement: str = "The system charges a fee for each calendar day that a book is late.",
     criteria: tuple[str, ...] = ("first", "second"),
     other: str = "The system lends books.",
+    other_criterion: str = "a book has one reader",
 ) -> StoredContent:
     return _stored(
         "frd",
@@ -45,6 +47,13 @@ def frd(
                     "criterion": {"shape": "behavioural", "given": "g", "when": "w", "then": then},
                 }
                 for n, then in enumerate(criteria, 1)
+            ]
+            + [
+                {
+                    "id": "AC-LIB-008.1",
+                    "requirement": OTHER,
+                    "criterion": {"shape": "invariant", "always": other_criterion},
+                }
             ],
         },
     )
@@ -95,15 +104,18 @@ def test_a_removed_quote_makes_the_example_out_of_date() -> None:
 
 def test_a_change_of_another_requirement_does_not_make_the_example_out_of_date() -> None:
     assert current(frd(other="The system lends books and films."))
+    assert current(frd(other_criterion="a book has two readers"))
 
 
 def test_correct_adds_the_next_criterion_with_the_three_parts() -> None:
     base = frd()
     ops = to_change_ops(DECL, "frd", [criterion_change(example())], base)
     out = apply_changes(base, ops, "agent:x", declaration=DECL)
-    added = out.structured["acceptance-criteria"][-1]
-    assert (added["id"], added["requirement"]) == ("AC-LIB-007.3", REQ)
-    assert added["criterion"] == {
+    added = added_criterion(out)
+    assert added == "AC-LIB-007.3"
+    [item] = [i for i in out.structured["acceptance-criteria"] if i["id"] == added]
+    assert item["requirement"] == REQ
+    assert item["criterion"] == {
         "shape": "behavioural",
         "given": "a book that is due on Monday",
         "when": "the reader returns it on Tuesday at 00:01",
@@ -159,6 +171,7 @@ def test_an_answered_example_leaves_its_requirement_out_also_when_changed() -> N
 
 def test_a_withdrawn_example_does_not_leave_its_requirement_out() -> None:
     assert examined({f"blk-{REQ}"}, (REQ, "withdrawn")) == [REQ]
+    assert examined(set(), (REQ, "withdrawn"), stale=(REQ,)) == [REQ]
 
 
 def test_an_open_example_is_examined_only_when_it_is_stale() -> None:

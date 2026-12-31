@@ -636,3 +636,24 @@ async def test_list_documents_is_newest_first_with_state(meridian_store: Meridia
     listed = await meridian_store.list_documents()
     assert [d.id for d in listed] == [second.id, first.id]
     assert {d.state for d in listed} == {"draft"}
+
+
+async def test_a_save_that_requires_an_open_thread_writes_nothing_for_a_closed_one(
+    meridian_store: MeridianStore,
+) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    [t] = await meridian_store.insert_threads(
+        [NewThread(uuid4(), doc, "b1", "question", "blocking")]
+    )
+    first = rev(doc, None)
+    close = ThreadClose(t.id, "accepted", "yes", first.id)
+    await meridian_store.save_revision(first, None, [close], required_open=t.id)
+    [row] = await query(meridian_store, "SELECT state FROM {s}.thread")
+    assert row == {"state": "accepted"}
+    # the second press read the document before the first one, so its base is old too
+    with pytest.raises(ValueError, match="not open"):
+        await meridian_store.save_revision(rev(doc, None), None, [close], required_open=t.id)
+    with pytest.raises(ThreadNotFound):
+        await meridian_store.save_revision(rev(doc, 1), None, [], required_open=uuid4())
+    latest = await meridian_store.latest_revision(doc)
+    assert latest is not None and latest.seq == 1
