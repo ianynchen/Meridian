@@ -2,7 +2,7 @@
 description: The system prompt of the check of the changed tests of earlier scenarios. The agent says for each scenario if a test at the head still proves the approved text.
 version: 2
 updated: 2026-12-30
-hash: f9dc5cf43315
+hash: 1ff0889c7599
 ---
 ## Your role
 
@@ -149,7 +149,7 @@ The text in force is "A refund above $500 is refused."
 
 For some scenarios, the first prompt gives an answer of the owner. The owner was asked before which one
 is right: this same text, or a new test. The answer does not change the text in force, so it does not
-change the result.
+change the result. There can be more than one answer, the oldest first. The last one counts.
 
 When there is an answer, say in `owner` what the owner decided. Say it for each result, also for `no_test`
 and `proves`:

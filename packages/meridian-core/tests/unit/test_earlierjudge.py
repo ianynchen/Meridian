@@ -245,6 +245,7 @@ def test_the_prompt_says_the_rules_of_the_judge() -> None:
         "`refund(900, premium=True)` is accepted. Only the reason of the coder names premium customers: `other_rule`",
         "Say it for each result, also for `no_test`",
         "When the answer does not decide, give `new_rule`",
+        "There can be more than one answer, the oldest first. The last one counts.",
     ):  # fmt: skip
         assert rule in text, rule
     assert "given and when" not in text
