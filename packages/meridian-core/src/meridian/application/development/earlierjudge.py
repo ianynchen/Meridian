@@ -1,6 +1,7 @@
 """The judge of the changed tests of earlier scenarios (MERIDIAN-294): it asks one agent session
 if a test at the head still proves each scenario, and gives typed results. It writes nothing."""
 
+import re
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -63,7 +64,7 @@ class Judged:
     scenario_quote: str  # `other_rule`; else ""
     test_quote: str
     note: str
-    owner: Owner | None  # only `other_rule` with `Asked.answer`
+    owner: Owner | None  # for each result, only with `Asked.answer`
 
 
 _Key = tuple[str, str]  # the ids of the document and the scenario
@@ -118,7 +119,11 @@ def _flat(text: str) -> str:
 
 
 def _in(quote: str, text: str) -> bool:
-    return bool(quote.strip()) and _flat(quote) in _flat(text)
+    """If `quote` is in `text` and says something: it has a word, or it is a full line."""
+    flat = _flat(quote)
+    if re.search(r"[^\W_]{3}", flat):
+        return flat in _flat(text)
+    return bool(flat) and flat in map(_flat, text.splitlines())
 
 
 async def _judge(
@@ -139,21 +144,22 @@ async def _judge(
         scenario_quote=str(raw["scenario_quote"]) if other else "",
         test_quote=str(raw["test_quote"]) if other else "",
         note=str(raw["note"]),
-        owner=cast("Owner | None", raw["owner"]) if other and asked.answer is not None else None,
+        owner=cast("Owner | None", raw["owner"]) if asked.answer is not None else None,
     )
+    problems = []
+    if asked.answer is not None and judged.owner is None:
+        problems.append("`owner` is missing: the owner gave an answer")
     if not found:
-        return judged, []
-    problems = [f"`{k}` is empty" for k in ("name", "command") if not str(raw[k]).strip()]
+        return judged, problems
+    problems += [f"`{k}` is empty" for k in ("name", "command") if not str(raw[k]).strip()]
     text = await text_at(judged.path)
     if text is None:
         problems.append("`path` is not a file at the head")
     if other:
         if not _in(judged.scenario_quote, asked.link.text):
-            problems.append("`scenario_quote` is not in the text in force")
+            problems.append("`scenario_quote` is not in the text in force, or is too short")
         if text is not None and not _in(judged.test_quote, text):
-            problems.append("`test_quote` is not in the file `path` at the head")
-        if asked.answer is not None and judged.owner is None:
-            problems.append("`owner` is missing: the owner gave an answer")
+            problems.append("`test_quote` is not in the file `path` at the head, or is too short")
     return judged, problems
 
 
@@ -224,7 +230,11 @@ class EarlierJudge:
                 if again is not None:
                     wrong = await take(again)
         if wrong:
-            raise _no_answer(" | ".join(f"{s}: {why}" for (_, s), why in wrong.items()))
+            raise _no_answer(
+                " | ".join(
+                    f'{key[1]} of "{by_key[key].link.title}": {why}' for key, why in wrong.items()
+                )
+            )
         return [judged[_key(a.link)] for a in asked]
 
 

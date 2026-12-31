@@ -1,8 +1,8 @@
 ---
 description: The first prompt of a check of the changed tests of earlier scenarios. It gives the sources, the work order, the instruction files, the scenarios, the test files and the review package.
-version: 1
+version: 2
 updated: 2026-12-30
-hash: 2ee9c388a9cc
+hash: 3ae0883ec881
 ---
 # The sources
 
@@ -45,6 +45,6 @@ $package
 
 # What to do
 
-1. For each scenario, find the test at the head and compare it with the text in force.
+1. For each scenario, find the test of the same case at the head and compare it with the text in force.
 2. Run the test when the reading does not settle the result.
-3. Give exactly one entry in `results` for each scenario.
+3. Give exactly one entry in `results` for each scenario. When it has an answer of the owner, give `owner`.
