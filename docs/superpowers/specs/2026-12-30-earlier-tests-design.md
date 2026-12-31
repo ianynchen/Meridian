@@ -139,7 +139,7 @@ the owner, and no round takes it. The verdict is "has issues". The finding and t
 round, so there is no question about code that is not in the pull request. The owner can:
 
 - write a note that tells the agent to restore the rule; or
-- merge with "Merge anyway", which accepts the new rule. The question on the document stays open until the document is corrected.
+- press "Merge", which asks again because a finding is open, and accepts the new rule. The question on the document stays open until the document is corrected.
 
 An open question on a ratified document stops only the next ratification of that document. It does not stop other runs, also not those
 of another project.
@@ -211,7 +211,7 @@ Names of files and columns, the prompt texts, and the split into tasks.
 
 - A test command that finds no test and exits 0 (for example after a rename that no run reported) gives `held`.
 - Two runs of the same wave that change the same test file: the second one sees the change of the first only after a base merge.
-- After the pull request, a corrected document does not close the finding by itself: "Merge anyway" is the end. The check runs again
+- After the pull request, a corrected document does not close the finding by itself: "Merge" is the end. The check runs again
   only on a new head.
 - The document of the question is in work by another agent at that moment: the question is refused, and the run fails with the reason.
   "Start again" repeats it.

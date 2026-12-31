@@ -258,6 +258,28 @@ async def test_a_note_can_name_the_answer_on_the_document(pull: Pull) -> None:
     assert git(pay.remote, "show", f"{run.branch}:{PAY}") == "cap = 500"
 
 
+@pytest.mark.parametrize("corrected", [False, True])
+async def test_a_round_gets_only_the_answers_about_the_text_in_force(
+    pull: Pull, corrected: bool
+) -> None:
+    pay, low = pull.pay, pull.pay.ready.low[C2]  # noqa: F811
+    await pull.note(RAISED, TEST)
+    await pull.answer("No, $500 is the limit.")
+    pay.said = other_rule("keep")
+    if corrected:
+        await edit(pay.service, pay.store, low, "integration-scenarios", 0, expected="$1000.")
+        await ratify(pay.service, pay.store, low)
+        pay.said = gives("proves")
+    prompts = []
+
+    async def more(t: Turn) -> EngineTurn:
+        prompts.append(t.prompt)
+        return await works({"src/more.py": "x = 1\n"}, TEST)(t)
+
+    await pull.round(more)
+    assert ("No, $500 is the limit." in prompts[0]) is not corrected
+
+
 async def test_the_new_rule_waits_for_the_corrected_document(pull: Pull) -> None:
     pay, low = pull.pay, pull.pay.ready.low[C2]  # noqa: F811
     await pull.note(RAISED, TEST)

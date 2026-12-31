@@ -8,7 +8,7 @@ import contextlib
 import logging
 import os
 import shutil
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -60,7 +60,7 @@ from meridian.application.development.integration import (
     is_integration,
     tester_problems,
 )
-from meridian.application.development.ownerquestions import questions
+from meridian.application.development.ownerquestions import OwnerQuestion, questions
 from meridian.application.development.plantedbugs import Adapter
 from meridian.application.development.planters import ADAPTERS
 from meridian.application.development.ports import (
@@ -295,7 +295,7 @@ class CodingRun:
             return False
         events = await self._store.dev_events(self._run.id)
         last = max((n for n, e in enumerate(events) if e.kind == "coded"), default=-1)
-        return not await self._answers(events[last + 1 :])
+        return not await self._answers(questions(events[last + 1 :]))
 
     def _app_tests(self) -> AbstractAsyncContextManager[None]:
         return app_tests_open(self._job.app_tests, self._job.workspaces, self._store, self._run)
@@ -496,7 +496,6 @@ class CodingRun:
             e.sha for e in await self._store.dev_events(run.id) if e.kind == "commit" and e.sha
         } | {c for c, _ in before.commits}
         self.report = None
-        text = findings_text(findings) + await self._answers_after_pr()
         agent = await AgentRound.of(self._job.workspaces, run, taker, start) if taker else None
         settled = [f for f in findings if f.detail.get("refused")]
         of_tests = {str(f.id) for f in settled if f.source == SCENARIO_TEST}
@@ -523,6 +522,7 @@ class CodingRun:
         cap = max(CAP, round)  # an asked round past the cap is its own limit
         first_base = base or run.base_sha or ""
         links = await self._links(proof)
+        text = findings_text(findings) + await self._answers_after_pr(links)
         # before the session: its commit ends the merge
         brought = await self._brought() if links else {}
         stored = run.report if isinstance(run.report, Mapping) else {}
@@ -799,7 +799,7 @@ class CodingRun:
             parts = brief_parts(
                 self._declaration, order, plan, ancestors,
                 base_branch=run.base_ref, check_command=repo.check_command,
-                answers=await self._answers(await self._store.dev_events(run.id)),
+                answers=await self._answers(questions(await self._store.dev_events(run.id))),
                 open_findings=open_findings,
                 base_check=self.base_check
                 or _checked_before(await self._store.dev_events(run.id)),
@@ -863,20 +863,22 @@ class CodingRun:
             )
         return refs(made.order, "proof"), dict(made.prompts), FirstPrompt(prompt, files)
 
-    async def _answers(self, events: Sequence[DevEventRow]) -> list[tuple[str, str]]:
-        """Each question of the run in `events` whose item is closed, and the owner's answer."""
+    async def _answers(self, asked: Iterable[OwnerQuestion]) -> list[tuple[str, str]]:
+        """Each question of `asked` whose item is closed, and the owner's answer."""
         found = []
-        for q in questions(events):
+        for q in asked:
             answer = await owner_answer(self._documents, self._run, q.thread_id)
             if answer is not None:
                 found.append((q.question, answer))
         return found
 
-    async def _answers_after_pr(self) -> str:
+    async def _answers_after_pr(self, links: Sequence[Link]) -> str:
         """For the prompt of a round: no round writes `brief.md` again, so it has only the answers
-        from before the pull request."""
+        from before the pull request. An answer about a text that is not in force now is old."""
         events = await self._store.dev_events(self._run.id)
-        answers = await self._answers([e for e in events if e.kind == "earlier_tests"])
+        now = {(str(k.document_id), k.scenario, k.text_sha) for k in links}
+        asked = questions([e for e in events if e.kind == "earlier_tests"])
+        answers = await self._answers(q for q in asked if not now.isdisjoint(q.about))
         if not answers:
             return ""
         said = "\n\n".join(answer_text(q, a) for q, a in answers)
