@@ -22,8 +22,8 @@ def test_a_change_of_the_review_prompt_has_a_new_version() -> None:
     versions = {(name := f.removesuffix(".md")): files[name][0] for f in review_files()}
     # The rule: a change of any of the four files raises `review-system.md` too.
     assert (digest(review_system()), versions) == (
-        "bdcc564c6564",
-        {"review-system": 11, "review-find": 1, "review-worth": 1, "review-write": 1},
+        "0a4a5b89d186",
+        {"review-system": 12, "review-find": 1, "review-worth": 1, "review-write": 1},
     ), (
         "The review prompt changed. Raise `version` in the file that you changed and also in"
         " `review-system.md`, there above each number used before (its own and those of approved"

@@ -1,9 +1,12 @@
-"""The session that finds surprising examples in an FRD (MERIDIAN-295): its input and the
-checks of its output. The rules of an example are in `authoring/examples.py`."""
+"""The surprising examples of a review of an FRD (MERIDIAN-295): the requirements to examine, the
+session with its input and the checks of its output, and the items. The rules of an example are in
+`authoring/examples.py`."""
 
 import logging
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Final
+from uuid import UUID, uuid4
 
 from meridian.application.assistants.budget import ReadBudget
 from meridian.application.assistants.item_reads import ItemReads
@@ -11,7 +14,13 @@ from meridian.application.assistants.passes import _RATE_LEAST, _Passes
 from meridian.application.assistants.prompts import _json, examples_prompt
 from meridian.application.authoring import render_markdown
 from meridian.application.authoring.content import CONTROL_CHARS
-from meridian.application.authoring.examples import Example, criterion_change, read_of
+from meridian.application.authoring.examples import (
+    Example,
+    criterion_change,
+    note_of,
+    read_of,
+    to_examine,
+)
 from meridian.application.authoring.render import quotable_texts, quoted
 from meridian.application.identity import agent
 from meridian.application.ports import RunRow, ThreadRow
@@ -25,6 +34,117 @@ _EXAMPLE_SECONDS = 300.0
 _MOST: Final = 5
 #: The parts of an earlier example that the session reads, with its state and its reason.
 _EARLIER: Final = ("requirement", "given", "when", "then")
+
+
+@dataclass(frozen=True)
+class Examined:
+    """What a review of an FRD does with the examples."""
+
+    examples: list[Example]
+    session_id: str | None = None  # the session that found them
+    usage: dict[str, object] | None = None  # `usage["examples"]`; None: no session
+    withdraw: frozenset[UUID] = frozenset()  # the open examples that are out of date
+
+    def items(self) -> list[dict[str, object]]:
+        """Each example as a new item of the review, in their order."""
+        return [
+            {
+                "kind": "question",
+                "rating": "blocking",
+                "section": "functional-requirements",
+                "item": e.requirement,
+                "note": note_of(e),
+                "session": self.session_id,
+            }
+            for e in self.examples
+        ]
+
+
+async def _requirements(
+    passes: _Passes,
+    run: RunRow,
+    stored: StoredContent,
+    examples: Sequence[tuple[Example, ThreadRow]],
+    stale: Sequence[UUID],
+) -> list[str]:
+    """The requirements that review run `run` examines (`to_examine`). The base is the revision
+    of the newest review whose session succeeded, else of the last ratification, else none: then
+    every requirement. An example that was withdrawn after the base counts as a stale one: no
+    session examined its requirement since."""
+    service, document_id = passes._service, run.document_id
+    good = [
+        r
+        for r in await service.runs_for(document_id)
+        if r.is_a("review")
+        and r.state == "succeeded"
+        and isinstance(usage := (r.usage or {}).get("examples"), Mapping)
+        and usage["state"] == "ok"
+    ]
+    if good:
+        base = max(good, key=lambda r: r.started_at).base_revision_id
+    else:
+        ratified = await service.latest_ratification(document_id)
+        base = None if ratified is None else ratified.revision_id
+    changed = None if base is None else await service.changed_since(document_id, base)
+    order = [r.id for r in await service.revisions(document_id)]
+    after = set(order if base is None else order[order.index(base) + 1 :])
+    again = {
+        e.requirement
+        for e, t in examples
+        if t.id in stale or (t.state == "withdrawn" and t.decided_on_revision in after)
+    }
+    return to_examine(stored, changed, [(e, t.state) for e, t in examples], again)
+
+
+async def examine(
+    passes: _Passes,
+    run: RunRow,
+    stored: StoredContent,
+    items: Sequence[Mapping[str, object]],
+    deadline: float | None,
+    on: bool,
+) -> Examined:
+    """The examples of review run `run` on the FRD `stored`, whose new items are `items`: one
+    session (`find_examples`), when the switch is `on` and there is a requirement to examine. The
+    stale examples are withdrawn, but not when the session failed: then the next review examines
+    the same requirements. It never raises."""
+    service = passes._service
+    try:
+        threads = await service.threads(run.document_id)
+        examples = [(e, t) for t in threads if (e := Example.of(t)) is not None]
+        stale = [
+            t.id for _, t in examples if t.state == "open" and not await service.example_current(t)
+        ]
+        requirements = await _requirements(passes, run, stored, examples, stale) if on else []
+        if not requirements:
+            return Examined([], withdraw=frozenset(stale))
+        ancestors = await service.ancestors(run.document_id)
+    except Exception as exc:  # the review goes on with its own items
+        logger.exception("run %s: the examples were not made", run.id)
+        reason = f"{type(exc).__name__}: {exc}"
+        return Examined(
+            [], usage={**_record(0), "state": "failed", "reason": reason} if on else None
+        )
+    session_id = str(uuid4())
+    found, usage = await find_examples(
+        passes,
+        run,
+        stored,
+        ancestors,
+        requirements,
+        items,
+        [t for _, t in examples],
+        deadline,
+        session_id,
+    )
+    if usage["state"] != "ok":
+        return Examined([], usage=usage)
+    return Examined(found, session_id, usage, frozenset(stale))
+
+
+def _record(requirements: int) -> dict[str, object]:
+    """`usage["examples"]` with no result yet, for a number of requirements."""
+    return {"requirements": requirements, "examples": 0, "dropped": [], "tokens": {}}
 
 
 def _over(requirements: Sequence[tuple[int, str]]) -> dict[int, str]:
@@ -51,6 +171,7 @@ async def find_examples(
     items: Sequence[Mapping[str, object]],
     earlier: Sequence[ThreadRow],
     deadline: float | None,
+    session_id: str | None = None,
 ) -> tuple[list[Example], dict[str, object]]:
     """The surprising examples of review run `run` on the FRD `stored`: one `examples` session
     examines `requirements`, with the review's new `items` and each `earlier` example (its
@@ -58,14 +179,12 @@ async def find_examples(
     alone. Returns the examples and `usage["examples"]`: the number of requirements and of
     examples, the dropped ones (`n`, `problems`), the tokens and the state. The session's time is
     at most `_EXAMPLE_SECONDS` and leaves `_RATE_LEAST` of `deadline` (loop time; None: no cap)
-    for the rating pass. It never raises: a failure gives no examples, the state `failed` and the
-    reason."""
+    for the rating pass. `session_id` is the id that the items name. It never raises: a failure
+    gives no examples, the state `failed` and the reason."""
     decl, service = passes._declaration, passes._service
     rules = decl.normalization
     tokens: dict[str, object] = {}
-    record: dict[str, object] = {
-        "requirements": len(requirements), "examples": 0, "dropped": [], "tokens": tokens,
-    }  # fmt: skip
+    record = {**_record(len(requirements)), "tokens": tokens}
     texts = [t for content in (stored, *ancestors.values()) for t in quotable_texts(decl, content)]
 
     async def failures(given: Sequence[Example]) -> dict[int, list[str]]:
@@ -151,6 +270,7 @@ async def find_examples(
             tokens,
             (reads.tool(),),
             seconds=_EXAMPLE_SECONDS,
+            session_id=session_id,
         )
         if isinstance(given, str) and last is not None:
             given = last  # its repair was the last turn: each example that fails is dropped alone

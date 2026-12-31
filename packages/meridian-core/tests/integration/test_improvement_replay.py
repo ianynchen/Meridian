@@ -396,7 +396,7 @@ async def test_a_database_error_of_the_block_stays_as_it_is():
 async def test_the_replay_has_no_sources_no_web_and_no_side_pass():
     every_switch = RunnerSettings(
         web_lookups=True, consistency_pass=True, rating_pass=True, explain_pass=True,
-        completeness_pass=True, owner_brief_pass=True, appraisal=True,
+        completeness_pass=True, examples_pass=True, owner_brief_pass=True, appraisal=True,
     )  # fmt: skip
     engine = Engine(
         [turn(review(new_items=[FINDING]))],

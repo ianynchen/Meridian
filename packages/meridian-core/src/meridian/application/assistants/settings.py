@@ -28,6 +28,8 @@ class RunnerSettings:
     rating_pass: bool = False
     explain_pass: bool = False
     completeness_pass: bool = False
+    #: A review of an FRD shows surprising examples (MERIDIAN-295).
+    examples_pass: bool = False
     owner_brief_pass: bool = False
     #: After a round, an agent says what each item was worth (MERIDIAN-256).
     appraisal: bool = True

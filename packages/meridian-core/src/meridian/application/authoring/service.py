@@ -1522,10 +1522,14 @@ class AuthoringService(DocumentReads, RunRecords):
         started_at: datetime,
         questions: Collection[int] = (),
         calls: int | None = None,
+        examples: Mapping[int, Example] | None = None,
+        withdraw: Collection[UUID] = (),
     ) -> list[UUID]:
         """`questions`: the offsets in `new_items` of the question items that code made (a gap
         that the executor pass found; plan-clarifications §5). They keep their kind. `calls`:
         the offset of the one that is the list "The agent's calls" (`CALLS_CLASS`).
+        `examples`: the offset of each item that is a surprising example (`EXAMPLE_CLASS`), with
+        its parts. `withdraw`: the open examples that are out of date, closed `withdrawn`.
 
         A review run's result (journey §3, §4; DEC-0019), `output` in `review_schema`'s
         shape, stored in one transaction: the new items (checked at the item level, of the
@@ -1622,10 +1626,16 @@ class AuthoringService(DocumentReads, RunRecords):
             pairs = [next(there if i.parent_item is not None else here) for i in items]
             if calls is not None:
                 pairs[calls] = (replace(pairs[calls][0], class_=CALLS_CLASS), pairs[calls][1])
+            for n, example in (examples or {}).items():
+                parts = example.as_json()
+                item = replace(pairs[n][0], class_=EXAMPLE_CLASS, example=parts)
+                pairs[n] = (item, pairs[n][1])
         except ChecksFailed as exc:
             findings = exc.findings + findings
         if findings:
             raise ChecksFailed(findings)
+        reason = "The text changed after this example"
+        closes += [ThreadClose(t, "withdrawn", reason, latest.id) for t in withdraw]
         await self._store.apply_review(
             document_id,
             latest.id,
@@ -1639,6 +1649,8 @@ class AuthoringService(DocumentReads, RunRecords):
             started_at=started_at,
             completed_by=engine().as_str(),
         )
+        example_counted("raised", len(examples or ()))
+        example_counted("withdrawn", len(withdraw))
         return [thread.id for thread, _ in pairs]
 
     async def parent_content(self, document_id: UUID) -> StoredContent | None:

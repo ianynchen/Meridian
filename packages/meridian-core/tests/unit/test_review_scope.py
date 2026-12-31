@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from meridian.application.assistants.review import review_scope
+from meridian.application.authoring.examples import EXAMPLE_CLASS
 from meridian.application.ports import ReviewRequestRow, RunRow, ThreadRow
 
 T0 = datetime(2026, 11, 27, tzinfo=UTC)
@@ -78,6 +79,12 @@ def test_a_blocking_item_since_the_full_review_is_full() -> None:
     # raised by an answer run after the full review
     assert review_scope(runs, [], [item("blocking", LATER)]) == "full"
     assert review_scope(runs, [], [item("blocking", T0 - timedelta(hours=1))]) == "narrow"
+
+
+def test_a_surprising_example_does_not_make_the_next_review_full() -> None:
+    example = replace(item("blocking", LATER), class_=EXAMPLE_CLASS)
+    assert review_scope([review("full")], [], [example]) == "narrow"
+    assert review_scope([review("full")], [], [example, item("blocking", LATER)]) == "full"
 
 
 def test_a_full_review_with_new_blocking_is_full() -> None:

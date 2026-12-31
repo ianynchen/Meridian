@@ -17,7 +17,7 @@ T0 = datetime(2026, 12, 26, tzinfo=UTC)
 USEFUL = {"need": "decision", "document": "prd", "form": "good"}
 NOTHING = {"need": "nothing", "document": "prd", "form": "good"}
 NOT_DECIDED = {"need": "not-decided", "document": "prd", "form": "good"}
-FILES = {name.removesuffix(".md"): 1 for name in review_files()} | {"review-system": 11}
+FILES = {name.removesuffix(".md"): 1 for name in review_files()} | {"review-system": 12}
 RUN = uuid4()
 
 
@@ -76,13 +76,13 @@ async def test_a_real_review_is_one_measurement_with_its_version(measured: Metri
     ]  # fmt: skip
     # a stored version changes one part; the other sessions of the run have files of their own
     rate = session({"rate-system": 40}, verb="rate")
-    await judged(rows, rate, session(FILES | {"review-find": 12, "ste": 50}))
+    await judged(rows, rate, session(FILES | {"review-find": 13, "ste": 50}))
     [point] = points(measured)
     assert (point.count, point.sum) == (1, pytest.approx(4 / (4 + 1 + 1)))
     assert point.attributes == {
         "gen_ai.evaluation.name": "review",
         "meridian.improvement.step": "real",
-        "meridian.improvement.text": "v12",
+        "meridian.improvement.text": "v13",
         "meridian.improvement.case": "frd",
     }
 
@@ -94,7 +94,7 @@ async def test_a_real_review_is_one_measurement_with_its_version(measured: Metri
         [session({})],
         [session({"review-system": 10})],  # from before the parts
         [session(FILES | {"review-find": 0})],  # a text that no version has
-        [session(FILES), session(FILES | {"review-find": 12})],
+        [session(FILES), session(FILES | {"review-find": 13})],
     ],
 )
 async def test_a_review_whose_version_is_not_known_is_not_measured(
@@ -107,4 +107,4 @@ async def test_a_review_whose_version_is_not_known_is_not_measured(
 async def test_two_sessions_with_one_text_are_one_review(measured: MetricRecorder) -> None:
     await judged([result("raised", **USEFUL)], session(FILES), session(FILES))
     [point] = points(measured)
-    assert (point.count, point.attributes["meridian.improvement.text"]) == (1, "v11")
+    assert (point.count, point.attributes["meridian.improvement.text"]) == (1, "v12")
