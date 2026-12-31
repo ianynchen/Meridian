@@ -41,6 +41,7 @@ from meridian.application.development.findings import (
     KNOWN,
     add_reviewer_findings,
     check_quotes,
+    is_outside,
     lines_at,
     merge_same,
     record_answers,
@@ -402,7 +403,8 @@ class ReviewLoop:
             lambda s: s.startswith("gate:") and s != "gate:push", head, keep=result.untried,
         )  # fmt: skip
         self._notes = result.notes
-        detail = {"round": self._rounds, "findings": len(new), "notes": result.notes}
+        inside = sum(not is_outside(f) for f in new)  # the brief prompt reads this count
+        detail = {"round": self._rounds, "findings": inside, "notes": result.notes}
         if result.planted:
             detail["planted"] = [asdict(s) for s in result.planted]
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
@@ -557,6 +559,7 @@ class ReviewLoop:
 
     def _summary(self, spec: Sequence[SpecEntry], findings: Sequence[FindingRow]) -> str:
         """The pre-PR review for the PR body, from Meridian's own record."""
+        findings = [f for f in findings if not is_outside(f)]
         unmet = [e.ref for e in spec if not e.met]
         met = f"Spec: {len(spec) - len(unmet)} of {len(spec)} entries met"
         states = ", ".join(

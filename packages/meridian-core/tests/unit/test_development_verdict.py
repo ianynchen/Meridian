@@ -213,3 +213,12 @@ def test_status_of_a_checking_verdict_with_a_reason_gives_its_text():
         "pending",
         "The PR review has not run yet",
     )
+
+
+def test_comment_of_counts_no_outside_problem_and_names_nobody():
+    d = Decision("has_issues", [{"kind": "tests", "text": "The scenario @octocat has no test"}])
+    found = [finding(severity="nit"), finding(severity="pre_existing")]
+    c = comment_of(d, sha="abcdef1234", findings=found, link="http://l")
+    assert "nit open 1" in c and "pre_existing" not in c
+    assert "@\u200boctocat" in c and "@o" not in c
+    assert c.startswith(MARK)

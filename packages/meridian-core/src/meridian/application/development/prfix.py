@@ -31,6 +31,7 @@ from meridian.application.development.findings import (
     add_reviewer_findings,
     check_quotes,
     end_hand_over,
+    is_outside,
     keyed,
     lines_at,
     merge_same,
@@ -409,7 +410,8 @@ class PrFixLoop:
             lambda s: s.startswith("gate:") and s != "gate:push", head=head, round=self._n,
             stage="pr", settled=True, closing=self._closing, keep=result.untried,
         )  # fmt: skip
-        detail: dict[str, object] = {"round": self._round_no, "findings": len(new)}
+        inside = sum(not is_outside(f) for f in new)  # the brief prompt reads this count
+        detail: dict[str, object] = {"round": self._round_no, "findings": inside}
         detail["notes"] = result.notes
         if result.planted:
             detail["planted"] = [asdict(s) for s in result.planted]

@@ -459,3 +459,9 @@ def clean(text: str, hide: Sequence[str], *, limit: int | None = 300, prose: boo
     text = pattern.sub(lambda m: m.group(1) or "<path>", text)
     text = " ".join(text.split())
     return text if limit is None else text[:limit]
+
+
+def harmless(text: str) -> str:
+    """`text` with U+200B after each `@` and `<`: no tracker reads a mention or a tag in it. Not an HTML
+    entity: the Plane adapter escapes the text again."""
+    return re.sub("([@<])", "\\1\u200b", text)

@@ -54,6 +54,11 @@ _HANDED = ("taker", "handed_over")
 _NOT_TRIED = re.compile(r"\nNot tried again: [^\n]*\Z")
 
 
+def is_outside(f: NewFinding | FindingRow) -> bool:
+    """A problem outside the task: it is not work of an agent and no part of the pull request."""
+    return f.severity == "pre_existing"
+
+
 def parse_diff(diff: str) -> list[tuple[str, bool, list[tuple[str, int, str]]]]:
     """(path, deleted, [(sign, line number, text)]) for each file of the diff."""
     files: list[tuple[str, bool, list[tuple[str, int, str]]]] = []

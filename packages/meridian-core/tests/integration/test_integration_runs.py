@@ -1695,3 +1695,11 @@ async def test_the_pull_request_of_a_repaired_test_names_no_defect(
     await full.start(turns(wrong, hands_over, right))
     assert await full.sources() == {SCENARIO_TEST: ["fixed"]}
     assert "Defects" not in host.body(IWO)
+
+
+async def test_a_problem_outside_the_task_gives_start_again_no_work(world: World) -> None:
+    first = await world.start(writes(TEST))
+    outside = NewFinding("reviewer", "pre_existing", "An old defect.", path=TEST)
+    await world.store.add_findings(first.id, [outside], round=0, sha=None, actor="meridian")
+    await world.again(never)
+    assert world.sessions == 1 and await world.coded() == 2

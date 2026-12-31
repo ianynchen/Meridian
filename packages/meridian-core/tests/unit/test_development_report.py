@@ -15,6 +15,7 @@ from meridian.application.development.report import (
     FixOutcome,
     clean,
     fix_problems,
+    harmless,
     in_clone,
     merge_proof,
     merge_round,
@@ -454,3 +455,10 @@ def test_each_answer_of_a_coding_agent_gives_the_changed_tests() -> None:
 def test_a_blank_reason_is_no_entry() -> None:
     blank = {**_changed("tests/test_refund.py"), "why": "  "}
     assert len(changed_problems({"changed_tests": [blank]}, [_link("IS-PAY-03")])) == 1
+
+
+def test_harmless_text_names_nobody_and_holds_no_tag() -> None:
+    text = "ask @octocat <!-- x --> <b>"
+    out = harmless(text)
+    assert not any(bad in out for bad in ("@o", "<!", "<b"))
+    assert out.replace("\u200b", "") == text

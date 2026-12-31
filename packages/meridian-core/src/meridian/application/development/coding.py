@@ -58,7 +58,7 @@ from meridian.application.development.earlierlinks import (
     links_of,
     touched,
 )
-from meridian.application.development.findings import end_hand_over
+from meridian.application.development.findings import end_hand_over, is_outside
 from meridian.application.development.integration import (
     Break,
     Taker,
@@ -850,7 +850,7 @@ class CodingRun:
         wrong, and the correction agent cannot change it."""
         left = [
             f for f in await self._store.findings(self._run.id)
-            if f.state in ("open", "dispute_rejected")
+            if f.state in ("open", "dispute_rejected") and not is_outside(f)
         ]  # fmt: skip
         taker, own = await next_turn(self._job.workspaces, self._run, left)
         own = [] if taker == "corrector" else own

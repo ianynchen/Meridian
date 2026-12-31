@@ -5,7 +5,9 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from meridian.application.development.findings import is_outside
 from meridian.application.development.ports import DECISION, CiRun, FindingRow, Verdict
+from meridian.application.development.report import harmless
 
 OWN_STATUS = "meridian/review"
 MARK = "<!-- meridian-verdict -->"
@@ -122,8 +124,8 @@ def status_of(d: Decision) -> tuple[str, str]:
 
 def comment_of(d: Decision, *, sha: str, findings: Sequence[FindingRow], link: str) -> str:
     lines = [MARK, f"Verdict: {d.value.replace('_', ' ')} (`{sha[:7]}`)", ""]
-    lines += [f"- {r['text']}" for r in d.reasons]
-    counts = Counter((f.severity, f.state) for f in findings)
+    lines += [f"- {harmless(r['text'])}" for r in d.reasons]  # can name an agent's test or file
+    counts = Counter((f.severity, f.state) for f in findings if not is_outside(f))
     lines += ["", *(f"{sev} {st} {n}" for (sev, st), n in sorted(counts.items()))]
     lines += ["", f"In Meridian: {link}"]
     return "\n".join(lines)

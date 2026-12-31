@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -4003,3 +4004,61 @@ async def test_a_changed_earlier_test_needs_its_reason(
         "tests/test_old2.py",
         "tests/test_old1.py",
     ]
+
+
+@pytest.mark.unbriefed
+async def test_a_problem_outside_the_task_is_no_work_and_is_not_in_the_pr(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools, tmp_path: Path, host: Host,
+) -> None:  # fmt: skip
+
+    async def no_fix(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            return EngineTurn(
+                True, {"answers": [], "tests": [], "proof": [], "changed_tests": []}, None, {}
+            )
+        return await good(t)
+
+    async def review(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "review":
+            return None
+        outside = {
+            "severity": "pre_existing", "path": "README.md", "line": 1,
+            "quote": ask.line("README.md"), "scenario": "OUTSIDE-PROBLEM", "why": "w",
+            "proof": None,
+        }  # fmt: skip
+        return {"spec": [], "findings": [important(ask), outside]}
+
+    engine.scripts[W1] = no_fix
+    engine.reviews[W1] = review
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == "failed"
+    assert {f.severity for f in await meridian_store.findings(run.id)} == {
+        "important", "pre_existing",
+    }  # fmt: skip
+
+    del engine.scripts[W1]
+    await dev.start_again(run.id, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == "pr_open" and run.pr_number is not None
+    brief = (tmp_path / "work" / "runs" / str(run.id) / "brief.md").read_text()
+    assert "S1 fails" in brief and "OUTSIDE-PROBLEM" not in brief
+
+    [body] = [o["body"] for o in host.opened if o["head"] == run.branch]
+    found = await meridian_store.findings(run.id)
+    mine = [f for f in found if f.severity != "pre_existing"]
+    counts = Counter(f.state for f in mine)
+    assert f"Findings: {', '.join(f'{n} {s}' for s, n in sorted(counts.items()))}." in body
+    assert "OUTSIDE-PROBLEM" not in body
+
+    host.states[run.pr_number] = green(run)
+    await dev.poll_once()
+    await dev.wait_idle()
+    comments = [c[2] for c in host.named("add_comment") if c[1] == run.pr_number]
+    assert comments and all("pre_existing" not in c for c in comments)
+    briefs = [a for a in engine.asks if a.wo == W1 and a.kind == "brief"]
+    assert briefs and all(
+        "OUTSIDE-PROBLEM" not in a.prompt and "pre_existing [" not in a.prompt for a in briefs
+    )
