@@ -1,6 +1,6 @@
 # Surprising examples before an FRD is approved (MERIDIAN-295)
 
-Status: draft, waits for the owner's approval.
+Status: approved by the owner, 2026-12-31.
 
 ## Intent
 
