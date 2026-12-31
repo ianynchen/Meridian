@@ -2934,7 +2934,7 @@ other rule":
 | still proven | The old test did not pass or is not there, for example after a rename. Another version of it proves the same rule, and passes | Nothing. Meridian remembers the new place of the test |
 | other rule | A test now expects something that the approved text does not permit | A question to you |
 | with no test | No test proves the scenario now | A finding. The coding agent adds a test, or disputes the finding with a reason |
-| failed | The old test is back, but the product does not pass it. Or the test that the separate agent named does not pass | A finding. The coding agent corrects the product. In the second case it can also dispute the finding, because the command can be wrong |
+| failed | The old test is back, but the product does not pass it. Or the test that the separate agent named does not pass | A finding. The coding agent corrects the product, or disputes the finding with a reason. It cannot dispute the first case when you kept the scenario |
 | none to check now | An earlier commit of this run changed such a test, and now no test is in question | Nothing |
 
 A finding has the source "Test of an earlier scenario".
@@ -2981,7 +2981,8 @@ decides.
 - The old test decides first. A change that the old test does not find gets no separate agent and no question. Example: the old test checks that
   $900 is refused. The new limit is $700: $900 is still refused, so the result is `held`. The same is true when the change only adds a test with another rule.
 - A command that runs no test and exits 0 passes, for the old test and for the test that the separate agent named. `held` can also be wrong when the title of a test is only its value (`it.each(['/refunds'])('%s')`).
-- Two runs of one wave that change the same test file: the second one sees the change of the first only after a merge of the base branch.
+- Two runs of one wave that change the same test file: a test that the first run brought to the base branch counts as an earlier test for the second run only
+  after a merge of the base branch into its pull request. Before that, Meridian does not check it and says nothing about it.
 - The shown reason of the coder can be an older one, when a failed fix round left its commits. After the pull request, the agent can have to
   give a reason for an edit that you pushed.
 - One answer can be about two scenarios. The coding agent reads it while the text of one of them is still in force, also when you corrected the other one.
@@ -3664,7 +3665,7 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `meridian.planted_bugs` | How many planted bugs do the tests of a coding run catch? | `meridian.language`, `meridian.result` (`caught`, `not_caught`, `no_test`: no test runs the line) |
 | `meridian.planted_bugs.steps` | In how many gates did the step that plants bugs end, and why not? | `meridian.language`, `meridian.result` (`done`, or the reason: `checks`, `baseline`, `no_tests`, `tool`, `report`, `time`, `runner`) |
 | `meridian.planted_bugs.duration` | How long does the step take? A step that failing checks stop before its start has none | `meridian.language` |
-| `meridian.earlier_tests` | How many tests of earlier scenarios did a run change, and what did the check find? | `meridian.result` (`held`, `fails`, `proves`, `other_rule`, `no_test`; `no_answer`: the check failed) |
+| `meridian.earlier_tests` | What did the checks of the tests of earlier scenarios find? Each check counts each test again: one changed test in three checks counts 3 times | `meridian.result` (`held`, `fails`, `proves`, `other_rule`, `no_test`; `no_answer`: the check failed) |
 | `meridian.start_checks` | How many start checks are green and how many are red? | `meridian.result` (`passed`, `red`) |
 | `meridian.start_checks.duration` | How long does a start check take? | None |
 | `meridian.prompt.info` (always 1) | Which version of each prompt is in use? | `gen_ai.prompt.name` (the file without `.md`), `meridian.prompt.version`, `meridian.prompt.hash` |

@@ -1,6 +1,6 @@
 # A guard for the tests of earlier scenarios (MERIDIAN-294)
 
-Status: draft, waits for the owner's approval.
+Status: approved by the owner, 2026-12-30.
 
 ## Intent
 
@@ -52,11 +52,13 @@ necessary: Meridian reads the merged runs of the same repo, of all projects.
 
 - A link is: the scenario's id, the document that holds it, and the place of its test (`path`, `name`, `command`).
 - The newest merged run that names a scenario of a document gives its place. A run gives a new place for an earlier scenario when
-  its check found one (part 4), so a moved test keeps its link.
+  its check found one (part 4: the test that the judge named), so a moved test keeps its link.
 - The text of the scenario is the one of the latest ratified revision, not the one that the earlier run read. When the scenario is
   not in that revision any more, there is no link.
 - The scenarios that the present run has in its own `proof` are left out: the red proof and the reviews check those.
 - Before the pull request, only runs that were merged before the present run started count.
+- After it, a run that was merged later counts too, but only when the start of the present run's own change has the name of the test.
+  This is so after a merge of the base branch. Before that merge, the present run never had the test, so it did not remove it.
 
 ### 2. The reason of the coding agent
 
@@ -215,7 +217,7 @@ Names of files and columns, the prompt texts, and the split into tasks.
 ## Known cases, recorded and not built
 
 - A test command that finds no test and exits 0 (for example after a rename that no run reported) gives `held`.
-- Two runs of the same wave that change the same test file: the second one sees the change of the first only after a base merge.
+- Two runs of the same wave that change the same test file: the second one checks the tests of the first only after a base merge.
 - After the pull request, a corrected document does not close the finding by itself: "Merge" is the end. The check runs again
   only on a new head.
 - The document of the question is in work by another agent at that moment: the question is refused, and the run fails with the reason.
