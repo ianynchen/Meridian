@@ -484,8 +484,9 @@ local path.
   issues link (null: the system's) and a position. It is deleted with its system. Migration
   `0037-check-command` adds the check command: `check_command`, `has_ci` and
   `check_confirmed_at` (the owner's, set only by the owner) and `check_proposed` (JSON, the
-  agent's proposal or its error; it never changes the confirmed command). A new URL clears all
-  four.
+  agent's proposal or its error; it never changes the confirmed command). Migration `0060-start-check`
+  (MERIDIAN-293) adds `start_command` and `start_confirmed_at`, which changes only when the start command
+  changes. A new URL clears all six.
 - `repo_scan`: one row for each scan of a repo: `state` (`queued`, `running`, `succeeded`,
   `failed`), the commit and Sextant version it scanned, its times, a one-line `error`, the
   number of `modules`, the `enrich` outcome (JSON) and the `install_error`. A partial unique
@@ -739,7 +740,8 @@ queues those repos and scans them one after the other in one background task
 5. Delete the temporary folder, in every case.
 6. After the save, when a proposer is set and the check files changed since the last
    proposal (or the last try was an error), one agent turn (`check-propose`, no tools, no
-   web, 300 s, one repair turn) proposes the check command of the repo. The service marks
+   web, 300 s, one repair turn) proposes the check command and the start command of the repo. A stored
+   proposal with no `start_command` key is from before MERIDIAN-293: the agent is asked again. The service marks
    the repo as proposing before it saves the scan, so a read never sees a gap. A failed
    proposal is stored as one line and never fails the scan. A proposal never changes a
    command that the owner confirmed.
@@ -908,6 +910,17 @@ The parts of a run. Each part has one input and one output:
    session of the correction agent, and the head and the result of each break of the last scenario step (only for the page). After a stop or a
    failed session, the next start puts the clone back to that head; after the PR, each round starts from the head of the PR.
    A service that is missing (`ServicesMissing`) is no finding. After the PR, a round that it stops before an agent works does not count.
+   **The start check** (MERIDIAN-293). After each wave Meridian starts the app of each changed repo on its branch. `startcheck.py` (pure) says
+   which repos are due and why the next wave waits. The barrier is open when no wave holds, or no work order of the lowest wave that holds
+   has a run; only then is a repo due. It is due when a run of the TDD was merged in it after the confirmation of the start command and after its
+   last check was made, or when that check is `interrupted`. The table `start_check` (migration 0060) has one row for each check: `waiting`, `running`,
+   `passed`, `red`, `skipped` or `interrupted`. The rows are the only state, so a restart loses nothing. `DevelopmentService._step` makes the
+   `waiting` rows before it starts a wave. `take_start_check` takes the oldest one when none runs, because two apps can use one port. `StartSlot`
+   (`startslot.py`) holds one check from its `running` row to its end, with its trace and its metrics (`start_metrics.py`). `run_start` (`startrun.py`) is the
+   check: a new clone with the id of the check, a look at the ports that the command calls (`portcheck.py`: one that is in use is red, and the command does not run), the command through `in_clone` (`basecheck.py`, shared with the check command on the base commit), and after
+   a red one the lines of each container (`LocalServices.logs`). The containers and the clone go at the end, also after a cancel; the start of
+   Meridian does it for a check that a hard stop left, and no check begins before that. `unrecorded` holds the next wave while a ticket is done
+   and its pull request has no end yet: the ticket is completed before the run is `merged`, so the repo would not be due yet.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the
    test entries of the proof scenarios (`proof_tests`: each has the `command` of the agent's

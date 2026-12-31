@@ -7,7 +7,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 import pytest
-from psycopg.errors import CheckViolation, UndefinedColumn
+from psycopg.errors import CheckViolation, UndefinedColumn, UndefinedTable
 from yoyo import get_backend, read_migrations
 
 from meridian.adapters.store import MeridianStore
@@ -1295,3 +1295,127 @@ async def test_the_rollback_of_0053_is_refused_while_a_run_or_a_finding_uses_it(
     await meridian_store.set_finding(finding.id, "deferred")
     got = await meridian_store.dev_run(one.id)
     assert got is not None and (got.decisions_sha, got.check_asked) == (None, False)
+
+
+async def test_one_start_check_waits_or_runs_for_a_tdd_and_repo(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    other = await make_tdd(meridian_store, "Other")
+    await meridian_store.start_development(other, 1, [new_run("WO-1")])
+    repo = uuid4()
+    assert await meridian_store.start_checks(tdd_id) == []
+    first = await meridian_store.add_start_check(tdd_id, repo, "meridian")
+    assert first is not None
+    assert (first.tdd_id, first.repo_id, first.state, first.actor) == (
+        tdd_id, repo, "waiting", "meridian",
+    )  # fmt: skip
+    assert (first.sha, first.reason, first.output) == (None, None, "")
+    assert (first.skipped_by, first.started_at, first.ended_at) == (None, None, None)
+    assert await meridian_store.add_start_check(tdd_id, repo, "meridian") is None  # one waits
+    second = await meridian_store.add_start_check(tdd_id, uuid4(), "meridian")  # another repo
+    assert second is not None
+    assert await meridian_store.add_start_check(other, repo, "meridian") is not None  # another TDD
+    assert await meridian_store.start_checks(tdd_id) == [first, second]  # oldest first
+
+    taken = await meridian_store.take_start_check()
+    assert taken is not None and (taken.id, taken.state) == (first.id, "running")
+    assert taken.started_at is not None
+    assert await meridian_store.add_start_check(tdd_id, repo, "meridian") is None  # one runs
+    assert await meridian_store.take_start_check() is None  # one at a time in the store
+
+    await meridian_store.end_start_check(
+        first.id, "red", sha="abc", reason="exit 1", output="boom\nbang"
+    )
+    [ended, _] = await meridian_store.start_checks(tdd_id)
+    assert (ended.state, ended.sha, ended.reason, ended.output) == (
+        "red", "abc", "exit 1", "boom\nbang",
+    )  # fmt: skip
+    assert ended.ended_at is not None
+    assert await meridian_store.add_start_check(tdd_id, repo, "human:op") is not None
+
+
+async def test_a_paused_tdd_gives_no_start_check(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    check = await meridian_store.add_start_check(tdd_id, uuid4(), "meridian")
+    assert check is not None
+    await meridian_store.set_paused(tdd_id, True)
+    assert await meridian_store.take_start_check() is None
+    await meridian_store.set_paused(tdd_id, False)
+    taken = await meridian_store.take_start_check()
+    assert taken is not None and taken.id == check.id
+
+
+async def test_two_takes_at_the_same_time_give_one_start_check(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    for _ in range(2):
+        assert await meridian_store.add_start_check(tdd_id, uuid4(), "meridian") is not None
+    taken = await asyncio.gather(*(meridian_store.take_start_check() for _ in range(6)))
+    assert len([t for t in taken if t is not None]) == 1
+
+
+async def test_only_a_red_start_check_is_skipped(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    check = await meridian_store.add_start_check(tdd_id, uuid4(), "meridian")
+    assert check is not None
+    assert not await meridian_store.skip_start_check(check.id, "human:op")  # waiting
+    await meridian_store.end_start_check(check.id, "passed", sha="abc", reason="r", output="o")
+    assert await meridian_store.start_checks(tdd_id) == [check]  # only a running one ends
+    await meridian_store.take_start_check()
+    assert not await meridian_store.skip_start_check(check.id, "human:op")  # running
+    await meridian_store.end_start_check(check.id, "red", sha=None, reason="no clone", output="")
+    assert await meridian_store.skip_start_check(check.id, "human:op")
+    [skipped] = await meridian_store.start_checks(tdd_id)
+    assert (skipped.state, skipped.skipped_by, skipped.reason) == (
+        "skipped", "human:op", "no clone",
+    )  # fmt: skip
+    assert not await meridian_store.skip_start_check(check.id, "human:op")  # skipped
+    assert not await meridian_store.skip_start_check(uuid4(), "human:op")
+
+
+async def test_interrupt_runs_interrupts_the_running_start_check(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await meridian_store.take_waiting(5)
+    first = await meridian_store.add_start_check(tdd_id, uuid4(), "meridian")
+    second = await meridian_store.add_start_check(tdd_id, uuid4(), "meridian")
+    assert first is not None and second is not None
+    await meridian_store.take_start_check()
+    assert await meridian_store.interrupt_runs("restart") == 1  # the count is that of the runs
+    [a, b] = await meridian_store.start_checks(tdd_id)
+    assert (a.state, b.state) == ("interrupted", "waiting")
+    assert a.ended_at is not None
+    taken = await meridian_store.take_start_check()
+    assert taken is not None and taken.id == second.id
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0060_rolls_back_and_applies_again(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    def run(action: str) -> None:
+        backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0060-start-check")
+        with backend.lock():
+            if action == "rollback":
+                backend.rollback_migrations(backend.to_rollback(last))
+            else:
+                backend.apply_migrations(backend.to_apply(last))
+
+    await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await meridian_store.add_start_check(tdd_id, uuid4(), "meridian")
+    await asyncio.to_thread(run, "rollback")
+    with pytest.raises(UndefinedTable):
+        await meridian_store.start_checks(tdd_id)
+    with pytest.raises(UndefinedColumn):
+        await meridian_store.repos()
+    await asyncio.to_thread(run, "apply")
+    assert await meridian_store.start_checks(tdd_id) == []
+    assert await meridian_store.repos() == []

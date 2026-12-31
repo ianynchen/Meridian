@@ -765,6 +765,46 @@ def test_the_prompts_of_the_sandbox_give_the_option_that_swift_needs(name: str) 
     assert "add `--disable-sandbox` to `swift build`, `swift test` and `swift run`" in text
 
 
+# The start command (MERIDIAN-293): Meridian waits for its end, and removes only the containers of the
+# Compose project that it names itself.
+def test_the_check_proposal_says_how_a_start_command_ends_and_what_it_must_not_use() -> None:
+    text = " ".join(prompts.check_propose_system().split())
+    assert "waits until the app answers, and ends by itself with exit code 0" in text
+    assert "`docker compose up --build --wait" in text
+    assert "(npm start & curl -fsS --retry 30 --retry-delay 1 --retry-all-errors " in text
+    # the curl of macOS (8.14.1) ends with 0 after a 404 or an empty answer with `--retry` alone and
+    # with `--retry-connrefused`: a broken app would be green
+    assert "--retry-connrefused" not in text
+    assert "Do not use `docker run`" in text and "Do not give `-p`" in text
+    assert "a library" in text and "an iPhone, Android or Mac app" in text
+    assert 'the switch "Docker and local services in runs" must be on' in text
+    assert "The check command does not start Docker or a service" in text
+    first = prompts.check_propose_prompt("shop", "https://h/shop", "main", [])
+    assert "`command`, `start_command`, `has_ci`, `why` and `unsure`" in " ".join(first.split())
+
+
+def test_the_start_command_has_the_rules_of_the_sandbox_one_order_and_a_whole_example() -> None:
+    text = " ".join(prompts.check_propose_system().split())
+    start = text[text.index("## The start command") : text.index("## Has CI")]
+    # `in_clone` runs both commands in the same sandbox
+    assert "The Swift and C# rules of the check command apply here too." in start
+    assert "`--disable-sandbox` to `swift build` and `swift run`" in start
+    order = ["install and build", "`docker compose up --wait`", "the database steps", "the app in"]
+    places = [start.index(x, start.index("keep this order")) for x in order]
+    assert places == sorted(places)
+    # the exit code stays that of the step: a loop that ends with `sleep` would hide the error
+    assert "`(npm run migrate || (sleep 10 && npm run migrate))`" in start
+    assert "needs a real key at start, give the start command all the same" in start
+    # the portal and the API of Meridian: a check whose port is in use is red
+    assert "Meridian itself uses the ports 3000 and 8000 of the machine" in start
+    assert (
+        "`PORT=3100 npm start`" in start and "say in `unsure` that the port must be free" in start
+    )
+    assert "localhost:3000" not in start
+    example = start[start.index("Example, a Compose app") :]
+    assert "Give `docker compose up --build --wait && curl -fsS " in example
+
+
 # The gate runs a plan check as it is, and the coder cannot change the plan. The reviewers' `run` tool
 # starts the same sandbox (MERIDIAN-278).
 @pytest.mark.parametrize(

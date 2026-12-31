@@ -4,7 +4,12 @@ from uuid import NAMESPACE_OID, uuid5
 
 import pytest
 
-from meridian.application.development.standing import OrderStanding, Standing, StartButton
+from meridian.application.development.standing import (
+    OrderStanding,
+    Standing,
+    StartButton,
+    StartView,
+)
 from meridian.application.docmodel.placement import Step
 from meridian.application.projects.progress import DocFact, Facts, Place, progress
 from meridian.application.systems.service import Tag
@@ -61,9 +66,13 @@ def order(
     )
 
 
-def standing(done=0, *rest, out_of_date=False, paused=False, start=None):
+def standing(done=0, *rest, out_of_date=False, paused=False, start=None, starts=()):
     orders = tuple(order(n, complete=True) for n in range(1, done + 1)) + rest
-    return Standing(orders, out_of_date, paused, start or StartButton(1, True, None))
+    return Standing(orders, out_of_date, paused, start or StartButton(1, True, None), starts)
+
+
+def check(state, repo="shop"):
+    return StartView(uid(repo), repo, state, "", None, "", None, "main")
 
 
 def waved(*orders, why, wave=1, **more):
@@ -117,6 +126,20 @@ def of_order(wo, tag, repo="api", count=0):
     text = f"{wo} {tag}" + (f", repo {repo}" if repo else "")
     return place(text, wo=wo, count=count, tag=tag, repo=repo)
 
+
+def after_the_last_wave(*checks, **more):
+    button = StartButton(None, False, "Each wave is complete")
+    return facts(queue=standing(2, start=button, starts=checks, **more))
+
+
+def between_waves(*checks):
+    button = StartButton(2, False, Step("shop does not start on main (abc1234)"))
+    rest = order(2, wave=2, unstarted=True)
+    return facts(queue=standing(1, rest, start=button, starts=checks))
+
+
+REPAIR = step("Repair main: shop does not start")
+NOT_COMPLETE = "the start check of shop is not complete"
 
 # id: (facts, expected fields of the progress)
 CASES = {
@@ -379,6 +402,48 @@ CASES = {
     "stopped-one-order": (
         facts(queue=standing(0, order(1)), mark="stopped"),
         {"not_complete": "stopped at 0 of 1 work order"},
+    ),
+    # the start of the app on main
+    "red-after-the-last-wave": (
+        after_the_last_wave(check("red")),
+        {"state": "in_progress", "ready": REPAIR,
+         "not_complete": "shop does not start on main",
+         "where": (place("Work orders: 2 of 2 done", kind="count"),)},
+    ),
+    **{
+        f"{state}-after-the-last-wave": (
+            after_the_last_wave(check(state)),
+            {"state": "in_progress", "ready": None, "not_complete": NOT_COMPLETE},
+        )
+        for state in ("due", "waiting", "running", "interrupted")
+    },
+    **{
+        f"{state}-after-the-last-wave": (
+            after_the_last_wave(check(state)),
+            {"state": "done", "ready": None, "not_complete": None},
+        )
+        for state in ("passed", "skipped")
+    },
+    "red-while-another-check-runs": (
+        after_the_last_wave(check("running", "api"), check("red")),
+        {"ready": REPAIR, "not_complete": "shop does not start on main"},
+    ),
+    "red-between-two-waves": (
+        between_waves(check("red")),
+        {"ready": REPAIR, "not_complete": "1 of 2 work orders are done"},
+    ),
+    "check-runs-between-two-waves": (between_waves(check("running")), {"ready": None}),
+    "check-before-the-step-by-hand": (
+        facts(queue=standing(
+            1, order("INT-01", component="integration", wave=2, repo=None, unstarted=True),
+            start=StartButton(None, False, "Each work order that an agent can build is complete"),
+            starts=(check("running"),),
+        )),
+        {"ready": None},
+    ),
+    "red-and-paused": (
+        after_the_last_wave(check("red"), paused=True),
+        {"ready": step("Resume the development")},
     ),
     # components that came and went
     "component-added-after-done": (

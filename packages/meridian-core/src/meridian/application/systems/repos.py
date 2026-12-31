@@ -5,7 +5,7 @@ background task). `SystemsService` sets the state this mixin reads in its `__ini
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -51,8 +51,8 @@ RepoState = Literal[
 
 
 type Proposer = Callable[[RepoRow, Sequence[tuple[str, str]]], Awaitable[dict[str, object]]]
-"""The agent turn that proposes a repo's check command from its check files: `{command, has_ci,
-why, unsure}`, or an exception (stored as a one-line error)."""
+"""The agent turn that proposes a repo's commands from its check files: `{command, start_command,
+has_ci, why, unsure}`, or an exception (stored as a one-line error)."""
 
 CheckState = Literal["confirmed", "to confirm", "not set", "proposing"]
 
@@ -75,12 +75,14 @@ class CheckView:
     """The state of a repo's check command. `other`: the last scan proposes a command, and it
     differs from the confirmed one (the proposal never replaces it). `proposing`: the agent
     turn of the last scan is running, so the page reads on; a confirmed command keeps its
-    state and tag, and any other repo takes the state `proposing`."""
+    state and tag, and any other repo takes the state `proposing`. `start_other`: the last scan
+    proposes a start command, and it differs from the present one, also when there is none."""
 
     state: CheckState
     tag: Tag
     other: bool
     proposing: bool = False
+    start_other: bool = False
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,12 @@ def error_line(error: BaseException) -> str:
 
 
 def _check_view(repo: RepoRow, proposing: bool) -> CheckView:
+    start = (repo.check_proposed or {}).get("start_command")
+    start_other = isinstance(start, str) and start not in ("", repo.start_command)
+    return replace(_command_view(repo, proposing), start_other=start_other)
+
+
+def _command_view(repo: RepoRow, proposing: bool) -> CheckView:
     proposed = repo.check_proposed or {}
     command = proposed.get("command")
     if repo.check_confirmed_at is not None:
@@ -216,14 +224,19 @@ class ReposMixin:
         if names:
             raise ValueError(f"Remove its modules from {', '.join(names)} first")
 
-    async def confirm_check(self, repo_id: UUID, command: str, has_ci: bool) -> RepoRow:
-        """The owner confirms the check command (one line). It stays until the owner changes
-        it or the repo's URL changes."""
+    async def confirm_check(
+        self, repo_id: UUID, command: str, has_ci: bool, start_command: str | None = None
+    ) -> RepoRow:
+        """The owner confirms the check command (one line) and the start command (one line, or
+        none). They stay until the owner changes them or the repo's URL changes."""
         await self._repo(repo_id)
         command = command.strip()
         if len(command.splitlines()) != 1:
             raise ValueError("Give the check command in one line")
-        return await self._store.confirm_check(repo_id, command, has_ci)
+        start_command = (start_command or "").strip() or None
+        if start_command and len(start_command.splitlines()) != 1:
+            raise ValueError("Give the start command in one line")
+        return await self._store.confirm_check(repo_id, command, has_ci, start_command)
 
     async def document(self, repo_id: UUID, doc_id: UUID) -> tuple[RepoRow, DocumentText]:
         """The document with its repo (the page's crumb and scan line)."""
@@ -391,9 +404,11 @@ class ReposMixin:
         return "A scan is running"  # it ended between the two reads
 
     def _due(self, repo: RepoRow, files: Sequence[tuple[str, str]]) -> bool:
-        """A turn is due: a proposer, files, and files that changed or an error last time."""
+        """A turn is due: a proposer, files, and files that changed, an error last time or a
+        proposal from before the start command."""
         old = repo.check_proposed or {}
-        same = old.get("files_hash") == files_hash(files) and "error" not in old
+        # an error has no start command
+        same = old.get("files_hash") == files_hash(files) and "start_command" in old
         return self._proposer is not None and bool(files) and not same  # same: nothing to redo
 
     async def _propose_check(self, repo: RepoRow, files: Sequence[tuple[str, str]]) -> None:

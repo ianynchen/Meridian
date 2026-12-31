@@ -1,13 +1,14 @@
 "use client";
 
 import type { components } from "@/lib/generated/api";
-import { checkLine, proposedCheck } from "@/lib/systems";
+import { checkLine, proposedCheck, startLine } from "@/lib/systems";
 import { SystemForm } from "../SystemForm";
 
 type Repo = components["schemas"]["RepoOut"];
 
-/** The check command of a repo, for the owner to edit and confirm: the command and the CI
- * fact, then what the last scan proposes, with its reasons and what it is not sure about. */
+/** The check command and the start command of a repo, for the owner to edit and confirm: each with
+ * what the last scan proposes under it, the CI fact, then the reasons of the proposal and what it
+ * is not sure about. */
 export function CheckForm({
   repo,
   busy,
@@ -22,7 +23,9 @@ export function CheckForm({
   onCancel: () => void;
 }) {
   const { command, other } = checkLine(repo);
-  const { hasCi, why, unsure } = proposedCheck(repo);
+  const start = startLine(repo);
+  const { hasCi, why, unsure, ...proposed } = proposedCheck(repo);
+  const both = proposed.command && proposed.start;
   return (
     <SystemForm
       title={`Check command of ${repo.name}`}
@@ -34,6 +37,18 @@ export function CheckForm({
           required: true,
           code: true,
           hint: "One line that installs the dependencies and runs all the checks.",
+          after: other && (
+            <Proposed
+              line={other}
+              fills="fill the command and the CI check box"
+              onUse={(form) => {
+                // the command and the CI fact come from one proposal
+                fill(form, "command", other);
+                const ci = form.elements.namedItem("has_ci");
+                (ci as HTMLInputElement).checked = hasCi;
+              }}
+            />
+          ),
         },
         {
           name: "has_ci",
@@ -41,48 +56,76 @@ export function CheckForm({
           value: (repo.has_ci ?? hasCi) ? "on" : "",
           check: true,
         },
+        {
+          name: "start_command",
+          label: "Start command (optional)",
+          value: start.command ?? "",
+          code: true,
+          hint: "One line that starts the app, waits until it answers, and ends. Meridian runs it on main after each wave.",
+          after: start.other && (
+            <Proposed
+              line={start.other}
+              fills="fill the start command"
+              onUse={(form) =>
+                fill(form, "start_command", start.other as string)
+              }
+            />
+          ),
+        },
       ]}
       submit="Confirm"
       busy={busy}
       error={error}
       onSubmit={(v) =>
-        onConfirm({ command: v.command, has_ci: v.has_ci === "on" })
+        onConfirm({
+          command: v.command,
+          has_ci: v.has_ci === "on",
+          // always sent: the API clears a start command that is not
+          start_command: v.start_command || null,
+        })
       }
       onCancel={onCancel}
     >
-      {other && (
-        <div>
-          <span className="row-label">The last scan proposes:</span>
-          <div className="proposed">
-            <code>{other}</code>
-            <button
-              type="button"
-              className="small"
-              onClick={(e) => {
-                // the command and the CI fact come from one proposal
-                const form = e.currentTarget.form as HTMLFormElement;
-                const field = form.elements.namedItem(
-                  "command",
-                ) as HTMLTextAreaElement;
-                const ci = form.elements.namedItem(
-                  "has_ci",
-                ) as HTMLInputElement;
-                field.value = other;
-                ci.checked = hasCi;
-                field.focus();
-              }}
-            >
-              Use it
-              <span className="sr-only">
-                : fill the command and the CI check box
-              </span>
-            </button>
-          </div>
-        </div>
-      )}
-      <Lines label="Why this command" lines={why} />
+      <Lines
+        label={both ? "Why these commands" : "Why this command"}
+        lines={why}
+      />
       <Lines label="Check these points" lines={unsure} />
     </SystemForm>
+  );
+}
+
+function fill(form: HTMLFormElement, name: string, value: string) {
+  const field = form.elements.namedItem(name) as HTMLTextAreaElement;
+  field.value = value;
+  field.focus();
+}
+
+/** The line that the last scan proposes for the field above it. "Use it" confirms nothing. */
+function Proposed({
+  line,
+  fills,
+  onUse,
+}: {
+  line: string;
+  fills: string;
+  onUse: (form: HTMLFormElement) => void;
+}) {
+  return (
+    <div>
+      <span className="row-label">The last scan proposes:</span>
+      <div className="proposed">
+        <code>{line}</code>
+        <button
+          type="button"
+          className="small"
+          onClick={(e) => onUse(e.currentTarget.form as HTMLFormElement)}
+        >
+          Use it
+          <span className="sr-only">: {fills}</span>
+        </button>
+      </div>
+    </div>
   );
 }
 

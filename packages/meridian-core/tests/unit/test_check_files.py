@@ -11,15 +11,26 @@ def test_check_files_reads_the_listed_files_only(tmp_path: Path) -> None:
     listed = [
         "AGENTS.md",
         "CLAUDE.md",
+        "Dockerfile",
         "Makefile",
         "README.md",
         "README.rst",
         ".github/workflows/ci.yml",
         ".github/workflows/deploy.yaml",
+        "compose.yaml",
+        "compose.yml",
+        "docker-compose.yaml",
+        "docker-compose.yml",
         "package.json",
         "pyproject.toml",
     ]
-    for name in [*listed, "src/README.md", "setup.cfg", ".github/workflows/notes.txt"]:
+    for name in [
+        *listed,
+        "src/README.md",
+        "src/compose.yaml",
+        "setup.cfg",
+        ".github/workflows/notes.txt",
+    ]:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(f"text of {name}")
 

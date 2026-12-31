@@ -516,6 +516,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/development/start-checks/{check_id}/again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start the app of a red start check again */
+        post: operations["check_start_again_documents__document_id__development_start_checks__check_id__again_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/development/start-checks/{check_id}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Continue without a red start check */
+        post: operations["skip_start_documents__document_id__development_start_checks__check_id__skip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/development/work/{work_order}": {
         parameters: {
             query?: never;
@@ -1693,7 +1727,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Confirm a repo's check command */
+        /** Confirm a repo's check and start commands */
         put: operations["confirm_check_repos__repo_id__check_put"];
         post?: never;
         delete?: never;
@@ -2102,6 +2136,8 @@ export interface components {
             command: string;
             /** Has Ci */
             has_ci: boolean;
+            /** Start Command */
+            start_command?: string | null;
         };
         /** CheckOut */
         CheckOut: {
@@ -2109,6 +2145,8 @@ export interface components {
             other: boolean;
             /** Proposing */
             proposing: boolean;
+            /** Start Other */
+            start_other: boolean;
             /**
              * State
              * @enum {string}
@@ -2538,6 +2576,8 @@ export interface components {
             start: components["schemas"]["StartButtonOut"];
             /** Started From */
             started_from: number | null;
+            /** Starts */
+            starts: components["schemas"]["StartCheckOut"][];
             /** Waiting */
             waiting: number;
         };
@@ -4223,6 +4263,8 @@ export interface components {
             nothing_read: string | null;
             /** Read Error */
             read_error: string | null;
+            /** Start Command */
+            start_command: string | null;
             /**
              * State
              * @enum {string}
@@ -4255,6 +4297,8 @@ export interface components {
             issues_url: string | null;
             /** Name */
             name: string;
+            /** Start Command */
+            start_command: string | null;
             /** Url */
             url: string;
         };
@@ -4694,6 +4738,34 @@ export interface components {
             wave: number | null;
             /** Why */
             why: string | null;
+        };
+        /**
+         * StartCheckOut
+         * @description The last start check of a repo: the app of the repo is started on its branch.
+         */
+        StartCheckOut: {
+            /** Branch */
+            branch: string;
+            /** Check Id */
+            check_id: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Output */
+            output: string;
+            /** Repo */
+            repo: string;
+            /**
+             * Repo Id
+             * Format: uuid
+             */
+            repo_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "due" | "waiting" | "running" | "passed" | "red" | "skipped" | "interrupted";
+            /** Text */
+            text: string;
         };
         /** StartChildIn */
         StartChildIn: {
@@ -7166,6 +7238,142 @@ export interface operations {
                 "application/json": components["schemas"]["StartIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevelopmentOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    check_start_again_documents__document_id__development_start_checks__check_id__again_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevelopmentOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    skip_start_documents__document_id__development_start_checks__check_id__skip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

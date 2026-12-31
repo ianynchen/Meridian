@@ -597,6 +597,7 @@ async def test_a_known_host_issues_link_that_does_not_parse_is_refused(
 
 PROPOSAL: dict[str, object] = {
     "command": "make test",
+    "start_command": "",
     "has_ci": True,
     "why": "the Makefile",
     "unsure": [],
@@ -747,6 +748,14 @@ async def test_a_rescan_with_the_same_files_does_not_propose_again_until_an_erro
     await rescan()
     assert calls == ["r", "r"]
 
+    # a proposal of an earlier Meridian has no start command (MERIDIAN-293)
+    old = {k: v for k, v in PROPOSAL.items() if k != "start_command"}
+    await meridian_store.propose_check(repo.id, repo.url, {**old, "files_hash": files_hash(files)})
+    await rescan()
+    assert calls == ["r", "r", "r"]
+    await rescan()  # an empty start command is an answer
+    assert calls == ["r", "r", "r"]
+
 
 async def test_a_proposal_is_stored_with_no_password_of_a_url_and_no_local_path(
     service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
@@ -758,6 +767,7 @@ async def test_a_proposal_is_stored_with_no_password_of_a_url_and_no_local_path(
     async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
         return {
             "command": f"PG={dsn} make test",
+            "start_command": f"PG={dsn} make up",
             "has_ci": True,
             "why": [f"CI sets {dsn} for the tests"],
             "unsure": [f"The DSN {dsn}, read in {scratch}/scan-1/r, needs a database."],
@@ -771,6 +781,7 @@ async def test_a_proposal_is_stored_with_no_password_of_a_url_and_no_local_path(
     assert proposed is not None
     assert "hunter2" not in str(proposed) and str(scratch) not in str(proposed)
     assert proposed["command"] == "PG=postgresql://localhost:5432/db make test"
+    assert proposed["start_command"] == "PG=postgresql://localhost:5432/db make up"
     assert proposed["unsure"] == [
         "The DSN postgresql://localhost:5432/db, read in ./scan-1/r, needs a database."
     ]
@@ -932,6 +943,15 @@ async def test_confirm_check_takes_one_line_and_keeps_the_owner_command(
     row = await service.confirm_check(repo.id, " make test ", False)
     assert (row.check_command, row.has_ci) == ("make test", False)
     assert row.check_confirmed_at is not None
+    assert row.start_command is None
+
+    for bad in ("make a\nmake b", "make a\rmake b"):
+        with pytest.raises(ValueError, match="^Give the start command in one line$"):
+            await service.confirm_check(repo.id, "make test", False, bad)
+    row = await service.confirm_check(repo.id, "make test", False, " make up ")
+    assert row.start_command == "make up"
+    row = await service.confirm_check(repo.id, "make test", False, "  ")
+    assert (row.start_command, row.start_confirmed_at) == (None, None)
 
 
 async def test_check_view_for_each_state(
@@ -967,6 +987,31 @@ async def test_check_view_for_each_state(
         repo.id, repo.url, {"error": "later failure", "files_hash": "h"}
     )
     assert (await view()).state == "confirmed" and (await view()).other is False
+
+
+async def test_another_start_command_shows_and_never_changes_the_state_of_the_check(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {})
+
+    async def view(**proposed: object) -> CheckView:
+        await meridian_store.propose_check(repo.id, repo.url, {**proposed, "files_hash": "h"})
+        (found,) = (await service.repos_view()).repos
+        return found.check
+
+    up = {**PROPOSAL, "start_command": "make up"}
+    to_confirm = Tag("you", "confirm the check command")
+    assert await view(**up) == CheckView("to confirm", to_confirm, False, start_other=True)
+    await service.confirm_check(repo.id, "make test", True)
+    confirmed = Tag("ok", "check command confirmed")
+    assert await view(**up) == CheckView("confirmed", confirmed, False, start_other=True)
+    await service.confirm_check(repo.id, "make test", True, "make up")
+    assert await view(**up) == CheckView("confirmed", confirmed, False)
+    await service.confirm_check(repo.id, "make test", True, "make mine")
+    assert (await view(**up)).start_other
+    # no start command, a proposal of an earlier Meridian, an error: nothing to show
+    for proposed in (PROPOSAL, {"command": "make test"}, {"error": "no answer"}):
+        assert await view(**proposed) == CheckView("confirmed", confirmed, False)
 
 
 async def test_a_url_edit_during_the_proposer_turn_drops_the_proposal(

@@ -411,6 +411,101 @@ async def test_get_work_order_404(
     assert got.status_code == 404 and got.json()["detail"] == f"no run of {ids['w1']}"
 
 
+# -- the start checks (MERIDIAN-293)
+
+
+async def red_start(client: httpx.AsyncClient, app: AppDeps, tdd_id: str) -> tuple[str, str]:
+    """Wave 1 goes, and the start check of `api` is red: the id of the check and of the repo."""
+    assert (
+        await client.post(f"/documents/{tdd_id}/development/start", json={"wave": 1})
+    ).status_code == 200
+    assert app.systems is not None and app.development is not None
+    found = await app.systems.system_named("Shop")
+    assert found is not None
+    repo = next(r for r in found[1] if r.url.endswith("api.git"))
+    await app.systems.confirm_check(repo.id, "make check", False, "make start")
+    store, job = app.development._store, app.development._job
+    app.development._job = None  # the service takes no check: the test writes its end
+    await store.add_start_check(UUID(tdd_id), repo.id, "meridian")
+    check = await store.take_start_check()
+    assert check is not None
+    await store.end_start_check(
+        check.id, "red", sha="abc1234" + "0" * 33, reason="exit 1", output="port 8080 is in use"
+    )
+    app.development._job = job
+    return str(check.id), str(repo.id)
+
+
+async def test_a_red_start_check_shows_and_runs_again(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps
+) -> None:
+    tdd_id, _ = await ready(client, engine, dev_deps)
+    base = f"/documents/{tdd_id}/development"
+    assert (await client.get(base)).json()["starts"] == []
+    check_id, repo_id = await red_start(client, dev_deps, tdd_id)
+    [shown] = (await client.get(base)).json()["starts"]
+    name = shown["repo"]
+    assert shown.pop("ended_at") is not None
+    assert shown == {
+        "repo_id": repo_id,
+        "repo": name,
+        "state": "red",
+        "text": f"{name} does not start on main (abc1234): exit 1",
+        "check_id": check_id,
+        "output": "port 8080 is in use",
+        "branch": "main",
+    }
+
+    press = f"{base}/start-checks/{check_id}/again"
+    assert (await client.post(f"{base}/pause")).status_code == 200
+    paused = await client.post(press)
+    assert (paused.status_code, paused.json()["detail"]) == (409, "Development is paused")
+    assert (await client.post(f"{base}/resume")).status_code == 200
+
+    pressed = await client.post(press)
+    assert pressed.status_code == 200, pressed.text
+    [again] = pressed.json()["starts"]
+    assert again["check_id"] != check_id and again["state"] in ("waiting", "running", "passed")
+    old = await client.post(press)  # no longer the last check of the repo
+    assert old.status_code == 409 and old.json()["detail"].startswith("The start check is ")
+    for _ in range(200):  # the fake `srt` is green
+        [again] = (await client.get(base)).json()["starts"]
+        if again["state"] == "passed":
+            break
+        await asyncio.sleep(0.05)
+    assert again["state"] == "passed"
+
+
+async def test_the_owner_continues_without_the_start_check(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps
+) -> None:
+    tdd_id, _ = await ready(client, engine, dev_deps)
+    check_id, _ = await red_start(client, dev_deps, tdd_id)
+    press = f"/documents/{tdd_id}/development/start-checks/{check_id}/skip"
+    pressed = await client.post(press)
+    assert pressed.status_code == 200, pressed.text
+    [skipped] = pressed.json()["starts"]
+    assert skipped["state"] == "skipped"
+    assert skipped["text"] == f"{skipped['repo']}: continued without the start check"
+    twice = await client.post(press)
+    assert (twice.status_code, twice.json()["detail"]) == (409, "The start check is skipped")
+
+
+@pytest.mark.parametrize("act", ["again", "skip"])
+async def test_a_press_on_an_unknown_start_check_is_a_404(
+    act: str, client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps
+) -> None:
+    tdd_id, _ = await ready(client, engine, dev_deps)
+    check_id, _ = await red_start(client, dev_deps, tdd_id)
+    base = f"/documents/{tdd_id}/development/start-checks"
+    unknown = uuid4()
+    missing = await client.post(f"{base}/{unknown}/{act}")
+    assert (missing.status_code, missing.json()["detail"]) == (404, f"no start check {unknown}")
+    # a check of another document is not found
+    other = await client.post(f"/documents/{ANY_ID}/development/start-checks/{check_id}/{act}")
+    assert (other.status_code, other.json()["detail"]) == (404, f"no start check {check_id}")
+
+
 # -- the presses on the PR of a work order
 
 HEAD = "9c2e41b" + "0" * 33

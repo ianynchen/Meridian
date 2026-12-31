@@ -4,7 +4,7 @@ from functools import partial
 from typing import Literal
 from uuid import UUID
 
-from meridian.application.development.standing import OrderStanding, Standing
+from meridian.application.development.standing import OrderStanding, Standing, StartView
 from meridian.application.docmodel.placement import Step
 from meridian.application.docmodel.queue import INTEGRATION
 from meridian.application.projects.facts import Open, Place
@@ -32,6 +32,10 @@ def ready(standing: Standing | None, open_: list[Open], tdd_id: UUID | None) -> 
         return _step("Build the work queue again", tdd_id=tdd_id)
     if standing.paused:
         return _step("Resume the development", tdd_id=tdd_id)
+    if held := holding_start(standing):
+        if held.state != "red":  # Meridian still works on it
+            return None
+        return _step(f"Repair {held.branch}: {held.repo} does not start", tdd_id=tdd_id)
     if any(o.moving and not o.complete for o in standing.orders):
         return None
     start = standing.start
@@ -57,6 +61,12 @@ def ready(standing: Standing | None, open_: list[Open], tdd_id: UUID | None) -> 
         kind: Literal["step", "reason"] = "step" if isinstance(start.why, Step) else "reason"
         return Place(start.why, tdd_id=tdd_id, kind=kind)
     return next((_by_hand(o, tdd_id) for o in wave if _for_owner(o)), None)
+
+
+def holding_start(standing: Standing) -> StartView | None:
+    """The start check that keeps the project from done; a red one first: the owner acts on it."""
+    held = [s for s in standing.starts if s.state not in ("passed", "skipped")]
+    return next((s for s in held if s.state == "red"), held[0] if held else None)
 
 
 def _for_owner(order: OrderStanding) -> bool:

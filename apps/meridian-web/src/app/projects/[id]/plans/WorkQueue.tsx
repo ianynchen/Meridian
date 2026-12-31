@@ -35,6 +35,7 @@ import {
   StartConfirm,
   useDevelopment,
 } from "./Development";
+import { pressId, StartChecks } from "./StartChecks";
 
 type ComponentsOut = components["schemas"]["ComponentsOut"];
 type Queue = components["schemas"]["QueueOut"];
@@ -497,6 +498,11 @@ export function WorkQueue({
   const [askStart, setAskStart] = useState(false);
   const startButton = useRef<HTMLButtonElement>(null);
   const startWhy = useId();
+  // the red start check whose question is open; a check that is no longer red closes it
+  const [askSkip, setAskSkip] = useState<string | null>(null);
+  const asked =
+    devView?.starts.find((s) => s.state === "red" && s.check_id === askSkip)
+      ?.check_id ?? null;
   const pauseButton = useRef<HTMLButtonElement>(null);
   const devStatus = useRef<HTMLParagraphElement>(null);
 
@@ -663,6 +669,20 @@ export function WorkQueue({
       focusAfter({ current: pressed }, !(await dev.again(r.run_id, skipCheck)));
   }
 
+  /** A press of a start check, or Cancel (`press` null) of its question: the focus goes to the
+   * status line after a press that worked, else back to the button. */
+  async function onCheckStart(checkId: string, press: "again" | "skip" | null) {
+    const done = press !== null && (await dev.startCheck(checkId, press));
+    setAskSkip(null);
+    const id = pressId(checkId, press ?? "skip");
+    const button = {
+      get current() {
+        return document.getElementById(id) as HTMLButtonElement | null;
+      },
+    };
+    focusAfter(button, !done);
+  }
+
   if (queue === undefined)
     return <p className="lead">Reading the work queue…</p>;
   if (queue === "failed")
@@ -672,7 +692,7 @@ export function WorkQueue({
   const waiting = queue
     ? queue.waiting.reduce((n, g) => n + g.work_orders.length, 0)
     : 0;
-  const boxOpen = !!preview || askTickets || askStart;
+  const boxOpen = !!preview || askTickets || askStart || asked !== null;
   const startAt = devView?.start;
   const offReason = ticketsOff(view, !!queue, tickets === "failed");
   const notReady = readinessLine(
@@ -784,6 +804,16 @@ export function WorkQueue({
           onCancel={onCancelTickets}
         />
       )}
+      <StartChecks
+        view={devView}
+        asked={asked}
+        busy={busy}
+        off={boxOpen}
+        onAgain={(id) => onCheckStart(id, "again")}
+        onAsk={setAskSkip}
+        onSkip={(id) => onCheckStart(id, "skip")}
+        onCancel={() => asked && onCheckStart(asked, null)}
+      />
       {/* always there, so a screen reader announces the text put in it */}
       <p role="status" className="tk-status" ref={statusLineRef} tabIndex={-1}>
         {view

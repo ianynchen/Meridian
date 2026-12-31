@@ -40,7 +40,8 @@ class Docker:
             '"context inspect") cat host;;\n'
             '"info --format") [ -f hangs ] && sleep 3600; cat info; [ ! -f stopped ];;\n'
             '"compose ls") cat projects;;\n'
-            '"compose -p") env > env; echo "$DOCKER_HOST" >> hosts; [ ! -f stopped ];;\n'
+            '"compose -p") env > env; echo "$DOCKER_HOST" >> hosts;'
+            ' [ "$4" != logs ] || cat logs; [ ! -f stopped ];;\n'
             "esac\n"
         )
         path.chmod(0o755)
@@ -270,6 +271,22 @@ async def test_a_clean_up_that_fails_raises_nothing_and_the_next_one_tries_again
     (docker.folder / "stopped").unlink()
     await local.clean(run_id)
     assert len(docker.downs) == 2
+
+
+async def test_the_logs_of_a_run_keep_the_lines_of_each_container(
+    local: LocalServices, ws: Workspaces, docker: Docker
+) -> None:
+    # Compose cuts each container at 40 lines; a cut over all would hide the app that stopped
+    logs = [f"{name}-1  | line {i}" for name in ("app", "db") for i in range(40)]
+    docker.set("logs", "\n".join(logs) + "\n")
+    run_id, _ = new_run(ws)
+    assert await local.logs(run_id) == ""  # it never got Docker
+    assert docker.calls == []
+    await local.access(run_id)
+    assert (await local.logs(run_id)).splitlines() == logs
+    assert docker.calls[-1] == f"compose -p {project_name(run_id)} logs --no-color --tail 40"
+    docker.set("stopped")
+    assert await local.logs(run_id) == ""  # it raises nothing
 
 
 async def test_the_start_cleans_only_the_projects_of_its_own_runs_that_do_not_work(

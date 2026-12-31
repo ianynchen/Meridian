@@ -18,10 +18,9 @@ import sys
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
-from typing import Literal
+from typing import Literal, Protocol
 from uuid import UUID
 
-from meridian.application.development.ports import DevRunRow
 from meridian.application.ports import RepoRow
 from meridian.application.systems.git import GitError, run_git
 
@@ -64,6 +63,20 @@ HOME_DENY = (
 _MARKER = ".meridian-old-code"
 _PATHS_AT_ONCE = 200
 _GRADLE = {"gradlew", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"}
+
+
+class Clone(Protocol):
+    """What the clone of a run or of a start check is made from. `base_sha`: None before the first
+    `prepare`, and until a session of the run opened."""
+
+    @property
+    def id(self) -> UUID: ...
+    @property
+    def base_ref(self) -> str: ...
+    @property
+    def base_sha(self) -> str | None: ...
+    @property
+    def branch(self) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -292,7 +305,7 @@ class Workspaces:
         if not all(_ALLOWED_KEYS.fullmatch(k) for k in keys.splitlines()):
             raise GitError(_CHANGED)
 
-    async def prepare(self, run: DevRunRow, repo: RepoRow) -> str:
+    async def prepare(self, run: Clone, repo: RepoRow) -> str:
         folder = self.folder(run.id)
         if folder.repo.exists():  # Start again
             await self._check_clone(folder.repo)
@@ -360,7 +373,7 @@ class Workspaces:
             raise
         return sha
 
-    async def put_back(self, run: DevRunRow, sha: str) -> None:
+    async def put_back(self, run: Clone, sha: str) -> None:
         """The clone of a run with no session on the run's branch at `sha`, without what came after
         it. A command can leave another branch checked out, and the reset moves only ours."""
         repo = self.folder(run.id).repo
@@ -368,7 +381,7 @@ class Workspaces:
         await self._git(repo, "symbolic-ref", "HEAD", f"refs/heads/{run.branch}")
         await self._to_head(repo, sha)
 
-    async def push(self, run: DevRunRow, repo: RepoRow) -> Literal["pushed", "rejected"]:
+    async def push(self, run: Clone, repo: RepoRow) -> Literal["pushed", "rejected"]:
         """Push the run's branch to the repo's URL, from the bare clone, never forced. The clone
         is checked first: `git fetch <clone>` runs the upload-pack of the clone's config.
         "rejected": the remote branch holds a commit that this branch does not (a rewrite)."""
@@ -405,7 +418,7 @@ class Workspaces:
             return False
         return True
 
-    async def state(self, run: DevRunRow) -> CloneState:
+    async def state(self, run: Clone) -> CloneState:
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
         branch = (await self._git(repo, "branch", "--show-current")).strip()
@@ -435,7 +448,7 @@ class Workspaces:
         dirty = tuple(x[3:] for x in status.split("\0") if x)
         return CloneState(branch, head, commits, dirty)
 
-    async def has_file(self, run: DevRunRow, path: str, ref: str = "HEAD") -> bool:
+    async def has_file(self, run: Clone, path: str, ref: str = "HEAD") -> bool:
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
         # the path comes from the agent's report: outside the tree, or empty, is not a file
@@ -448,7 +461,7 @@ class Workspaces:
                 return True
         return False
 
-    async def blobs(self, run: DevRunRow, ref: str | None, paths: Sequence[str]) -> dict[str, str]:
+    async def blobs(self, run: Clone, ref: str | None, paths: Sequence[str]) -> dict[str, str]:
         """The id of the content of each of `paths` at a commit, or in the index with None; one that
         is not there is left out."""
         if not paths:
@@ -462,7 +475,7 @@ class Workspaces:
         entries = (entry.partition("\t") for entry in out.split("\0") if entry)
         return {path: meta.split()[at] for meta, _, path in entries}
 
-    async def _bring(self, run: DevRunRow, repo: RepoRow, branch: str) -> None:
+    async def _bring(self, run: Clone, repo: RepoRow, branch: str) -> None:
         """Fetch `branch` of the repo's URL into the mirror, then into the clone's
         `origin/<branch>`. The caller holds the repo's lock and has checked the clone."""
         clone = self.folder(run.id).repo
@@ -478,7 +491,7 @@ class Workspaces:
             f"+{ref}:refs/remotes/origin/{branch}", timeout=_FETCH_TIMEOUT,
         )  # fmt: skip
 
-    async def follow(self, run: DevRunRow, repo: RepoRow, sha: str) -> bool:
+    async def follow(self, run: Clone, repo: RepoRow, sha: str) -> bool:
         """Bring a head that was pushed from outside into the clone, and fast-forward the clone to
         it when HEAD is its ancestor and nothing is uncommitted. True when HEAD is `sha` at the
         end. A `sha` that the fetch does not bring raises GitError."""
@@ -497,7 +510,7 @@ class Workspaces:
             head = await self.head(run)
         return head == sha
 
-    async def merge_base(self, run: DevRunRow, repo: RepoRow, *, keep: bool = False) -> list[str]:
+    async def merge_base(self, run: Clone, repo: RepoRow, *, keep: bool = False) -> list[str]:
         """Merge `origin/<base>` into the branch. `[]` when the merge is made or not needed; on a
         conflict, the sorted conflicted paths, after `git merge --abort` (with `keep`, the merge
         stays in progress)."""
@@ -520,7 +533,7 @@ class Workspaces:
                 return files
         return []
 
-    async def reset(self, run: DevRunRow, repo: RepoRow, sha: str) -> str:
+    async def reset(self, run: Clone, repo: RepoRow, sha: str) -> str:
         """Put the clone on the PR head `sha`: end a merge in progress, then, when HEAD is not
         `sha` or the tree has changes, `reset --hard` and remove the untracked files. Returns the
         tip of the branch that the fetch brought. A `sha` that the fetch does not bring raises
@@ -539,12 +552,12 @@ class Workspaces:
             await self._git(clone, "clean", "--quiet", "-fd")
         return tip
 
-    async def merging(self, run: DevRunRow) -> bool:
+    async def merging(self, run: Clone) -> bool:
         clone = self.folder(run.id).repo
         await self._check_clone(clone)
         return (clone / ".git" / "MERGE_HEAD").exists()
 
-    async def brought(self, run: DevRunRow) -> list[str]:
+    async def brought(self, run: Clone) -> list[str]:
         """The files that the merge in progress brings from the base branch, also the deleted ones;
         none when there is no merge."""
         if not await self.merging(run):
@@ -553,11 +566,11 @@ class Workspaces:
         since = (await self._git(repo, "merge-base", "HEAD", "MERGE_HEAD")).strip()
         return await self.changed_files(run, since, "MERGE_HEAD", deleted=True)
 
-    async def abort_merge(self, run: DevRunRow) -> None:
+    async def abort_merge(self, run: Clone) -> None:
         if await self.merging(run):
             await self._git(self.folder(run.id).repo, "merge", "--abort")
 
-    async def fork(self, run: DevRunRow, repo: RepoRow) -> str:
+    async def fork(self, run: Clone, repo: RepoRow) -> str:
         """The start of the run's own change: the merge base of HEAD and the base branch, read
         from the mirror (the clone's `origin/` refs are the agent's to write)."""
         clone = self.folder(run.id).repo
@@ -571,7 +584,7 @@ class Workspaces:
         return (await self._git(clone, "merge-base", base, "HEAD")).strip()
 
     async def permissions(
-        self, run: DevRunRow, *, swift_temp: bool, access: Access = NO_ACCESS
+        self, run: Clone, *, swift_temp: bool, access: Access = NO_ACCESS
     ) -> Permissions:
         """Gradle needs local ports for its file locks, `dotnet test` for its test process, and
         .NET needs the certificate service for NuGet. On macOS Swift saves each file through a few
@@ -594,12 +607,12 @@ class Workspaces:
             swift_temp=temp,
         ).with_access(access)
 
-    async def xcode_project(self, run: DevRunRow) -> bool:
+    async def xcode_project(self, run: Clone) -> bool:
         """True when the base commit has an Xcode project in any folder; one that the agent commits
         never counts."""
         return _has_xcode_project(await self._base_paths(run))
 
-    async def _base_paths(self, run: DevRunRow) -> list[str]:
+    async def _base_paths(self, run: Clone) -> list[str]:
         if run.base_sha is None:
             return []
         repo = self.folder(run.id).repo
@@ -607,12 +620,12 @@ class Workspaces:
         out = await self._git(repo, "ls-tree", "-r", "-z", "--name-only", run.base_sha)
         return out.split("\0")
 
-    async def head(self, run: DevRunRow) -> str:
+    async def head(self, run: Clone) -> str:
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
         return (await self._git(repo, "rev-parse", "HEAD")).strip()
 
-    async def _diff(self, run: DevRunRow, since: str, head: str, *opts: str) -> str:
+    async def _diff(self, run: Clone, since: str, head: str, *opts: str) -> str:
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
         # no config may run a program: --no-ext-diff and --no-textconv. The text is the agent's
@@ -621,7 +634,7 @@ class Workspaces:
             repo, "diff", "--no-ext-diff", "--no-textconv", "--no-color", *opts, since, head, "--"
         )
 
-    async def package(self, run: DevRunRow, since: str, head: str, *, limit: int) -> str:
+    async def package(self, run: Clone, since: str, head: str, *, limit: int) -> str:
         """What the reviewer reads: the commits, the stat and the diff with 10 lines of context."""
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
@@ -633,11 +646,11 @@ class Workspaces:
             return text
         return f"{text[:limit]}\nThe package is cut at {limit} characters: read the other files with the tools."
 
-    async def diff0(self, run: DevRunRow, since: str, head: str) -> str:
+    async def diff0(self, run: Clone, since: str, head: str) -> str:
         return await self._diff(run, since, head, "-U0")
 
     async def changed_files(
-        self, run: DevRunRow, since: str, head: str, *, deleted: bool = False
+        self, run: Clone, since: str, head: str, *, deleted: bool = False
     ) -> list[str]:
         """The files added or changed (a rename counts as its new name). With `deleted` also the
         deleted ones, so a rename gives both names."""
@@ -645,7 +658,7 @@ class Workspaces:
         out = await self._diff(run, since, head, "--name-only", "-z", "--no-renames", *only)
         return [x for x in out.split("\0") if x]
 
-    async def numstat(self, run: DevRunRow, since: str, head: str) -> dict[str, tuple[int, int]]:
+    async def numstat(self, run: Clone, since: str, head: str) -> dict[str, tuple[int, int]]:
         """(added, removed) lines of each file added or changed, in diff order; a binary file
         counts (0, 0) and a deleted file is left out."""
         out = await self._diff(
@@ -658,7 +671,7 @@ class Workspaces:
                 stat[path] = (0, 0) if added == "-" else (int(added), int(removed))
         return stat
 
-    async def text_at(self, run: DevRunRow, ref: str, path: str) -> str | None:
+    async def text_at(self, run: Clone, ref: str, path: str) -> str | None:
         """The text of a file at a commit, or None when the path is no file there."""
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
@@ -671,7 +684,7 @@ class Workspaces:
                 return await self._git(repo, "show", "--no-textconv", f"{ref}:{path}")
         return None
 
-    async def instructions(self, run: DevRunRow) -> str:
+    async def instructions(self, run: Clone) -> str:
         """CLAUDE.md and AGENTS.md at the base commit. Not `origin/<base>`: the agent can move that
         ref in its clone, but not the hash that Meridian fetched."""
         if run.base_sha is None:
@@ -699,7 +712,7 @@ class Workspaces:
 
     def srt_settings(
         self,
-        run: DevRunRow,
+        run: Clone,
         into: Path,
         *,
         allowed_domains: Sequence[str],
@@ -739,7 +752,7 @@ class Workspaces:
         return path
 
     @contextlib.asynccontextmanager
-    async def checkout(self, run: DevRunRow, ref: str) -> AsyncIterator[Path]:
+    async def checkout(self, run: Clone, ref: str) -> AsyncIterator[Path]:
         """A detached checkout of `ref` in the run folder, for the scans that read files only: never
         the clone's working tree, which the checks can change. Removed after."""
         repo = self.folder(run.id).repo
@@ -756,7 +769,7 @@ class Workspaces:
 
     @contextlib.asynccontextmanager
     async def old_code(
-        self, run: DevRunRow, base: str, head: str, keep: Callable[[str], bool]
+        self, run: Clone, base: str, head: str, keep: Callable[[str], bool]
     ) -> AsyncIterator[None]:
         """Each file that `base..head` adds, changes or deletes is as at `base`, except the paths
         that `keep` takes. After it, also after an error or a cancel, the clone is at `head`.
@@ -780,7 +793,7 @@ class Workspaces:
             yield
 
     @contextlib.asynccontextmanager
-    async def lent(self, run: DevRunRow, head: str) -> AsyncIterator[None]:
+    async def lent(self, run: Clone, head: str) -> AsyncIterator[None]:
         """The clone at `head`, for a tool that changes its files. After it, also after an error
         or a cancel, the clone is at `head` again."""
         folder = self.folder(run.id)
@@ -790,7 +803,7 @@ class Workspaces:
 
     @contextlib.asynccontextmanager
     async def scratch(
-        self, run: DevRunRow, head: str, files: Sequence[tuple[str, str]], *, wait: float
+        self, run: Clone, head: str, files: Sequence[tuple[str, str]], *, wait: float
     ) -> AsyncIterator[None]:
         """The clone at `head` plus the new `files` (path, text), for one command. Each path is
         a new file inside the clone: a refusal is a ValueError and no file is written. After it,
@@ -826,7 +839,7 @@ class Workspaces:
         finally:
             lock.release()
 
-    def change(self, run: DevRunRow, path: str, old: str, new: str) -> None:
+    def change(self, run: Clone, path: str, old: str, new: str) -> None:
         """In a lent clone: `old`, which is in the file `path` one time, becomes `new`. A ValueError
         says why not, and then nothing changes."""
         target = self._inside(self.folder(run.id).repo, path)

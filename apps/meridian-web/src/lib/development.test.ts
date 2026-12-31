@@ -5,7 +5,9 @@ import {
   polls,
   prHref,
   showDevColumn,
+  skipLine,
   startLines,
+  startText,
   statusLine,
   tierOff,
 } from "./development";
@@ -13,6 +15,7 @@ import type { components } from "./generated/api";
 
 type View = components["schemas"]["DevelopmentOut"];
 type Row = components["schemas"]["DevelopmentRunOut"];
+type Start = components["schemas"]["StartCheckOut"];
 type Queue = components["schemas"]["QueueOut"];
 type Entry = components["schemas"]["QueueEntryOut"];
 
@@ -43,8 +46,21 @@ const view = (runs: Row[], v: Partial<View> = {}): View => ({
   waiting: 0,
   parallel: 2,
   needs: [],
+  starts: [],
   runs,
   ...v,
+});
+
+const start = (s: Partial<Start>): Start => ({
+  repo_id: "r",
+  repo: "shop",
+  state: "red",
+  text: "shop does not start on main (abc1234): exit 1",
+  check_id: "c",
+  output: "",
+  ended_at: null,
+  branch: "main",
+  ...s,
 });
 
 const entry = (work_order: string, tier: Entry["tier"]): Entry => ({
@@ -290,5 +306,85 @@ describe("prHref", () => {
     for (const state of ["pr_review", "pr_brief", "pr_decisions"] as const)
       expect(prHref(row({ state, pr_url: url }))).toBe(url);
     expect(prHref(row({ state: "coded", pr_url: null }))).toBeNull();
+  });
+});
+
+describe("the start checks", () => {
+  it("is read again while a check is due, waits or runs", () => {
+    for (const state of ["due", "waiting", "running"] as const)
+      expect(polls(view([], { starts: [start({ state })] }))).toBe(true);
+    for (const state of ["passed", "red", "skipped", "interrupted"] as const)
+      expect(polls(view([], { starts: [start({ state })] }))).toBe(false);
+  });
+
+  it("is read on until Meridian starts the next wave after a check", () => {
+    for (const state of ["passed", "skipped"] as const) {
+      const next = { starts: [start({ state })], started_from: 1 };
+      expect(polls(view([], next))).toBe(true); // `start` is on, and no run exists yet
+      expect(polls(view([], { ...next, paused: true }))).toBe(false);
+      expect(polls(view([], { ...next, started_from: null }))).toBe(false);
+    }
+  });
+
+  it("is not read again in a state that stays: all done, or a wave that something holds", () => {
+    for (const [wave, why] of [
+      [null, "Each wave is complete"],
+      [2, "Make the tickets first: WO-2 has no ticket"],
+      [2, "web does not start on main (abc1234)"],
+    ] as const)
+      expect(
+        polls(
+          view([], {
+            starts: [start({ state: "skipped" })],
+            started_from: 1,
+            start: { wave, on: false, why },
+          }),
+        ),
+      ).toBe(false);
+  });
+
+  it("shows the API's line; while paused, one that has not begun says what it needs", () => {
+    const text = "Meridian starts shop on main";
+    for (const state of ["due", "waiting"] as const) {
+      expect(startText(start({ state, text }), false)).toBe(text);
+      expect(startText(start({ state, text }), true)).toBe(
+        "Meridian starts shop on main after you press Resume development",
+      );
+    }
+    expect(startText(start({ state: "running", text }), true)).toBe(text);
+    expect(startText(start({}), true)).toBe(
+      "shop does not start on main (abc1234): exit 1",
+    );
+  });
+
+  it("says which other repos the next wave still waits for", () => {
+    const shop = start({});
+    const other = (repo: string, state: Start["state"]) =>
+      start({ repo, repo_id: repo, state });
+    const line = (...others: Start[]) =>
+      skipLine(view([], { starts: [shop, ...others] }), shop);
+    const rest = "It starts on a main that does not start.";
+    expect(line(other("web", "red"), other("api", "passed"))).toBe(
+      `The next wave then waits only for web. ${rest}`,
+    );
+    expect(line(other("web", "red"), other("api", "due"))).toBe(
+      `The next wave then waits only for web and api. ${rest}`,
+    );
+    expect(
+      line(other("web", "red"), other("api", "waiting"), other("b", "running")),
+    ).toBe(`The next wave then waits only for web, api and b. ${rest}`);
+    expect(line(other("web", "skipped"))).toBe(
+      "The next wave starts on a main that does not start.",
+    );
+  });
+
+  it("says what follows without the check, also after the last wave", () => {
+    expect(skipLine(view([]), start({ branch: "main" }))).toBe(
+      "The next wave starts on a main that does not start.",
+    );
+    const last = view([], { start: { wave: null, on: false, why: null } });
+    expect(skipLine(last, start({ branch: "trunk" }))).toBe(
+      "No wave is left to start. The work ends on a trunk that does not start.",
+    );
   });
 });

@@ -2,6 +2,7 @@ import type { components } from "./generated/api";
 
 type View = components["schemas"]["DevelopmentOut"];
 type Row = components["schemas"]["DevelopmentRunOut"];
+type Start = components["schemas"]["StartCheckOut"];
 type Queue = components["schemas"]["QueueOut"];
 type Entry = components["schemas"]["QueueEntryOut"];
 
@@ -65,9 +66,44 @@ export const POLLED = new Set([
 ]);
 
 /** The page reads the view again while a run codes, waits, is reviewed, fixes, is in the gate or
- * is in the PR review, the review brief or the check against the decisions. */
+ * is in the PR review, the review brief or the check against the decisions, and while a start check
+ * is due, waits or runs. After it Meridian starts the next wave itself, a moment later: while that
+ * wave can start and has no run, the page reads on too. */
 export function polls(v: View | null): boolean {
-  return !!v?.runs.some((r) => POLLED.has(r.state ?? ""));
+  if (!v) return false;
+  return (
+    v.runs.some((r) => POLLED.has(r.state ?? "")) ||
+    v.starts.some(goes) ||
+    (v.started_from !== null && !v.paused && v.start.on)
+  );
+}
+
+/** Meridian has not begun the check yet; it begins none while development is paused. */
+const begins = (s: Start) => s.state === "due" || s.state === "waiting";
+
+/** The check has no result yet. */
+const goes = (s: Start) => begins(s) || s.state === "running";
+
+/** The line of a start check: the API's; one that a pause holds says what the owner must press. */
+export function startText(s: Start, paused: boolean): string {
+  return paused && begins(s)
+    ? `${s.text} after you press Resume development`
+    : s.text;
+}
+
+/** What follows when the owner continues without the start check. */
+export function skipLine(v: View, s: Start): string {
+  const end = `on a ${s.branch} that does not start.`;
+  if (v.start.wave === null)
+    return `No wave is left to start. The work ends ${end}`;
+  const others = v.starts
+    .filter((o) => o.repo_id !== s.repo_id && (o.state === "red" || goes(o)))
+    .map((o) => o.repo);
+  if (others.length === 0) return `The next wave starts ${end}`;
+  const names = [others.slice(0, -1).join(", "), others.at(-1)]
+    .filter(Boolean)
+    .join(" and ");
+  return `The next wave then waits only for ${names}. It starts ${end}`;
 }
 
 /** The waves table gets its Development column when a run exists. */

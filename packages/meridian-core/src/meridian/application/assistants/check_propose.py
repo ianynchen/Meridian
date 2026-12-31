@@ -1,5 +1,6 @@
-"""The check-command proposal (MERIDIAN-151): one session with no tools and no web reads the
-files of a repo (code read them) and proposes the one command that runs its checks."""
+"""The proposal of a repo's commands (MERIDIAN-151, MERIDIAN-293): one session with no tools and no
+web reads the files of a repo (code read them) and proposes the one command that runs its checks and
+the one command that starts its app."""
 
 import asyncio
 from collections.abc import Sequence
@@ -22,14 +23,16 @@ _LIST: dict[str, object] = {"type": "array", "items": _TEXT}
 SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["command", "has_ci", "why", "unsure"],
+    "required": ["command", "start_command", "has_ci", "why", "unsure"],
     "properties": {
         "command": {"type": "string"},  # empty: no file names a check
+        "start_command": {"type": "string"},  # empty: no file shows how to start an app
         "has_ci": {"type": "boolean"},
         "why": _LIST,
         "unsure": _LIST,
     },
 }
+_COMMANDS = {"command": "the check command", "start_command": "the start command"}
 
 
 class CheckProposer:
@@ -39,8 +42,8 @@ class CheckProposer:
         self._engine = engine
 
     async def __call__(self, repo: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
-        """The proposal `{command, has_ci, why, unsure}`. A command of several lines gets one
-        repair turn. Raises when the second turn fails too, or at the time cap."""
+        """The proposal `{command, start_command, has_ci, why, unsure}`. A command of several
+        lines gets one repair turn. Raises when the second turn fails too, or at the time cap."""
         open_session_prompts()
         first = check_propose_prompt(repo.name, repo.url, repo.branch, files)
         session: AgentSession | None = None
@@ -61,11 +64,14 @@ class CheckProposer:
                         if turn.session_lost:  # a second turn cannot work in a lost session
                             raise ValueError(problem)
                         asked = f"Your last turn was refused: {problem}."
-                    elif len(str(out["command"]).strip().splitlines()) > 1:
-                        problem = "the agent gave a command of more than one line"
-                        asked = "Your command has more than one line. Give one shell line."
                     else:
-                        return {**out, "command": str(out["command"]).strip()}
+                        lines = {key: str(out[key]).strip() for key in _COMMANDS}
+                        long = [_COMMANDS[k] for k, v in lines.items() if len(v.splitlines()) > 1]
+                        if not long:
+                            return {**out, **lines}
+                        wrong = f"gave more than one line for {' and '.join(long)}"
+                        problem = f"the agent {wrong}"
+                        asked = f"You {wrong}. Give one shell line for each command."
                     prompt = f"{asked} Answer again.\n\n{first}"
                 raise ValueError(problem)
         finally:

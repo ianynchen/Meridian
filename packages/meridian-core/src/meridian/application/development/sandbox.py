@@ -23,11 +23,22 @@ _PROXY_SECRET = re.compile(r"(_PROXY_PASSWORD=|Proxy-Authorization: Basic )\S+")
 NO_CAP = 365 * 86400.0
 #: `srt` lets each command write here. A short path: a Unix socket can have only 104 characters.
 _TEMP = Path("/tmp/claude")
+#: How much `shell` reads from the end of an output: a command can write for an hour, and no caller
+#: asks for more than 200 lines.
+_OUTPUT_BYTES = 2**20
 _LATE = "The gate reached the time limit of the run."
 
 
 class GateUnavailable(Exception):
     """A gate tool is not installed. The agent cannot fix that: the run fails."""
+
+
+class Late(TimeoutError):
+    """A command reached the deadline. `output`: what it wrote before that."""
+
+    def __init__(self, output: str = "") -> None:
+        super().__init__(_LATE)
+        self.output = output
 
 
 def exe(name: str) -> str:
@@ -41,6 +52,10 @@ def duration(seconds: float | None) -> str:
     if seconds is not None and seconds >= 60 and seconds % 60 == 0:
         return f"{seconds / 60:g} minutes"
     return f"{seconds:g} seconds"
+
+
+def last_lines(text: str, count: int) -> str:
+    return "\n".join(text.splitlines()[-count:])
 
 
 def clean_output(text: str, hide: Sequence[str]) -> str:
@@ -62,13 +77,13 @@ async def call(
     merge: bool = False,
     last: int | None = None,
 ) -> tuple[int, str, str]:
-    """The exit code, the output and the errors. The whole process group is killed at the end,
-    also after a timeout or a cancel: no sandboxed process stays behind. Known limit: a child that
-    made its own session is not in the group and can live on. `last`: read only that many bytes from
-    the end of each."""
+    """The exit code, the output and the errors; `Late` at `deadline`. The whole process
+    group is killed at the end, also after a timeout or a cancel: no sandboxed process stays behind.
+    Known limit: a child that made its own session is not in the group and can live on. `last`: read
+    only that many bytes from the end of each."""
     left = deadline - asyncio.get_running_loop().time()
     if left <= 0:
-        raise TimeoutError(_LATE)
+        raise Late
     # files, not pipes: a child that holds a pipe would hold this call after the command's end
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         process = await asyncio.create_subprocess_exec(
@@ -80,10 +95,11 @@ async def call(
             stdout=out,
             stderr=asyncio.subprocess.STDOUT if merge else err,
         )
+        late = False
         try:
             await asyncio.wait_for(process.wait(), left)
         except TimeoutError:
-            raise TimeoutError(_LATE) from None
+            late = True
         finally:
             await kill_group(process)  # also after a normal exit: a background child of a check
         # `pread` does not move the position, which a child that lives on shares;
@@ -95,6 +111,8 @@ async def call(
             for f in (out, err)
             for size in (os.fstat(f.fileno()).st_size,)
         )
+    if late:
+        raise Late(text)
     return process.returncode or 0, text, errors
 
 
@@ -121,23 +139,27 @@ async def shell(
     lines: int,
     more_env: Mapping[str, str] = {},
 ) -> tuple[int, str]:
-    """The exit code of a command in the sandbox, and the cleaned last lines of its output.
-    `more_env`: the variables of its permissions."""
+    """The exit code of a command in the sandbox, and the cleaned last lines of its output, which
+    `Late` has too. `more_env`: the variables of its permissions."""
     env = {k: v for k, v in os.environ.items() if any(fnmatchcase(k, p) for p in ENV_ALLOW)}
     first = folder.env["CLAUDE_ENV_FILE"]  # as the agent's shell does
     _TEMP.mkdir(exist_ok=True)
     # else the tools of all runs leave their files in one folder that nobody empties
     async with own_folder(_TEMP, "mrd-") as own:
-        code, out, _ = await call(
-            [srt, "--settings", str(settings), "sh", "-c", f'. "{first}"; {command}'],
-            cwd=folder.repo,
-            # TMPDIR is for `srt` itself: when the group is killed, its socket stays behind. The
-            # folder of the settings goes too, and no command can write in it.
-            env=env
-            | folder.env
-            | dict(more_env)
-            | {"CLAUDE_CODE_TMPDIR": str(own), "TMPDIR": str(settings.parent)},
-            deadline=deadline,
-            merge=True,
-        )
-    return code, clean_output("\n".join(out.splitlines()[-lines:]), hide)
+        try:
+            code, out, _ = await call(
+                [srt, "--settings", str(settings), "sh", "-c", f'. "{first}"; {command}'],
+                cwd=folder.repo,
+                # TMPDIR is for `srt` itself: when the group is killed, its socket stays behind.
+                # The folder of the settings goes too, and no command can write in it.
+                env=env
+                | folder.env
+                | dict(more_env)
+                | {"CLAUDE_CODE_TMPDIR": str(own), "TMPDIR": str(settings.parent)},
+                deadline=deadline,
+                merge=True,
+                last=_OUTPUT_BYTES,
+            )
+        except Late as late:
+            raise Late(clean_output(last_lines(late.output, lines), hide)) from None
+    return code, clean_output(last_lines(out, lines), hide)

@@ -309,6 +309,36 @@ async def test_a_new_url_clears_the_check_command_and_the_same_url_keeps_it(
     assert stored == moved
 
 
+async def test_the_start_command_keeps_its_time_until_it_changes(
+    meridian_store: MeridianStore,
+) -> None:
+    repo = await _repo(meridian_store)
+    assert (repo.start_command, repo.start_confirmed_at) == (None, None)
+
+    none = await meridian_store.confirm_check(repo.id, "make check", False)
+    assert (none.start_command, none.start_confirmed_at) == (None, None)
+
+    first = await meridian_store.confirm_check(repo.id, "make check", False, "make up")
+    assert first.start_command == "make up" and first.start_confirmed_at is not None
+    again = await meridian_store.confirm_check(repo.id, "make all", True, "make up")
+    assert again.start_confirmed_at == first.start_confirmed_at
+    assert again.check_confirmed_at != first.check_confirmed_at
+
+    other = await meridian_store.confirm_check(repo.id, "make all", True, "make serve")
+    assert other.start_confirmed_at is not None
+    assert other.start_confirmed_at > first.start_confirmed_at
+
+    kept = await meridian_store.update_repo(repo.id, repo.url, "dev", None, "a")
+    assert (kept.start_command, kept.start_confirmed_at) == ("make serve", other.start_confirmed_at)
+    moved = await meridian_store.update_repo(repo.id, "git@h:o/other.git", "dev", None, "a")
+    assert (moved.start_command, moved.start_confirmed_at) == (None, None)
+
+    await meridian_store.confirm_check(repo.id, "make all", True, "make serve")
+    cleared = await meridian_store.confirm_check(repo.id, "make all", True, None)
+    assert (cleared.start_command, cleared.start_confirmed_at) == (None, None)
+    assert await meridian_store.repo(repo.id) == cleared
+
+
 async def test_a_proposal_for_an_old_url_is_dropped(meridian_store: MeridianStore) -> None:
     repo = await _repo(meridian_store)
     await meridian_store.update_repo(repo.id, "git@h:o/other.git", "main", None, "a")

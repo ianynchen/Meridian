@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime
 from uuid import UUID, uuid4
 
@@ -33,7 +34,12 @@ from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.projects import ProjectTable
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.authoring.reads import DocumentReads
-from meridian.application.development.standing import OrderStanding, Standing, StartButton
+from meridian.application.development.standing import (
+    OrderStanding,
+    Standing,
+    StartButton,
+    StartView,
+)
 from meridian.application.identity import agent, operator
 from meridian.application.ports import NewDocument, NewThread, NewThreadMessage, TicketLinkRow
 from meridian.application.projects.facts import Place
@@ -420,3 +426,19 @@ async def test_an_order_whose_wait_left_its_plan_says_so_when_the_rest_is_done(
         tdd_id=ready.tdd, work_order=IWO, kind="reason",
     )  # fmt: skip
     await dev.aclose()
+
+
+async def test_a_project_that_needs_an_app_that_does_not_start_gets_the_reason(
+    ready: Integration, meridian_store: MeridianStore, projects: ProjectsService,  # noqa: F811
+    queues: Queues,
+) -> None:  # fmt: skip
+    [shop_view] = await projects.overview.all()
+    page, page_tdd = await with_queue(meridian_store, "Refund page")
+    red = StartView(uuid4(), "shop", "red", "", None, "", None, "main")
+    queues.standings[ready.tdd] = replace(standing(5, 5), starts=(red,))
+    await projects.depend(page, shop_view.id, ME)
+    [need] = (await view_of(projects, page)).needs
+    assert need.not_complete == "shop does not start on main"
+    assert await projects.overview.warnings(page_tdd) == [
+        Warned(shop_view.id, shop_view.title, "is not complete: shop does not start on main.")
+    ]

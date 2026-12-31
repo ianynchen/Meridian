@@ -40,6 +40,7 @@ const repo = (r: Partial<Repo>): Repo => ({
   check_proposed: null,
   has_ci: null,
   check_confirmed_at: null,
+  start_command: null,
   main_now: "4c1e9a2",
   read_error: null,
   need: null,
@@ -57,6 +58,7 @@ const repo = (r: Partial<Repo>): Repo => ({
     tag: { kind: "you", text: "set the check command", why: null },
     other: false,
     proposing: false,
+    start_other: false,
   },
   ...r,
 });
@@ -130,12 +132,14 @@ describe("checkLine and proposedCheck", () => {
     tag: { kind: "ok" as const, text: "check command confirmed", why: null },
     other: false,
     proposing: false,
+    start_other: false,
   };
   const toConfirm = {
     state: "to confirm" as const,
     tag: { kind: "you" as const, text: "confirm the check command", why: null },
     other: false,
     proposing: false,
+    start_other: false,
   };
 
   it("is the confirmed command, with the API's tag", () => {
@@ -168,7 +172,13 @@ describe("checkLine and proposedCheck", () => {
     };
     const r = repo({
       check_proposed: { error: tag.why, files_hash: "f" },
-      check: { state: "not set", tag, other: false, proposing: false },
+      check: {
+        state: "not set",
+        tag,
+        other: false,
+        proposing: false,
+        start_other: false,
+      },
     });
     expect(checkLine(r)).toEqual({ command: null, tag, other: null });
   });
@@ -198,6 +208,7 @@ describe("checkLine and proposedCheck", () => {
   it("gives the proposal's reasons as lines, and none when there is no proposal", () => {
     expect(proposedCheck(repo({ check_proposed: proposed }))).toEqual({
       command: proposed.command,
+      start: null,
       hasCi: true,
       why: proposed.why,
       unsure: proposed.unsure,
@@ -213,6 +224,7 @@ describe("checkLine and proposedCheck", () => {
     ).toEqual(["a", "b"]);
     expect(proposedCheck(repo({}))).toEqual({
       command: null,
+      start: null,
       hasCi: false,
       why: [],
       unsure: [],

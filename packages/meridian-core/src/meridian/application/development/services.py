@@ -183,6 +183,21 @@ class LocalServices:
             if await self._down(*given):
                 self._given.discard(given)
 
+    async def logs(self, run_id: UUID) -> str:
+        """The last 40 lines of each container of the run, as they are; "" for a run that never got
+        Docker. Never raises."""
+        name = project_name(run_id)
+        found = []
+        for socket in [s for r, s in self._given if r == run_id]:
+            try:
+                found.append(await _docker(
+                    "compose", "-p", name, "logs", "--no-color", "--tail", "40",
+                    deadline=_until(_CLEAN), socket=socket,
+                ))  # fmt: skip
+            except Exception as error:  # noqa: BLE001 - the check is red without them too
+                logger.info("The logs of the project %s are not read: %s", name, error)
+        return "".join(found)
+
     async def clean_left(self, run_ids: Collection[UUID]) -> None:
         """For the start of Meridian: `clean` for the given runs that a hard stop left. A project of
         another name stays. Never raises."""

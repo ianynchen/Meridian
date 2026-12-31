@@ -56,6 +56,8 @@ EventKind = Literal[
     "app_tests",
 ]  # fmt: skip
 Verdict = Literal["checking", "passes", "has_issues"]
+#: The states of a start check (MERIDIAN-293).
+StartState = Literal["waiting", "running", "passed", "red", "skipped", "interrupted"]
 Severity = Literal["important", "nit", "pre_existing"]
 FindingState = Literal[
     "open",
@@ -214,6 +216,24 @@ class DevEventRow:
 
 
 @dataclass(frozen=True)
+class StartCheckRow:
+    """One start of the app of a repo on `main`, for one TDD (MERIDIAN-293)."""
+
+    id: UUID
+    tdd_id: UUID
+    repo_id: UUID
+    state: StartState
+    sha: str | None
+    reason: str | None  # one clean line
+    output: str  # the cleaned last lines
+    actor: str  # who started it
+    skipped_by: str | None
+    created_at: datetime
+    started_at: datetime | None
+    ended_at: datetime | None
+
+
+@dataclass(frozen=True)
 class DevQueueRow:
     tdd_id: UUID
     started_from_wave: int
@@ -268,6 +288,32 @@ class DevelopmentDocuments(Protocol):
 
 
 class DevelopmentStore(Protocol):
+    async def start_checks(self, tdd_id: UUID) -> list[StartCheckRow]:
+        """Oldest first."""
+        ...
+
+    async def add_start_check(
+        self, tdd_id: UUID, repo_id: UUID, actor: str
+    ) -> StartCheckRow | None:
+        """A `waiting` check; None when the TDD and repo has a `waiting` or `running` one."""
+        ...
+
+    async def take_start_check(self) -> StartCheckRow | None:
+        """The oldest `waiting` check of a TDD that is not paused becomes `running`; None while
+        a check is `running`."""
+        ...
+
+    async def end_start_check(
+        self, check_id: UUID, state: StartState, *, sha: str | None, reason: str | None, output: str
+    ) -> None:
+        """The result of the `running` check."""
+        ...
+
+    async def skip_start_check(self, check_id: UUID, actor: str) -> bool:
+        """A `red` check becomes `skipped` by `actor`; False, and no change, in any other
+        state."""
+        ...
+
     async def start_development(
         self, tdd_id: UUID, wave: int, runs: Sequence[NewRun], event: NewEvent | None = None
     ) -> list[DevRunRow]:
@@ -360,7 +406,8 @@ class DevelopmentStore(Protocol):
         `pr_review`, `pr_brief` or `pr_decisions` run, which go back to `pr_open` (the PR stays open and
         polled; a round past `CAP`, or at it for an owner's note or a sent-back finding, is `asked`
         again, and a check is `check_asked` again, as the take cleared the ask); each gets an
-        `interrupted` event with `detail.reason`. Returns how many."""
+        `interrupted` event with `detail.reason`. In the same transaction each `running` start
+        check becomes `interrupted`. Returns how many runs."""
         ...
 
     async def add_findings(

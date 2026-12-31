@@ -1,4 +1,4 @@
-"""The files of a clone that the check-command proposal reads (MERIDIAN-151). Only code reads
+"""The files of a clone that the proposal of its commands reads (MERIDIAN-151). Only code reads
 them: a symlink is never followed (a clone is untrusted), and each text is cut at `MAX_CHARS`."""
 
 import hashlib
@@ -9,7 +9,11 @@ from pathlib import Path
 MAX_CHARS = 20_000
 _LOCK_FILES = ("uv.lock", "poetry.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock")
 _LOCK_NOTE = "[the file exists; its text is not given]"  # the agent needs only that it exists
-_ROOT_FILES = ("CLAUDE.md", "AGENTS.md", "Makefile", "pyproject.toml", "package.json")
+_COMPOSE_FILES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
+_ROOT_FILES = (
+    "CLAUDE.md", "AGENTS.md", "Makefile", "pyproject.toml", "package.json", "Dockerfile",
+    *_COMPOSE_FILES,
+)  # fmt: skip
 _PROJECT_NOTE = "[an Xcode project; its text is not given]"
 _PROJECT_DEPTH = 3  # folders above the project
 _PROJECT_SKIP = {".git", "node_modules", "Pods", "Carthage", ".build"}  # not the repo's own
@@ -70,11 +74,10 @@ def _text(path: Path) -> str:
 
 def check_files(root: Path) -> tuple[tuple[str, str], ...]:
     """`(path relative to root, text)` of each file the proposal reads, sorted by path:
-    `README*`, `CLAUDE.md`, `AGENTS.md`, `Makefile`, `pyproject.toml` and `package.json` at
-    the root, and `.github/workflows/*.yml` and `*.yaml`. Each lock file at the root that
-    exists is listed too, with a note in place of its text, and each Xcode project at most
-    `_PROJECT_DEPTH` folders deep, with the names of its shared schemes. Bad UTF-8 becomes
-    U+FFFD. A text over `MAX_CHARS` is cut and ends with the line
+    `README*` and `_ROOT_FILES` at the root, and `.github/workflows/*.yml` and `*.yaml`.
+    Each lock file at the root that exists is listed too, with a note in place of its text, and
+    each Xcode project at most `_PROJECT_DEPTH` folders deep, with the names of its shared
+    schemes. Bad UTF-8 becomes U+FFFD. A text over `MAX_CHARS` is cut and ends with the line
     `[cut: <n> characters more]`."""
     found = [p for p in _candidates(root) if p.is_file() and not p.is_symlink()]
     files = [(p.relative_to(root).as_posix(), _text(p)) for p in found]
