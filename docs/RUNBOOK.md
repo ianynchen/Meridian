@@ -2445,7 +2445,7 @@ and the check runs again.
 | shop: continued without the start check | not held | Nothing |
 
 The Projects page names a red check as the next step: "Repair main: shop does not start". When the work queue is out of date or development is
-paused, that comes first: "Build the work queue again" or "Resume the development".
+paused, that comes first: "Build the work queue again" or "Resume the development". A document of the project that is not finished comes first too.
 
 **A port that is in use.** Before the line runs, Meridian reads each address of this machine that the line calls (`localhost`,
 `127.0.0.1`, `[::1]`, `0.0.0.0`), with `http://` or `https://`, or without them when the address has a port (`curl localhost:3100/health`). It
@@ -2470,7 +2470,7 @@ own commit on `main`, brings no new check. The row keeps who pressed it.
 **A start check that does not end**, for example `npm start` without `&`. It ends at its time limit (60 minutes by default) and is then red. Until
 then the start checks of all TDDs wait. With `time_cap_seconds = "none"` for the verb `code` it never ends by itself. No press ends it, and
 "Pause development" does not end it. Correct the start command on the system's page, then stop and start `meridian serve`. The stop ends the
-command, and a new check then uses the new line. A coding run that works at the stop becomes `interrupted`: press "Start again" for it.
+command, and a new check then uses the new line. A coding run that works at the stop becomes `interrupted`: press "Start again" for it. A run that has a pull request continues by itself.
 
 **"The pull request of WO-… is not merged or closed yet"** at "Start wave N": the ticket is done, but Meridian does not know the end of
 its pull request. After a merge this goes away by itself at the next poll. When you closed the ticket by hand, merge or close the pull
