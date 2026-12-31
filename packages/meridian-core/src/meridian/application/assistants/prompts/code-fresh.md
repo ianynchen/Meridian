@@ -1,8 +1,8 @@
 ---
 description: The prompt of a fix round from round 3. A fresh coding session, one tier up, takes over the work order from the run report and fixes or disputes the open findings.
-version: 5
-updated: 2026-12-29
-hash: 6d22117994d1
+version: 6
+updated: 2026-12-30
+hash: e955b212ea4b
 ---
 # You own this work order now
 
@@ -68,3 +68,5 @@ the part "Services" of the system prompt.
    test command that you ran, and its result. Also give `proof`: all tests of each scenario whose
    test or command changed, each with `scenario`, `path`, `name` and `command`. `proof` is empty
    when none changed. A wrong `command` alone is `fixed` with an empty `commit`.
+   Also give `changed_tests`: one entry for each test that was there before your work and that you changed, moved
+   or removed, with `path`, `name` and `why`. Empty when there is none.

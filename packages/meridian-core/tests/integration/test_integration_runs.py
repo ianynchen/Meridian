@@ -557,7 +557,13 @@ def answers(t: Turn, action: str = "fixed", sha: str = "", **over: object) -> En
         {"id": f["id"], "action": action, "commit": sha[:7], "evidence": said}
         for f in found_in(t.prompt)
     ]
-    out: dict[str, object] = {"answers": rows, "tests": [], "proof": [], "breaks": []}
+    out: dict[str, object] = {
+        "answers": rows,
+        "tests": [],
+        "proof": [],
+        "changed_tests": [],
+        "breaks": [],
+    }
     return EngineTurn(True, out | over, None, {"input_tokens": 10})
 
 

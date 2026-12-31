@@ -5,12 +5,15 @@ page shows (pure)."""
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from meridian.application.development.integration import Break, IntegrationRecord
 from meridian.application.development.workspace import Access, CloneState
 from meridian.application.systems.model import strip_userinfo
+
+if TYPE_CHECKING:  # `earlierlinks` imports this module
+    from meridian.application.development.earlierlinks import Link
 
 _TEXT: dict[str, object] = {"type": "string"}
 
@@ -37,11 +40,26 @@ _TEST_FIELDS: dict[str, object] = {
     },
 }
 _TEST = _object(_TEST_FIELDS)
+_CHANGED: dict[str, object] = {
+    "type": "array",
+    "description": "Each test that was there before and that you changed, moved or removed.",
+    "items": _object(
+        {
+            "path": {
+                "type": "string",
+                "description": "The test file, relative to the root of the clone.",
+            },
+            "name": _TEXT,
+            "why": _TEXT,
+        }
+    ),
+}
 _FIELDS: dict[str, object] = {
     "status": {"enum": ["done", "design_gap", "needs_services"]},
     "summary": _TEXT,
     "calls": {"type": "array", "items": _TEXT},
     "tests": {"type": "array", "items": _TEST},
+    "changed_tests": _CHANGED,
     "gap": {
         "anyOf": [
             _object({"missing": _TEXT, "touches": _TEXT, "question": _TEXT}),
@@ -113,11 +131,12 @@ _RUNS: dict[str, object] = {
 FIX_SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["answers", "tests", "proof"],
+    "required": ["answers", "tests", "proof", "changed_tests"],
     "properties": {
         "answers": {"type": "array", "items": _answer("fixed", "disputed")},
         "tests": _RUNS,
         "proof": {"type": "array", "items": _TEST},
+        "changed_tests": _CHANGED,
     },
 }
 #: The answer of a round of either agent of an integration run.
@@ -126,6 +145,7 @@ INTEGRATION_FIX_SCHEMA = _object(
         "answers": {"type": "array", "items": _answer("fixed", "disputed", "other_agent")},
         "tests": _RUNS,
         "proof": {"type": "array", "items": _SYSTEM_TEST},
+        "changed_tests": _CHANGED,
         "breaks": {"type": "array", "items": _BREAK},
     }
 )
@@ -145,6 +165,7 @@ class FixOutcome:
     proof: tuple[dict[str, object], ...] = ()  # the test entries that the round changed
     breaks: tuple[Break, ...] = ()  # the breaks that the round changed
     integration: IntegrationRecord | None = None
+    changed_tests: tuple[dict[str, object], ...] = ()  # earlier tests, each with its reason
 
 
 def gap_of(report: Mapping[str, object]) -> dict[str, str] | None:
@@ -271,13 +292,43 @@ def merge_proof(
 
 
 def merge_round(report: object, outcome: FixOutcome) -> dict[str, object] | None:
-    """`report` with the tests and the breaks that a fix round changed; None when it changed none."""
-    if not (outcome.proof or outcome.breaks):
+    """`report` with the tests, the breaks and the changed earlier tests of a fix round; None when
+    it has none."""
+    if not (outcome.proof or outcome.breaks or outcome.changed_tests):
         return None
     merged = merge_proof(report if isinstance(report, Mapping) else {}, outcome.proof)
     if outcome.breaks:
         merged = merge_proof(merged, [asdict(b) for b in outcome.breaks], "breaks")
+    if outcome.changed_tests:
+        merged["changed_tests"] = [*_list(merged.get("changed_tests")), *outcome.changed_tests]
     return merged
+
+
+def changed_problems(
+    report: Mapping[str, object], touched: "Sequence[Link]", clone: Sequence[str] = ()
+) -> list[str]:
+    """One line for each file of `touched` with no entry in `changed_tests`. `clone`: the forms
+    of the clone's root."""
+    given = {
+        in_clone(str(e.get("path", "")), clone)
+        for e in _list(report.get("changed_tests"))
+        if isinstance(e, Mapping)
+    }
+    scenarios: dict[str, dict[str, None]] = {}
+    for link in touched:
+        if link.path not in given:
+            scenarios.setdefault(link.path, {})[link.scenario] = None
+    problems = []
+    for path, of_file in scenarios.items():
+        shown = ", ".join(list(of_file)[:_SHOWN])
+        more = len(of_file) - _SHOWN
+        problems.append(
+            f"You changed {path}, which has the test of {shown}"
+            f"{f' and {more} more' if more > 0 else ''}. Add an entry to `changed_tests` for each"
+            " test that you changed, moved or removed there, with the reason. When you only added"
+            " tests, say so."
+        )
+    return problems
 
 
 def fix_problems(

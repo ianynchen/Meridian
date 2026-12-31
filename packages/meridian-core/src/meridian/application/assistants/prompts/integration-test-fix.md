@@ -1,8 +1,8 @@
 ---
 description: The prompt of a fix round of the test agent of an integration run, in its own session or in a new one. It gives the findings about the system tests and their breaks.
-version: 7
-updated: 2026-12-29
-hash: a32cdbdd102f
+version: 8
+updated: 2026-12-30
+hash: a208834d9641
 ---
 # Fix round $round of $cap: the tests
 
@@ -106,5 +106,7 @@ to the run report after each commit.
 - `tests`: each test command that you ran, and its result.
 - `proof`: all tests of each scenario whose test or command changed, each with `scenario`, `path`,
   `name`, `command` and `services`. Empty when none changed.
+- `changed_tests`: one entry for each test that was there before your work and that you changed, moved
+  or removed, with `path`, `name` and `why`. Empty when there is none.
 - `breaks`: the new break of each scenario whose break changed, with `scenario`, `path`, `old`, `new` and
   `why`. Empty when none changed.

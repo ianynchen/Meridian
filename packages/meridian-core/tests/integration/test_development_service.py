@@ -43,6 +43,7 @@ from meridian.application.decisions.links import LinkedDecision
 from meridian.application.development import service as development_service
 from meridian.application.development.coding import CodingRun, Job
 from meridian.application.development.decisioncheck import CHECK_SCHEMA
+from meridian.application.development.earlierlinks import Link
 from meridian.application.development.plantedbugs import (
     Adapter,
     Bench,
@@ -156,7 +157,7 @@ def answer(
 ) -> EngineTurn:
     tests = entries(proof, path, command)
     report = {"status": "done", "summary": "Built.", "calls": [], "tests": tests, "gap": None,
-              "needs": None}  # fmt: skip
+              "needs": None, "changed_tests": []}  # fmt: skip
     return EngineTurn(True, report | over, None, {"input_tokens": 10})
 
 
@@ -211,7 +212,10 @@ def fix_answer(t: Turn, action: str = "fixed") -> EngineTurn:
         for i in IDS.findall(t.prompt)
     ]
     return EngineTurn(
-        True, {"answers": answers, "tests": [], "proof": []}, None, {"input_tokens": 10}
+        True,
+        {"answers": answers, "tests": [], "proof": [], "changed_tests": []},
+        None,
+        {"input_tokens": 10},
     )
 
 
@@ -1949,6 +1953,7 @@ def fixed_with_commit(sha: list[str], fid: list[UUID]) -> Script:
             ],
             "tests": [],
             "proof": [],
+            "changed_tests": [],
         }
         return EngineTurn(True, report, None, {"input_tokens": 10})
 
@@ -2053,7 +2058,9 @@ async def test_round_two_resumes_and_a_lost_session_starts_a_new_one(
         if t.session is engine.sessions[n] and t.n == 1:
             return EngineTurn(False, None, "API refusal", {}, session_lost=True)
         if t.n == 1:  # the new session: a bad answer first, the repair turn then
-            return EngineTurn(True, {"answers": [], "tests": [], "proof": []}, None, {})
+            return EngineTurn(
+                True, {"answers": [], "tests": [], "proof": [], "changed_tests": []}, None, {}
+            )
         return await good_turn(t)
 
     n = len(engine.opened)
@@ -2642,7 +2649,7 @@ async def test_a_fix_round_corrects_the_test_list(
         }  # fmt: skip
         [i] = IDS.findall(t.prompt)
         fixed = {"id": i, "action": "fixed", "commit": sha[:7], "evidence": ""}
-        report = {"answers": [fixed], "tests": [], "proof": [entry]}
+        report = {"answers": [fixed], "tests": [], "proof": [entry], "changed_tests": []}
         return EngineTurn(True, report, None, {"input_tokens": 10})
 
     engine.scripts[W1] = renames
@@ -2671,7 +2678,7 @@ def all_fixed(t: Turn, sha: str = "", proof: list[dict[str, str]] | None = None)
         {"id": i, "action": "fixed", "commit": sha[:7], "evidence": ""}
         for i in dict.fromkeys(IDS.findall(t.prompt))
     ]
-    report = {"answers": answers, "tests": [], "proof": proof or []}
+    report = {"answers": answers, "tests": [], "proof": proof or [], "changed_tests": []}
     return EngineTurn(True, report, None, {"input_tokens": 10})
 
 
@@ -3127,7 +3134,9 @@ async def test_start_again_after_a_review_re_reviews_the_new_commits(
 
     async def no_fix(t: Turn) -> EngineTurn:
         if t.session.schema is FIX_SCHEMA:
-            return EngineTurn(True, {"answers": [], "tests": [], "proof": []}, None, {})
+            return EngineTurn(
+                True, {"answers": [], "tests": [], "proof": [], "changed_tests": []}, None, {}
+            )
         return await good(t)
 
     engine.scripts[W1] = no_fix
@@ -3161,7 +3170,9 @@ async def test_start_again_after_a_gate_failure_runs_the_gate_before_a_round(
 
     async def no_fix(t: Turn) -> EngineTurn:
         if t.session.schema is FIX_SCHEMA:
-            return EngineTurn(True, {"answers": [], "tests": [], "proof": []}, None, {})
+            return EngineTurn(
+                True, {"answers": [], "tests": [], "proof": [], "changed_tests": []}, None, {}
+            )
         return await good(t)
 
     engine.scripts[W1] = no_fix
@@ -3930,3 +3941,56 @@ async def test_the_start_of_meridian_cleans_the_runs_that_a_hard_stop_left(
     await dev.start()
     await dev.wait_idle()
     assert (docker.downs(run.id), docker.downs(other)) == (1, 0)
+
+
+async def test_a_changed_earlier_test_needs_its_reason(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools, monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """The first session and a fix round: each answer without the reason goes back."""
+    befores: list[datetime | None] = []
+
+    async def links(*given: Any, before: datetime | None) -> list[Link]:
+        if given[3].work_order == W1:
+            befores.append(before)
+        return [
+            Link(uuid4(), "T", f"IS-OLD-{n}", {}, f"tests/test_old{n}.py", "test_it", "")
+            for n in (1, 2)
+        ]
+
+    monkeypatch.setattr("meridian.application.development.coding.links_of", links)
+
+    def why(path: str) -> dict[str, str]:
+        return {"path": path, "name": "test_it", "why": "The rule changed."}
+
+    async def work(t: Turn) -> EngineTurn:
+        given = [why("tests/test_old1.py")] if t.n > 1 else []
+        if t.session.schema is not FIX_SCHEMA:
+            if t.n == 1:
+                with_file(t, "src/app.py", "import os  # noqa\n")
+                commit(t.cwd, "tests/test_old1.py")
+                commit(t.cwd)
+            return answer(t.proof, changed_tests=given)
+        if t.n == 1:
+            with_file(t, "src/app.py", "import os\n")
+            commit(t.cwd, "tests/test_old2.py")
+        [i] = IDS.findall(t.session.prompts[0])
+        sha = git(t.cwd, "rev-parse", "HEAD")
+        fixed = {"id": i, "action": "fixed", "commit": sha[:7], "evidence": ""}
+        given = [why("tests/test_old2.py")] if t.n > 1 else []
+        report = {"answers": [fixed], "tests": [], "proof": [], "changed_tests": given}
+        return EngineTurn(True, report, None, {"input_tokens": 10})
+
+    engine.scripts[W1] = work
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 1)
+    assert befores == [run.started_at, run.started_at] and run.started_at is not None
+    first, fix = engine.of(W1)
+    assert "You changed tests/test_old1.py, which has the test of IS-OLD-1." in first.prompts[1]
+    assert "tests/test_old2.py" in fix.prompts[1] and "test_old1.py" not in fix.prompts[1]
+    assert isinstance(run.report, dict)
+    assert [e["path"] for e in run.report["changed_tests"]] == [
+        "tests/test_old1.py",
+        "tests/test_old2.py",
+    ]

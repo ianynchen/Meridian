@@ -1,8 +1,8 @@
 ---
 description: The first prompt of a coding run. It gives the repository, the branch, the base, and the paths of the brief and the run report.
-version: 4
-updated: 2026-12-29
-hash: 674ac02e53fa
+version: 5
+updated: 2026-12-30
+hash: 23bfa70b8e96
 ---
 # The run
 
@@ -28,5 +28,6 @@ The brief and the run report are outside the clone. Do not copy them into it.
 4. Verify: run the check command and the plan checks of the brief, and read your own diff.
 5. Commit, and add to the run report after each commit.
 6. Give your answer: `status`, `summary`, `calls`, `tests` (one entry for each `proof`
-   scenario, with `scenario`, `path`, `name` and `command`), `gap` when the status is
+   scenario, with `scenario`, `path`, `name` and `command`), `changed_tests` (each earlier test that
+   you changed, moved or removed, with `path`, `name` and `why`), `gap` when the status is
    `design_gap`, and `needs` when it is `needs_services`.

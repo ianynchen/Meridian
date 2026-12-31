@@ -51,6 +51,7 @@ from meridian.application.development.brief import (
     review_questions,
     services_line,
 )
+from meridian.application.development.earlierlinks import Link, links_of, touched
 from meridian.application.development.findings import end_hand_over
 from meridian.application.development.integration import (
     Break,
@@ -82,10 +83,12 @@ from meridian.application.development.report import (
     TESTER_SCHEMA,
     FixOutcome,
     break_paths,
+    changed_problems,
     clean,
     fix_problems,
     gap_of,
     in_clone,
+    merge_round,
     needs_of,
     report_problems,
     test_paths,
@@ -320,8 +323,9 @@ class CodingRun:
             await self._open_code(first.files, in_brief)
 
         self._shas = {e.sha for e in events if e.kind == "commit" and e.sha}
+        links = await self._links(proof)
         reason = await self._guarded(
-            first.text, opening, lambda r, st: self._problems(r, st, proof, since)
+            first.text, opening, lambda r, st: self._problems(r, st, proof, since, links)
         )
         if reason is not None:
             return self._failed(reason)
@@ -510,6 +514,14 @@ class CodingRun:
         new_session = round > RESUMED or sid is None
         cap = max(CAP, round)  # an asked round past the cap is its own limit
         first_base = base or run.base_sha or ""
+        links = await self._links(proof)
+        # what only a base merge brings is not the agent's change; it resolves the conflict files
+        brought = set(await self._job.workspaces.brought(run) if links else ())
+        brought.difference_update(
+            p for f in findings if f.source == "conflict"
+            if isinstance(names := f.detail.get("files"), list) for p in names
+        )  # fmt: skip
+        stored = run.report if isinstance(run.report, Mapping) else {}
 
         async def fresh() -> FirstPrompt:
             """The first prompt of a session with no history: it tells the agent to read the brief."""
@@ -592,7 +604,11 @@ class CodingRun:
             )  # fmt: skip
             if agent:
                 problems += await agent.problems(self._run, answer, state.head, proof)
-            return problems
+            # the run's report has the reasons of the earlier sessions of the run
+            given = merge_round(stored, FixOutcome({}, None, changed_tests=_changed_tests(answer)))
+            return problems + await self._unexplained(
+                given or stored, links, first_base, state.head, brought
+            )
 
         with run_step(f"fix {round}"):
             async with self._app_tests():
@@ -616,7 +632,10 @@ class CodingRun:
             UUID(e["id"]): (e["action"], e["commit" if e["action"] == "fixed" else "evidence"])
             for e in self.report["answers"]
         }
-        outcome = FixOutcome(answers, None, tuple(self.report["proof"]))
+        outcome = FixOutcome(
+            answers, None, tuple(self.report["proof"]),
+            changed_tests=_changed_tests(self.report),
+        )  # fmt: skip
         if agent is None:
             return outcome
         record = await agent.record(self._run, await self._job.workspaces.head(run))
@@ -634,9 +653,30 @@ class CodingRun:
                 return str(e["evidence"])
         return None
 
+    async def _links(self, proof: Sequence[str]) -> list[Link]:
+        """The links to the earlier tests, one read for each session. `proof`: of this run."""
+        run = self._run
+        return await links_of(
+            self._store, self._documents, self._declaration, run, proof,
+            before=run.started_at if run.pr_number is None else None,
+        )  # fmt: skip
+
+    async def _unexplained(
+        self, report: Mapping[str, object], links: Sequence[Link], base: str, head: str,
+        brought: Collection[str] = (),
+    ) -> list[str]:  # fmt: skip
+        """The problems of each earlier test that changed from `base` to `head` with no reason."""
+        if not links:
+            return []
+        ws, repo = self._job.workspaces, self._folder.repo
+        changed = set(await ws.changed_files(self._run, base, head, deleted=True))
+        clone = (str(repo), os.path.realpath(repo))
+        return changed_problems(report, touched(links, changed.difference(brought)), clone)
+
     async def _problems(
-        self, report: Mapping[str, object], state: CloneState, proof: Sequence[str], since: str
-    ) -> list[str]:
+        self, report: Mapping[str, object], state: CloneState, proof: Sequence[str], since: str,
+        links: Sequence[Link],
+    ) -> list[str]:  # fmt: skip
         """`since`: the commit before the work that an integration run's test agent answers for."""
         found, clone = await self._found(report)
         if self._access.docker and report.get("status") == "needs_services":
@@ -647,6 +687,9 @@ class CodingRun:
         )
         if is_integration(self._run):
             problems += await self._tester_problems(report, state.head, proof, since)
+        if report.get("status") == "done":
+            assert self._run.base_sha is not None  # `drive` set it
+            problems += await self._unexplained(report, links, self._run.base_sha, state.head)
         return problems
 
     async def _tester_problems(
@@ -853,6 +896,11 @@ def _brief_prompts(events: Sequence[DevEventRow]) -> dict[str, str]:
         if e.kind == "started" and isinstance(files := e.detail.get("brief_prompts"), Mapping):
             return dict(files)
     return {}
+
+
+def _changed_tests(answer: Mapping[str, object]) -> tuple[dict[str, object], ...]:
+    entries = answer.get("changed_tests")
+    return tuple(entries) if isinstance(entries, list) else ()
 
 
 def _clear(path: Path) -> None:
