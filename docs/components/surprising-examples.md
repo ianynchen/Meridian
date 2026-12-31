@@ -23,10 +23,11 @@ five such cases, and the owner answers each one before the approval.
 
 - It runs in a review of an FRD with `[agents] examples_pass` on, after the checks of the review's output, when a requirement is in
   the set. It has at most 300 seconds, and it leaves time for the rating pass.
-- The set: each requirement on the first review. Later, each one whose own text changed since the base, and each one whose example
-  was withdrawn since then. The base is the later of two revisions: that of the newest review whose session succeeded, and that of
-  the last ratification. An answered requirement stays out. So does one with an open example that is still current. A changed
-  criterion does not put a requirement in the set.
+- The set: with no base (no review with a good session, no ratification), each requirement. With a base, each one whose own text
+  changed since it, and each one whose example was withdrawn since then. The base is the later of two revisions: that of the newest
+  review whose session succeeded, and that of the last ratification. Example: an FRD that was ratified before the first session gets
+  examples only for the requirements that changed after that. An answered requirement stays out. So does one with an open example
+  that is still current. A changed criterion does not put a requirement in the set.
 - It gets the FRD, its parents in outline (`read_items` gives an entry in full), the set, the items of this review, and each earlier
   example with its state and reason. Its verb is `examples`, of the agent type `reviewer`.
 - Code checks each example: the requirement is in the set, the quote is in the FRD or a parent, no part is empty, the criterion of
@@ -52,7 +53,9 @@ owner cannot defer it.
 | Not useful | The example is `rejected` with the reason. No save, no review request |
 
 An example is **out of date** when the requirement or one of its criteria changed after it was made, or its quote is gone. Then
-"Correct" and "Change it" are refused, and the next review withdraws it. A save that edits the requirement by hand withdraws it at once.
+"Correct" and "Change it" are refused. The next review with the switch on and a good session withdraws it and examines its
+requirement again. With the switch off, a review only withdraws it. After a failed session it stays open. A save that edits the
+requirement by hand withdraws it at once.
 
 ## Known limits
 
@@ -61,5 +64,5 @@ An example is **out of date** when the requirement or one of its criteria change
 - One agent judges what is surprising. No second one filters; the measure shows if that is needed.
 - The check of "Change it" looks for a criterion, not for the case of the example in it. A suggestion that removes the requirement
   and adds a new one passes without a criterion.
-- With the switch off, a review withdraws an out-of-date example. When that review is also the base (the PRD changed and the FRD did
-  not), its requirement is not examined after the switch is on again.
+- With the switch off, a review withdraws an out-of-date example. When the FRD did not change after the base (only the PRD changed),
+  its requirement is not examined after the switch is on again.

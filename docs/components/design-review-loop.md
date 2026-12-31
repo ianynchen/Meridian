@@ -440,8 +440,8 @@ document. The loop has no end rule; the owner stopped at the round cap.
      since the latest succeeded full review.
   5. The latest succeeded full review raised a new blocking item.
   Else the next review is a **narrow re-check**.
-  The surprising examples of an FRD (class `example`, MERIDIAN-295) do not count in rules 4 and 5: an answer to one needs a
-  re-check, not a full review.
+  The surprising examples of an FRD (class `example`, MERIDIAN-295) do not count in rules 4 and 5: an answer that changes the text
+  needs a re-check, not a full review.
 - **The trigger.** A full review with 0 new blocking items starts the narrow mode. The owner
   fixes the advisory items one at a time (one answer run each), and presses Review.
 - **The narrow re-check.**

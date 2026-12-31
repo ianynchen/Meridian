@@ -973,25 +973,21 @@ Why look at it: one minute costs the same as a full day.
 Is this what you want?
 ```
 
-**The three answers.**
+**The three answers.** What each one does in the store is in `docs/components/surprising-examples.md`, "The answers".
 
-- **Correct.** No agent runs. Meridian adds the case as an acceptance criterion of the requirement and saves. The example closes with
-  "Confirmed: added as AC-LIB-007.3". As each save, this asks for a review: press **Review** before you ratify.
+- **Correct.** The case becomes an acceptance criterion of the requirement. This asks for a review: press **Review** before you ratify.
 - **Change it.** Choose the proposed rule or write another one, then press **Change it**. The agent suggests the edit, with the new
-  result as a criterion. **Accept** closes the example. **Reject** leaves it open. When your answer is not clear, or is in conflict
-  with the PRD, the agent raises a finding and no suggestion: answer the example again.
+  result as a criterion, or removes the requirement. **Accept** closes the example. **Reject** leaves it open. When your answer is
+  not clear, or is in conflict with the PRD, the agent raises a finding and no suggestion: answer the example again.
 - **Not useful.** Write a reason first. The FRD does not change, and no review judges the reason. Use it for a wrong or silly example.
 
-The Items list shows open items only, so a closed example leaves it. A link to the item still shows it.
+After **Correct** or **Not useful**, "Waiting on you" shows the result, for example "Example REQ-LIB-007: accepted — Confirmed:
+added as AC-LIB-007.3", and the example stays in the Items list until you load the page again. After that, a closed example is
+hidden, as each closed item. A link to the item still shows it.
 
-**Out of date.** You see "The text changed after this example. Press Review." when the requirement or one of its criteria changed
-after the example was made, or its quoted words are gone. Example: you accept a fix that adds a grace period to the same
-requirement. **Correct** and **Change it** are off; **Not useful** stays on. The next review withdraws the example and examines the
-requirement again. An edit of the requirement by hand withdraws its open example at once.
-
-**Which requirements get examples.** The first review takes all of them. A later review takes only each requirement whose own text
-is new or changed, and each one whose example was withdrawn. A requirement whose example you answered gets no new one. An FRD that
-was ratified before gets examples only for the requirements that changed after that.
+**Out of date.** You see "The text changed after this example. Press Review." **Correct** and **Change it** are off; **Not useful**
+stays on. Example: you accept a fix that adds a grace period to the same requirement. Press **Review**. When an example is out of
+date, and which requirements get new examples: `docs/components/surprising-examples.md`, "The session" and "The answers".
 
 **The switch.** **Examples** on the Settings page, `[agents] examples_pass`, on by default. `[agents.verbs] examples` names the
 profile of the session; without it, the profile of the type `reviewer`. The replays of "Evolve" and the evaluations never make
