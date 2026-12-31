@@ -16,6 +16,7 @@ from meridian.application.development.languages import (
     is_test,
 )
 from meridian.application.development.ports import (
+    EARLIER_TEST,
     SCENARIO_BREAK,
     SCENARIO_TEST,
     BreakResult,
@@ -129,6 +130,8 @@ def taker(f: FindingRow, protected: Collection[str], code_changed: bool) -> Take
         return "tester" if handed == "tester" else "corrector"
     if f.source == SCENARIO_TEST:
         return "corrector"
+    if f.source == EARLIER_TEST:  # `refused`: the owner kept the old rule
+        return "corrector" if f.detail.get("refused") and code_changed else "tester"
     if f.source == SCENARIO_BREAK or f.path in protected:
         return "tester"
     return "tester" if f.source == "owner" and not code_changed else "corrector"

@@ -45,6 +45,8 @@ SCENARIO_BREAK = "gate:scenario-break"
 JUDGED_BY_CHANGE = frozenset({RED_PROOF, PLANTED_BUG})
 #: The source of a finding of the decision check.
 DECISION = "decision"
+#: The source of a finding about the changed test of an earlier scenario.
+EARLIER_TEST = "earlier-test"
 #: The states in which a run holds a slot of the parallel limit.
 ACTIVE: frozenset[RunState] = frozenset(
     {"coding", "review", "fixing", "gate", "pr_review", "pr_brief", "pr_decisions"}
