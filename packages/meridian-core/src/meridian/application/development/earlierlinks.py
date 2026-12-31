@@ -89,7 +89,7 @@ async def links_of(
             key = UUID(str(found["document_id"])), str(found["scenario"])
             if result == "no_test":
                 places.pop(key, None)
-            elif found.get("judged", result) in ("proves", "other_rule"):  # it named a test
+            elif result == "other_rule" or found.get("judged", result) == "proves":  # its new place
                 places[key] = _in_repo(found, merged.run_id), later
 
     mine = await holder(run.plan_id)
