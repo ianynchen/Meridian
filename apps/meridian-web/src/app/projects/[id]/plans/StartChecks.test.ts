@@ -51,6 +51,15 @@ describe("StartChecks", () => {
     expect(page.match(/role="status"/g)).toHaveLength(1);
   });
 
+  it("has one full stop between two lines, also after a reason that ends with one", () => {
+    const text = `${red.text}. Docker is off (Settings).`;
+    const page = html([
+      { ...red, text },
+      { ...red, repo_id: "b", text: "api starts on main" },
+    ]);
+    expect(page).toContain(`${text} api starts on main</p>`);
+  });
+
   it("has one line for each repo, and no button on one that is not red", () => {
     const page = html([
       { ...red, state: "passed", text: "shop starts on main (abc1234)" },

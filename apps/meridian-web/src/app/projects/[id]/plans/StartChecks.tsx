@@ -37,7 +37,8 @@ export function StartChecks({
     <>
       {/* always there, so a screen reader announces a line that comes or changes */}
       <p role="status" className="sr-only">
-        {lines.join(". ")}
+        {/* a reason can end with a full stop */}
+        {lines.map((l) => l.replace(/\.$/, "")).join(". ")}
       </p>
       {view && starts.length > 0 && (
         <ul className="start-checks" aria-label="Start checks">
