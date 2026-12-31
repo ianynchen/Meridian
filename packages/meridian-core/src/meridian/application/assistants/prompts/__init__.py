@@ -488,8 +488,8 @@ def examples_prompt(
 ) -> str:
     """The first prompt of a session that finds surprising examples (MERIDIAN-295): the whole FRD
     (`document`, markdown), its ancestors in outline (`parents`, markdown), the ids to examine
-    (`requirements`), the review's new `items` and the `earlier` examples with their states (each
-    JSON), verbatim."""
+    (`requirements`), the review's new `items` and the `earlier` examples with their states and
+    reasons (each JSON), verbatim."""
     return Template(_text("examples.md")).substitute(
         document=document, parents=parents, requirements=requirements, items=items, earlier=earlier
     )

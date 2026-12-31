@@ -2,7 +2,7 @@
 description: The first prompt of an examples session. It gives the FRD, its parents in outline, the requirements to examine, the review's items and the earlier examples.
 version: 1
 updated: 2026-12-31
-hash: 534106e470cf
+hash: c85ed7023799
 ---
 # The document
 
@@ -34,8 +34,14 @@ The examples of earlier reviews, each with its `state`:
 
 - `accepted`: the owner said "Correct".
 - `answered`: the owner changed the rule.
-- `rejected`: the owner said that the example is not useful. Do not give one of the same kind.
+- `rejected`: the owner said that the example is not useful. `state_reason` has the owner's words.
 - `open` or `withdrawn`: the owner gave no answer.
+
+The reason of a `rejected` example is the best hint about what this owner does not want to see. Use
+it for each requirement of the list, not only for the requirement of that example. For example, the
+reason is "The library is closed at night". Then a case at night cannot happen, so do not give one.
+When the reason is about that one case only, other cases stay possible. In each other state,
+`state_reason` is a note of the system, not a hint.
 
 Do not give an example that the owner answered again, also not for another requirement. An example
 with no answer can be on a requirement of your list. Then the text changed after it: work out its

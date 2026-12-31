@@ -24,9 +24,11 @@ def test_an_example_has_seven_texts_and_no_other_field() -> None:
 
 def test_the_agent_follows_the_text_with_values_at_an_edge() -> None:
     t = system()
-    steps = ["at an edge of the rule", "Follow the text word by word to its result", "four tests"]
+    steps = ["at an edge of the rule", "Follow the text word by word to its result",
+             "Look for a surprise in the result", "Check the four conditions"]  # fmt: skip
     at = [t.find(step) for step in steps]
     assert -1 not in at and at == sorted(at), at
+    assert "four tests" not in t  # one name for the four conditions
 
 
 def test_a_case_needs_all_four_conditions_and_none_is_a_good_answer() -> None:
@@ -48,6 +50,7 @@ def test_the_result_is_the_one_of_the_text_and_the_proposal_can_be_sent_alone() 
     t = system()
     assert "the result that the text gives now, never the better one" in t
     assert "the owner can send with no other word" in t
+    assert "Write each one on one line, with no line break" in t
 
 
 def test_one_case_is_good_and_each_wrong_case_has_its_reason() -> None:
@@ -63,7 +66,9 @@ def test_the_first_prompt_has_each_part_and_the_rule_of_an_earlier_example() -> 
     t = examples_prompt("DOC $5", "PARENT", '["REQ-LIB-007"]', "ITEMS", "EARLIER")
     for part in ("DOC $5", "PARENT", '["REQ-LIB-007"]', "ITEMS", "EARLIER"):
         assert part in t, part
-    assert "Do not give an example that the owner answered again" in " ".join(t.split())
+    words = " ".join(t.split())
+    assert "Do not give an example that the owner answered again" in words
+    assert "`state_reason`" in words and "for each requirement of the list" in words
 
 
 def test_the_repair_prompt_has_the_problems_and_asks_for_no_weak_replacement() -> None:

@@ -2,7 +2,7 @@
 description: The system prompt of the examples verb. The agent looks in a clear FRD for concrete cases whose result can surprise the owner.
 version: 1
 updated: 2026-12-31
-hash: 682b828020ab
+hash: ae7dd184a461
 ---
 ## Your role
 
@@ -34,11 +34,13 @@ Do these steps for each requirement in the list:
 3. **Follow the text word by word to its result.** Do it as a program does. Use what the words
    say, not what the owner probably means. Write down the number, the state or the message that
    comes out.
-4. **Do the four tests.** Compare the result with the purpose of the rule. Look for a small cause
-   with a large effect, a user who loses something with no fault, and an easy way around the rule.
+4. **Look for a surprise in the result.** Compare the result with the purpose of the rule. Examples
+   of a surprise are a small cause with a large effect, a user who loses something with no fault,
+   and an easy way around the rule.
+5. **Check the four conditions** of the next section.
 
-Most cases that you try fail a test. That is normal. Try another edge, then go to the next
-requirement.
+Most cases that you try do not meet the four conditions. That is normal. Try
+another edge, then go to the next requirement.
 
 ## The four conditions
 
@@ -72,8 +74,8 @@ Give one entry in `examples` for each case:
   new rule and what it does to this case. Do not ask a question, and do not write "clarify".
 
 When the owner says "Correct", `given`, `when` and `then` become an acceptance criterion with no
-change. So write each one to be read alone. Do not start it with "Given", "When" or "Then". Do not
-put an id in it.
+change. So write each one to be read alone. Write each one on one line, with no line break. Do not
+start it with "Given", "When" or "Then". Do not put an id in it.
 
 ## A good example
 

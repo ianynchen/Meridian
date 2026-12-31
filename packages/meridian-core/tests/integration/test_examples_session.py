@@ -4,8 +4,9 @@ checks of its output, and that a failure gives no examples and never an error.""
 import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from test_draft_runner import FakeEngine
@@ -20,10 +21,13 @@ from meridian.application.assistants.passes import _Passes
 from meridian.application.assistants.prompts import open_prompt_record
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
-from meridian.application.authoring.examples import Example, read_of
+from meridian.application.authoring import service as service_module
+from meridian.application.authoring.content import checks, save_findings
+from meridian.application.authoring.examples import EXAMPLE_CLASS, Example, read_of
 from meridian.application.docmodel import load_declaration
-from meridian.application.ports import RunRow
+from meridian.application.ports import RevisionRow, RunRow, ThreadRow
 from meridian.domain.authoring import StoredContent
+from meridian.domain.docmodel import Declaration, DocFinding
 
 DECL = load_declaration()
 FEE = "The system charges a fee for each calendar day that a book is late."
@@ -81,8 +85,17 @@ def example(frd: Frd, **given: str) -> Example:
     return Example(**entry, read=read_of(frd.stored, entry["requirement"], DECL.normalization))
 
 
-def output(*examples: dict[str, str]) -> EngineTurn:
-    return turn({"examples": list(examples)})
+def thread(frd: Frd, state: str, reason: str | None, **given: str) -> ThreadRow:
+    """The item of an earlier example, with the state and the reason of its close."""
+    return ThreadRow(
+        uuid4(), frd.run.document_id, "b", "question", "blocking", EXAMPLE_CLASS, None, state,
+        reason, None, None, None, None, datetime.now(UTC), None, None,
+        example=example(frd, **given).as_json(),
+    )  # fmt: skip
+
+
+def output(*examples: dict[str, str], usage: dict[str, object] | None = None) -> EngineTurn:
+    return turn({"examples": list(examples)}, usage)
 
 
 async def find(
@@ -90,7 +103,7 @@ async def find(
     *script: Any,
     requirements: Sequence[str] = (ONE, TWO, LATE),
     items: Sequence[dict[str, object]] = (),
-    earlier: Sequence[tuple[Example, str]] = (),
+    earlier: Sequence[ThreadRow] = (),
     deadline: float | None = None,
 ) -> tuple[list[Example], dict[str, Any], FakeEngine]:
     fake = FakeEngine(list(script))
@@ -103,12 +116,14 @@ async def find(
 
 async def test_a_good_output_gives_the_examples_with_what_they_read(frd: Frd):
     record = open_prompt_record()
-    found, usage, fake = await find(frd, output(case(), case(ONE, "It does 1.")))
+    found, usage, fake = await find(
+        frd, output(case(), case(ONE, "It does 1."), usage={"input_tokens": 5})
+    )
 
     assert found == [example(frd), example(frd, requirement=ONE, quote="It does 1.")]
     assert len(found[0].read) == 2  # the requirement and its criterion
     assert usage == {
-        "requirements": 3, "examples": 2, "dropped": [], "tokens": usage["tokens"], "state": "ok",
+        "requirements": 3, "examples": 2, "dropped": [], "tokens": {"input_tokens": 5}, "state": "ok",
     }  # fmt: skip
     [(_, system, _, session)] = fake.sessions
     assert fake.verbs == ["examples"] and len(session.prompts) == 1 and session.closed
@@ -131,7 +146,8 @@ async def test_a_quote_of_the_prd_is_good(frd: Frd):
 
 
 async def test_the_first_prompt_has_the_document_and_what_not_to_repeat(frd: Frd):
-    earlier = [(example(frd, requirement=TWO, given="a reader with two cards"), "rejected")]
+    reason = "No reader can have two cards."
+    earlier = [thread(frd, "rejected", reason, requirement=TWO, given="a reader with two cards")]
     note = "The fee has no currency."
     items = [{"section": "functional-requirements", "item": LATE, "note": note}]
     _, _, fake = await find(frd, output(), requirements=(ONE, LATE), items=items, earlier=earlier)
@@ -143,6 +159,7 @@ async def test_the_first_prompt_has_the_document_and_what_not_to_repeat(frd: Frd
     assert ONE in listed and LATE in listed and TWO not in listed
     assert note in rest
     assert "a reader with two cards" in rest and '"state": "rejected"' in rest
+    assert reason in rest  # the owner's words say which kind of case is of no use
 
 
 BAD = {
@@ -151,6 +168,7 @@ BAD = {
     "no such quote": (case(quote="a fee for each hour"), "'a fee for each hour' is not in the"),
     "a blank text": (case(why="  "), "why is empty"),
     "a control character": (case(proposal="One\x07 hour."), "proposal contains a control"),
+    "a line break": (case(given="a book\na reader"), "one line"),
     "a text the save refuses": (case(then="REQ-ACME-099 gives the fee"), "REQ-ACME-099"),
 }
 
@@ -260,3 +278,54 @@ async def test_an_error_before_the_session_is_a_failed_session(
     found, usage, _ = await find(frd)
 
     assert found == [] and usage["state"] == "failed" and "no database" in usage["reason"]
+
+
+async def test_the_tokens_of_both_turns_are_counted(frd: Frd):
+    bad = output(case(quote="no such words"), usage={"input_tokens": 5})
+    _, usage, _ = await find(frd, bad, output(case(), usage={"input_tokens": 7}))
+
+    assert usage["tokens"] == {"input_tokens": 12}
+
+
+async def test_a_failure_that_the_frd_has_already_does_not_drop_an_example(
+    frd: Frd, monkeypatch: pytest.MonkeyPatch
+):
+    """The save refuses new failures only, and so does the check."""
+    read = service_module.current
+    had: list[DocFinding] = []
+
+    def broken(decl: Declaration, stored: StoredContent, latest: RevisionRow) -> StoredContent:
+        content = read(decl, stored, latest)
+        first, *others = content.structured["functional-requirements"]
+        lost = ({**first, "feature": "FEAT-ACME-77"}, *others)
+        content = content.model_copy(
+            update={"structured": {**content.structured, "functional-requirements": lost}}
+        )
+        had.extend(save_findings(checks(decl, content.as_document_content(), frd.ancestors)))
+        return content
+
+    monkeypatch.setattr(service_module, "current", broken)
+    found, usage, fake = await find(frd, output(case()))
+
+    assert any("FEAT-ACME-77" in f.message for f in had)
+    assert found == [example(frd)] and usage["dropped"] == []
+    assert len(fake.sessions[0][3].prompts) == 1
+
+
+async def test_a_slow_check_stops_at_the_time_cap(frd: Frd, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(examples_module, "_EXAMPLE_SECONDS", 0.3)
+    real = frd.service.suggestion_findings
+    calls: list[str] = []
+
+    async def slow(*args: Any) -> list[DocFinding]:
+        calls.append("start")
+        if len(calls) == 1:  # the check in the session; the last one is after it
+            await asyncio.sleep(3)
+            calls.append("end of the slow check")
+        return await real(*args)
+
+    monkeypatch.setattr(frd.service, "suggestion_findings", slow)
+    found, _, fake = await find(frd, output(case()))
+
+    assert calls == ["start", "start"] and fake.sessions[0][3].closed
+    assert found == [example(frd)]

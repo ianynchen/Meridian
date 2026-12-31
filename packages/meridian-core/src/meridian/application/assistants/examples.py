@@ -14,7 +14,7 @@ from meridian.application.authoring.content import CONTROL_CHARS
 from meridian.application.authoring.examples import Example, criterion_change, read_of
 from meridian.application.authoring.render import quotable_texts, quoted
 from meridian.application.identity import agent
-from meridian.application.ports import RunRow
+from meridian.application.ports import RunRow, ThreadRow
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import type_name
 
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 #: The session's own time cap, in seconds.
 _EXAMPLE_SECONDS = 300.0
 _MOST: Final = 5
-#: The parts of an earlier example that the session reads, with its state.
+#: The parts of an earlier example that the session reads, with its state and its reason.
 _EARLIER: Final = ("requirement", "given", "when", "then")
 
 
@@ -49,12 +49,12 @@ async def find_examples(
     ancestors: Mapping[str, StoredContent],
     requirements: Sequence[str],
     items: Sequence[Mapping[str, object]],
-    earlier: Sequence[tuple[Example, str]],
+    earlier: Sequence[ThreadRow],
     deadline: float | None,
 ) -> tuple[list[Example], dict[str, object]]:
     """The surprising examples of review run `run` on the FRD `stored`: one `examples` session
-    examines `requirements`, with the review's new `items` and each `earlier` example with its
-    state. An example that fails a check gets one repair turn; one that still fails is dropped
+    examines `requirements`, with the review's new `items` and each `earlier` example (its
+    item) with the state and the reason of its close. An example that fails a check gets one repair turn; one that still fails is dropped
     alone. Returns the examples and `usage["examples"]`: the number of requirements and of
     examples, the dropped ones (`n`, `problems`), the tokens and the state. The session's time is
     at most `_EXAMPLE_SECONDS` and leaves `_RATE_LEAST` of `deadline` (loop time; None: no cap)
@@ -127,7 +127,12 @@ async def find_examples(
             {"n": n, **{k: i.get(k) for k in ("section", "item", "note")}}
             for n, i in enumerate(items, 1)
         ]
-        before = [{k: getattr(e, k) for k in _EARLIER} | {"state": s} for e, s in earlier]
+        before = [
+            {k: getattr(e, k) for k in _EARLIER}
+            | {"state": t.state, "state_reason": t.state_reason}
+            for t in earlier
+            if (e := Example.of(t)) is not None
+        ]
         reads = ItemReads(decl, title, stored, ancestors, ReadBudget(passes._read("examples")))
         given = await passes._side_session(
             "examples",
