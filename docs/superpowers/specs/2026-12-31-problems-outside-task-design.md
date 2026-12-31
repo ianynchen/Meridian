@@ -34,7 +34,7 @@ With this change, both kinds are in one list on the work order page. For each pr
 
 | | How | Trade-off |
 |---|---|---|
-| **A (chosen)** | The agent's problem is a `pre_existing` finding of the run, in the list that the reviewer's findings use | One list and one pair of buttons for both tickets; the rules that keep it out of the fix rounds and the verdict exist. The owner sees one work order at a time |
+| **A (chosen)** | The agent's problem is a `pre_existing` finding of the run, in the list that the reviewer's findings use | One list and one pair of buttons for both tickets; the fix rounds and the verdict leave such findings out already. The owner sees one work order at a time |
 | B | A table and a page for each repo | All open problems of a repo in one place; the findings of the reviewer are copied, and the owner has one more page to check |
 
 ## How it works
@@ -54,8 +54,8 @@ serious first. An empty list is a good answer.
 Code checks each entry when the report is accepted. An entry is removed when:
 
 - the file or the line does not exist at the head, or the quote is not the text of that line (the present `check_quotes`);
-- the text of the line is not in the file at the base commit: the agent wrote the line itself, so it is not a problem outside the
-  task;
+- the change of the run added the line (the diff from the base to the head, with the present `parse_diff`): the agent wrote it, so it
+  is not a problem outside the task;
 - the run has the same problem already, or the owner decided it before (part 3).
 
 After the checks, a run keeps at most three problems from its agents, also after "Start again". A bad entry never causes a repair
@@ -63,13 +63,23 @@ turn and never stops the run. A removed entry is stored as a `dropped` finding w
 not show it.
 
 A kept entry is stored as a finding: severity `pre_existing`, source `coder`, `problem` as its scenario and `effect` as its reason.
-The entries leave the report before it is stored, so there is one copy. The reviewer before the PR gets them with the other known
-findings, so it does not report them again.
+The entries leave the report before it is stored, so there is one copy. The first full review before the PR gets them with the other
+known findings. The other reviews do not; part 3 joins what they report again.
+
+**A defect of today that this change corrects:** after "Start again", the coding agent gets each open finding in its brief, with the
+order to fix it. That includes the pre-existing ones (`coding.py`, `_left`). From now on `_left` leaves them out, for both agents of
+an integration run too.
 
 ### 3. The same problem
 
 Two findings are the same problem when these are equal: the repo, the file, and the text of the line without the spaces at its ends.
 A finding with no quote uses the first line of its scenario, as `finding_key` does. A line that moves keeps its problem.
+
+A finding of the dependency audit has no file and no line. Its problem is the repo, the package and the id of the advisory, without
+the versions. So a new release of the package does not bring back a dropped problem.
+
+The page has one row for each problem. When the coding agent and a reviewer report the same one, the row shows the text of the first
+and names both.
 
 The owner's decision belongs to the problem, not to the finding. One new table, `outside_problem`, has one row for each problem that
 got a press:
@@ -84,8 +94,14 @@ got a press:
 | `actor`, `decided_at` | Who pressed, and when |
 
 A problem in the state `ticket` or `dropped` is **decided**. On the work order where the press was, the page shows the result. All
-other work orders do not show the problem, and the text of a later pull request does not contain it. This applies to findings of the
-agent, the reviewers and the gate, as it is read from the table and not copied to the findings.
+other work orders do not show the problem. This applies to findings of the agent, the reviewers and the gate, as it is read from the
+table and not copied to the findings.
+
+A problem with no decision is on the page only while its finding is open. Example: the gate does not give a semgrep result again, so
+the finding is `fixed`, and the page asks for no press.
+
+**The pull request** does not contain these problems any more: not in its text, its counts, the verdict comment or the prompt of the
+review brief. They are not a part of the change, and a public pull request is a bad place for them. Today the open ones are there.
 
 ### 4. The page
 
@@ -101,6 +117,7 @@ Problems outside this task (2)
   > Dropped (1)
 ```
 
+- A row shows the effect, which the page does not get today (`why` of the finding).
 - The number in the title counts the problems that have no decision.
 - "Dropped" is closed at first. A dropped problem there still has "Make ticket", for a wrong press.
 - The buttons work in each state of the run, also after the merge.
@@ -109,8 +126,9 @@ Problems outside this task (2)
 
 ### 5. "Make ticket"
 
-1. The target is the issues link of the repo of the run, else that of its system, by the rules that the tickets of work orders use.
-   This is also so for an integration run, as the problem is in a repo.
+1. The target is the issues link of the repo of the run, else that of the system of the TDD. The part of `ticket_target` that goes
+   from a repo and a system to a target becomes a function of its own, and both use it. An integration run also uses its repo first,
+   as the problem is in a repo.
 2. The row is written as `pending` before the call. Then Meridian looks for a ticket with the key, and makes one only when there is
    none. So a lost reply does not give two tickets.
 3. An error of the tracker gives `failed` with its one-line text. The page shows it, and the button stays on.
@@ -118,8 +136,11 @@ Problems outside this task (2)
 One press at a time: a second press on the same problem waits, and then gets the ticket of the first.
 
 The title is the file name and the first line of the problem, cut at 120 characters. The body has the problem, the effect, the file and the line
-with its text, the commit, the title of the work order with its link in Meridian, and the key line. Agent text goes through the same
-cleaning as the text of a pull request, so it cannot notify a person or hide text.
+with its text, the commit, the title of the work order with its link in Meridian, and the key line. A problem of the dependency audit has
+no file: its title is its first line.
+
+Agent text can hold `@name`, which notifies a person on GitHub, or HTML, which hides text. The present `clean` does not stop this,
+also not in pull requests. One new function makes such text harmless, and the ticket and the text of the pull request both use it.
 
 "Drop" writes the row as `dropped`. No reason is asked. Each press also writes an event in the audit trail of the run.
 
@@ -146,14 +167,17 @@ the prompt gives noise.
 - Unit: each check of part 2, the key, the target, the text of the ticket.
 - Integration with PostgreSQL and a fake tracker: both presses, a failed call and a second press, a lost reply, a decision on one work
   order that hides the problem on another, two presses at the same time, a merged run.
-- The problems start no fix round and do not change the verdict.
+- The problems start no fix round and do not change the verdict. After "Start again" they are not in the brief of the agent.
+- The pull request, its counts and the verdict comment do not contain them; `@name` and HTML from an agent have no effect there or in
+  a ticket.
 - Web: the list, the states of the buttons, the failed press; a look at the rendered page.
 - One live run of the coding agent in a small repo with one planted defect beside the task and some ugly but correct code. Good: the
   defect is reported or the list is empty, and the ugly code is not reported.
 
 ## Known limits
 
-- A different defect on the same line as a decided problem is not shown.
+- A different defect on the same line as a decided problem is not shown. This is also so for a line with the same text at another place
+  in the same file, for example a second `except Exception:`.
 - A problem whose ticket was closed does not come back when its line has the same text again.
 - A new run of a work order replaces the old one on the page, so undecided problems of the old run are not visible there.
 
