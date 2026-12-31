@@ -2,9 +2,26 @@
 stable, a service that is not there, and the findings of the owner past the limit of the rounds."""
 
 from dataclasses import replace
-from uuid import uuid4
+from pathlib import Path
+from uuid import UUID, uuid4
 
 import pytest
+from test_earlier_guard import (
+    CAP as COMMAND,
+)
+from test_earlier_guard import (  # noqa: F401
+    OLD,
+    PAY,
+    RAISED,
+    Shop,
+    cap_test,
+    changed,
+    other_rule,
+    product,
+    puts,
+    ready_plan,
+)
+from test_earlier_guard import TEST as CAP_TEST
 from test_integration_runs import (  # noqa: F401
     IWO,
     PRICE,
@@ -31,6 +48,7 @@ from test_integration_runs import (  # noqa: F401
     found_in,
     full,
     gate_tools,
+    git,
     host,
     hub,
     make,
@@ -48,6 +66,7 @@ from test_integration_runs import (  # noqa: F401
     tickets,
     tools,
     turns,
+    write,
     writes,
 )
 
@@ -158,6 +177,47 @@ async def test_an_answered_test_that_is_green_again_does_not_stay_red(
     assert (await full.again(script)).state == "failed"
     run = await full.again(script)
     assert run.state == "pr_open", run.error
+
+
+async def test_a_kept_scenario_is_restored_after_the_pull_request(
+    ci: World,  # noqa: F811
+    host: Host,  # noqa: F811
+    service: AuthoringService,  # noqa: F811
+    ready_plan: UUID,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:
+    remote = remotes / "api.git"
+    api = next(r for r in await ci.store.repos() if r.name == "api")
+    write(remote, PAY, product(500))
+    write(remote, CAP_TEST, cap_test(500))
+    pay = Shop(ci.dev, ci.store, service, ci.engine, None, api.id, remote, ci.tmp_path)  # type: ignore[arg-type]
+    low = (await service.document(ready_plan)).parent_id
+    assert low is not None
+    await pay.linked(ready_plan, (await pay.scenario(low))["id"], CAP_TEST, COMMAND)
+    pay.said = other_rule()
+    ci.engine.reviews[IWO] = pay.judge
+
+    async def raises(t: Turn) -> EngineTurn:
+        return answers(t, sha=puts(t, RAISED), changed_tests=changed(CAP_TEST))
+
+    async def the_code(t: Turn) -> EngineTurn:
+        assert "The owner answered: No, $500 is the limit." in t.prompt
+        return answers(t, sha=puts(t, OLD), changed_tests=changed(CAP_TEST))
+
+    # the first correction changes product code, so the note is for the correction agent
+    await ci.start(turns(first(5), corrects, raises, says, the_code))
+    run = await ci.noted(host)
+    assert (await ci.sources())["earlier-test"] == ["disputed"], run.verdict_reasons
+    [thread] = (await service.document_view(low)).open_threads
+    await service.reply(thread.id, "No, $500 is the limit.", operator())
+    await service.accept_item(thread.id, operator())
+    pay.said = other_rule("keep")
+    await ci.noted(host)
+    assert (await ci.sources())["earlier-test"] == ["open"]
+    run = await ci.after(host)
+    assert (await ci.sources())["earlier-test"] == ["fixed"]
+    assert git(remote, "show", f"{run.branch}:{PAY}") == "cap = 500"
+    assert ci.agents == ["first", "corrector", "corrector", "corrector", "corrector"]
 
 
 def switch(world: World, on: bool) -> None:

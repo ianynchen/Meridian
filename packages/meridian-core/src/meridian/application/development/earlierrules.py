@@ -68,6 +68,36 @@ def findings_of(cases: Sequence[Case]) -> list[NewFinding]:
     return found
 
 
+def waiting_of(cases: Sequence[Case]) -> list[NewFinding]:
+    """For the owner, when the run does not stop on a question: `detail.waits`."""
+    found = []
+    for case in filter(_for_owner, cases):
+        judged, link = case.judged, case.judged.link
+        if judged.result == "no_test":
+            now = f"No test at the head proves it. The old test: {link.name} in {link.path}."
+        else:
+            quote = f' has: "{judged.test_quote}"' if judged.test_quote else " proves it"
+            now = f"The test {judged.name} in {judged.path}{quote}."
+        if judged.owner == "new_rule":
+            last = (
+                f"The owner answered: {case.answer}\nThe new rule is right, but the document has the"
+                f" old one. Correct {link.scenario} in {link.title} and ratify it."
+            )
+        else:
+            last = f"The owner decides in {link.title} which one is right."
+        text = (
+            f"The change has another rule than {link.scenario} of {link.title}. It says:\n"
+            f"{link.text}\n{now} {judged.note}\n{last}"
+        )
+        detail = {
+            "document_id": str(link.document_id), "scenario": link.scenario,
+            "result": judged.result, "waits": True,
+        }  # fmt: skip
+        path = judged.path or link.path
+        found.append(NewFinding(EARLIER_TEST, "important", text, path=path, detail=detail))
+    return found
+
+
 def question_of(cases: Sequence[Case]) -> EarlierQuestion | None:
     """One question about one document: the first one that needs the owner."""
     waiting = [c for c in cases if _for_owner(c)]
