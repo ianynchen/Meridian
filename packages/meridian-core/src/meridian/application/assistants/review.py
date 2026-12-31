@@ -29,6 +29,7 @@ from meridian.application.assistants.engine import (
     AgentSession,
     WebScope,
 )
+from meridian.application.assistants.examples import Examined, examine
 from meridian.application.assistants.groups import (
     Group,
     coherence_groups,
@@ -68,12 +69,12 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.authoring.content import item_anchor
-from meridian.application.authoring.render import folded, quotable_places, quotable_texts
+from meridian.application.authoring.examples import EXAMPLE_CLASS, Example
+from meridian.application.authoring.render import folded, quotable_places, quotable_texts, quoted
 from meridian.application.authoring.service import (
     CALL_MARK,
     NOT_CHECKED,
     AuthoringService,
-    quoted,
 )
 from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.docmodel import (
@@ -374,7 +375,8 @@ def review_scope(
     blocking item was raised since the latest succeeded full review started (its own items
     too), or that review raised a new blocking item; else "narrow". A review run with no
     `review_scope` in its usage ran before the scope was stored, and was full. A blocking
-    item reopened since that review started counts as raised then."""
+    item reopened since that review started counts as raised then. A surprising example does
+    not count: it is no fault of the text."""
     latest = _latest_full(runs)
     if latest is None:
         return "full"
@@ -382,6 +384,7 @@ def review_scope(
         return "full"
     if any(
         t.severity == "blocking"
+        and t.class_ != EXAMPLE_CLASS
         and max(t.created_at, t.reopened_at or t.created_at) >= latest.started_at
         for t in threads
     ):
@@ -444,6 +447,8 @@ class _Review:
     #: The completeness pass's checked gaps and its usage: once per run (completeness §3.1);
     #: `_CompletenessTask` sets it.
     complete: tuple[list[dict[str, object]], dict[str, object]] | None = None
+    #: The examples of an FRD: once per run; `_ExamplesTask` sets it.
+    examined: Examined | None = None
     # The first prompt sets the fields below.
     stored: StoredContent | None = None
     #: The ancestors' content, the parent first: a routed item's (rating); empty with no parent.
@@ -489,6 +494,9 @@ class _Turn:
     ask_at: list[int] = field(default_factory=list)
     #: The offset of the list `CALLS_TITLE` that code made, or None.
     calls_at: int | None = None
+    #: The surprising examples, by the offset of their item, and the old ones to withdraw.
+    examples: dict[int, Example] = field(default_factory=dict)
+    withdraw: Collection[UUID] = ()
     #: The number of items when the checks passed: the evidence rows link to these.
     linked: int = 0
     #: The ids of the stored items, in the order of `items`; set by the store.
@@ -779,6 +787,33 @@ class _CompletenessTask(_ReviewTask):
         turn.add(gaps, rate=range(len(gaps)), explain=True)
 
 
+class _ExamplesTask(_ReviewTask):
+    """The surprising examples of an FRD (MERIDIAN-295). Before `_RatingTask`: its session leaves
+    the rating pass its time. An example is a question for the owner, so it is not rated and not
+    explained. With the switch off, the task only withdraws the examples that are out of date."""
+
+    def on(self) -> bool:
+        return self.review.reviewed_type.id == "frd"
+
+    async def before_store(self) -> None:
+        turn, review, runner = self.turn, self.review, self.runner
+        if review.examined is None:  # a repeated attempt has the same examples
+            review.examined = await examine(
+                runner._passes,
+                review.run,
+                review.content,
+                turn.items,
+                review.deadline,
+                runner._settings.examples_pass,
+            )
+        done = review.examined
+        if done.usage is not None:
+            turn.usage["examples"] = done.usage
+        turn.examples = dict(enumerate(done.examples, len(turn.items)))
+        turn.withdraw = done.withdraw
+        turn.add(done.items())
+
+
 class _RatingTask(_ReviewTask):
     """The rating pass (rating-pass §3): before the count and the store; the order of the
     items stays (§3.1)."""
@@ -846,6 +881,7 @@ _REVIEW_TASKS: tuple[type[_ReviewTask], ...] = (
     _ToolLimitTask,
     _ClaimsTask,
     _CompletenessTask,
+    _ExamplesTask,
     _RatingTask,
     _ExplainTask,
     _OwnerBriefTask,
@@ -1485,7 +1521,8 @@ class _ReviewRuns:
         new_items: Sequence[Mapping[str, object]],
         usage: dict[str, object],
     ) -> None:
-        """The run's usage that code adds to a turn that passed its checks."""
+        """The run's usage that code adds to a turn that passed its checks. `new_items`: with no
+        surprising example."""
         builder, scope = review.builder, review.scope
         usage["review_scope"] = scope
         if follows is not None:
@@ -1533,7 +1570,8 @@ class _ReviewRuns:
         turn.linked = len(turn.items)  # the items the evidence rows link: gaps come after
         for task in tasks:
             await task.before_store()
-        self._note_usage(review, follows, turn.items, usage)
+        own = [i for n, i in enumerate(turn.items) if n not in turn.examples]
+        self._note_usage(review, follows, own, usage)
         for task in tasks:
             if task.pending is not None:
                 usage[task.pending] = {"state": "running"}
@@ -1547,6 +1585,8 @@ class _ReviewRuns:
             started_at=run.started_at,
             questions=turn.ask_at,
             calls=turn.calls_at,
+            examples=turn.examples,
+            withdraw=turn.withdraw,
         )
         for task in tasks:
             await task.stored()

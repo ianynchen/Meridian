@@ -114,6 +114,7 @@ from meridian.application.authoring import (
     render_markdown,
     research_refusal,
 )
+from meridian.application.authoring.examples import OUT_OF_DATE, Example
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.decisions.scopes import DocumentScopes
@@ -1046,9 +1047,11 @@ class DraftRunner:
         into a suggestion, as `start_revise` does. Raises as `start_revise` does,
         `ThreadNotFound`, and `ValueError` when no human wrote on the item: the run puts the
         owner's answer into the document, so with none it could only change nothing
-        (MERIDIAN-99)."""
+        (MERIDIAN-99). Also `ValueError` for an example that is out of date (`OUT_OF_DATE`)."""
         open_prompt_record()
         thread = await self._service.thread(item_id)
+        if Example.of(thread) is not None and not await self._service.example_current(thread):
+            raise ValueError(OUT_OF_DATE)
         if not any(
             m.thread_id == thread.id and m.author.startswith("human:")
             for m in await self._service.thread_messages(thread.document_id)

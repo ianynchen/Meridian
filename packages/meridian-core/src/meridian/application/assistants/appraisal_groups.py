@@ -13,6 +13,7 @@ from meridian.application.authoring import (
     AuthoringService,
     render_markdown,
 )
+from meridian.application.authoring.examples import EXAMPLE_CLASS
 from meridian.application.docmodel import load_declaration
 from meridian.application.docmodel.evidence import without_markers
 from meridian.application.identity import coder
@@ -63,14 +64,15 @@ class Group:
 def judged_items(
     threads: Sequence[ThreadRow], messages: Sequence[ThreadMessageRow], doc_type: str
 ) -> list[RaisedItem]:
-    """The items that can be judged: no confirmation and no list of own calls."""
+    """The items that can be judged: no confirmation, no list of own calls and no
+    example (the owner's answer says what it was worth)."""
     said: dict[UUID, list[ThreadMessageRow]] = {}
     for message in messages:
         said.setdefault(message.thread_id, []).append(message)
     return [
         RaisedItem(t, tuple(said[t.id]), doc_type)
         for t in threads
-        if t.kind != "confirmation" and t.class_ != CALLS_CLASS
+        if t.kind != "confirmation" and t.class_ not in (CALLS_CLASS, EXAMPLE_CLASS)
     ]
 
 

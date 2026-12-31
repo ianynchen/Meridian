@@ -2030,6 +2030,17 @@
               }
             ]
           },
+          "examples_failed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examples Failed"
+          },
           "gate": {
             "$ref": "#/components/schemas/GateOut"
           },
@@ -2242,6 +2253,7 @@
           "evidence_summary",
           "owner_brief",
           "research_check",
+          "examples_failed",
           "needs",
           "integration"
         ],
@@ -2556,6 +2568,55 @@
           "findings"
         ],
         "title": "EvidenceSummaryOut",
+        "type": "object"
+      },
+      "ExampleOut": {
+        "description": "The parts of a surprising example of an FRD (MERIDIAN-295).",
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "given": {
+            "title": "Given",
+            "type": "string"
+          },
+          "proposal": {
+            "title": "Proposal",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "requirement": {
+            "title": "Requirement",
+            "type": "string"
+          },
+          "then": {
+            "title": "Then",
+            "type": "string"
+          },
+          "when": {
+            "title": "When",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requirement",
+          "quote",
+          "given",
+          "when",
+          "then",
+          "why",
+          "proposal",
+          "current"
+        ],
+        "title": "ExampleOut",
         "type": "object"
       },
       "ExplanationOut": {
@@ -3167,6 +3228,16 @@
             "title": "Created At",
             "type": "string"
           },
+          "example": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExampleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "explanation": {
             "anyOf": [
               {
@@ -3305,7 +3376,8 @@
           "explanation",
           "gates",
           "reply_authors",
-          "created_at"
+          "created_at",
+          "example"
         ],
         "title": "ItemOut",
         "type": "object"
@@ -8189,6 +8261,10 @@
             "title": "Delete Transcripts",
             "type": "boolean"
           },
+          "examples_pass": {
+            "title": "Examples Pass",
+            "type": "boolean"
+          },
           "explain_pass": {
             "title": "Explain Pass",
             "type": "boolean"
@@ -8238,6 +8314,7 @@
           "rating_pass",
           "explain_pass",
           "completeness_pass",
+          "examples_pass",
           "owner_brief_pass",
           "appraisal",
           "delete_transcripts",
@@ -9965,7 +10042,7 @@
   },
   "info": {
     "title": "Meridian",
-    "version": "0.21.0"
+    "version": "0.22.0"
   },
   "openapi": "3.1.0",
   "paths": {

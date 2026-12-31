@@ -330,6 +330,7 @@ def _settings(raw: dict[str, Any], cfg: MeridianConfig, version: str) -> Setting
             rating_pass=cfg.rating_pass,
             explain_pass=cfg.explain_pass,
             completeness_pass=cfg.completeness_pass,
+            examples_pass=cfg.examples_pass,
             owner_brief_pass=cfg.owner_brief_pass,
             appraisal=cfg.appraisal,
             delete_transcripts=cfg.delete_transcripts,

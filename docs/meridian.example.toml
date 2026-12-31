@@ -136,6 +136,7 @@ consistency_pass = true      # the check of related blocks after a review
 rating_pass = false          # a second opinion on the rating of each finding
 explain_pass = false         # the explanation and the choices of each item
 completeness_pass = false    # the search for what a document does not say
+examples_pass = true         # the surprising examples in a review of an FRD
 owner_brief_pass = true      # the brief for the owner after a review
 appraisal = true             # after a round, an agent says what each item was worth
 research_skip = "ask"        # when a PRD or TDD needs research: "ask" the owner, "rule", or "assisted"
@@ -193,7 +194,7 @@ tool_calls = 150
 [agents.types.editor]        # revise, plan-fix, improve
 profile = "sonnet"
 
-[agents.types.reviewer]      # review, builder, executor, consistency, system-review, rate, complete, appraise, match-defects
+[agents.types.reviewer]      # review, builder, executor, consistency, system-review, rate, complete, examples, appraise, match-defects
 profile = "opus"             # another model than the writer: a real second opinion
 time_cap_seconds = 900
 max_attempts = 2
@@ -227,7 +228,7 @@ tool_calls = 400
 #                    design-details, low-level-design, decisions, lookup, builder,
 #                    consistency, plan, plan-fix, research, research-skip, system-review,
 #                    code
-# The session verbs: rate, explain, complete, owner_brief, executor, appraise, match-defects,
+# The session verbs: rate, explain, complete, examples, owner_brief, executor, appraise, match-defects,
 #                    improve (a profile name only)
 
 [agents.verbs]
@@ -255,6 +256,7 @@ appraise = "sonnet"          # another model than `review`: a model can favour i
 # explain = "sonnet"
 # complete = "opus"
 # owner_brief = "sonnet"
+# examples = "opus"
 # match-defects = "opus"
 # improve = "sonnet"
 # check-propose = "sonnet"

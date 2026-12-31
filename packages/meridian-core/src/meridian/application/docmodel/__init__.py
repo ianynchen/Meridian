@@ -30,6 +30,7 @@ from meridian.application.docmodel.loader import (
 from meridian.application.docmodel.schema import (
     builder_schema,
     complete_schema,
+    examples_schema,
     explain_schema,
     output_schema,
     rate_schema,
@@ -54,6 +55,7 @@ __all__ = [
     "complete_schema",
     "describe_checks",
     "empty_content",
+    "examples_schema",
     "explain_schema",
     "flow_coverage",
     "format_instructions",

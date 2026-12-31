@@ -127,6 +127,20 @@ class OwnerBriefOut(BaseModel):
     not_built: list[BriefStatementOut]
 
 
+class ExampleOut(BaseModel):
+    """The parts of a surprising example of an FRD (MERIDIAN-295)."""
+
+    requirement: str  # REQ-LIB-007
+    quote: str
+    given: str
+    when: str
+    then: str
+    why: str
+    proposal: str
+    # an open example that still says what the text gives: False leaves only "Not useful"
+    current: bool
+
+
 class ItemOut(BaseModel):
     id: UUID
     kind: str
@@ -138,7 +152,8 @@ class ItemOut(BaseModel):
     state: str
     reason: str | None
     reopened: bool
-    can_defer: bool  # False for a blocking item of a low-level TDD, or a routed blocking item
+    # False for a blocking item of a low-level TDD, a routed blocking item, or an example
+    can_defer: bool
     replies: list[str]
     owner_replied: bool  # a human wrote a reply: a question can be accepted (owner ruling B)
     origin: str | None  # the title of the child that raised it here (design-evidence §2)
@@ -147,6 +162,7 @@ class ItemOut(BaseModel):
     reply_authors: list[str]  # the author of each entry of `replies`, in the same order
     created_at: datetime  # the newest accepted "The agent's calls" names the keeper (§3.2)
     raised_by: str | None = None  # "system-review" for a finding of the review of all plans
+    example: ExampleOut | None  # None: the item is no surprising example
 
 
 class BlockOut(BaseModel):
@@ -538,6 +554,7 @@ class DocumentDetail(BaseModel):
     evidence_summary: EvidenceSummaryOut | None  # None: no review checked evidence yet
     owner_brief: OwnerBriefOut | None  # the newest revision's that has one; None: none has
     research_check: ResearchCheckOut | None  # `assisted` mode only, while the research waits
+    examples_failed: str | None  # why the last good review could not make its examples
     needs: PlanNeedsOut | None  # a plan only: what it needs from other components
     integration: IntegrationOut | None  # an integration plan only
 

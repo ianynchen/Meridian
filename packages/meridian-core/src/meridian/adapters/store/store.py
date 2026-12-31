@@ -118,7 +118,7 @@ _THREAD = (
     "id, document_id, block_id, kind, severity, class AS class_, raised_against, state,"
     " state_reason, raised_on_proposal, raised_on_revision, decided_on_revision, anchor_meta,"
     " created_at, reopened_at, reopened_reason, origin_document_id, explanation,"
-    " session_id"
+    " session_id, example"
 )
 _RATIFICATION = (
     "id, document_id, revision_id, content_hash, ratified_by, ratified_at, items_snapshot,"
@@ -615,9 +615,14 @@ class MeridianStore:
         saved_proposal_id: UUID | None,
         thread_closes: Sequence[ThreadClose],
         thread_reanchors: Sequence[ThreadReanchor] = (),
+        *,
+        required_open: UUID | None = None,
     ) -> RevisionRow:
         async with self._tx() as conn:
             await self._lock(conn, revision.document_id)
+            if required_open is not None:
+                await self._require_open(conn, required_open)
+                await self._refuse_waiting_answer(conn, required_open)
             await self._refuse_foreign_run(conn, revision.document_id, None)
             latest = await self._latest_seq_is_base(conn, revision)
             if saved_proposal_id is None:
@@ -801,8 +806,8 @@ class MeridianStore:
             self._q(
                 "INSERT INTO {s}.thread (id, document_id, block_id, kind, severity,"
                 " class, raised_against, raised_on_proposal, raised_on_revision,"
-                " anchor_meta, origin_document_id, session_id)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " anchor_meta, origin_document_id, session_id, example)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 f" RETURNING {_THREAD}"
             ),
             (
@@ -818,6 +823,7 @@ class MeridianStore:
                 _json(t.anchor_meta),
                 t.origin_document_id,
                 t.session_id,
+                _json(t.example),
             ),
         )
         return ThreadRow(**await _one(cur))
@@ -877,6 +883,30 @@ class MeridianStore:
             for thread, message in also:
                 await self._insert_thread(conn, thread)
                 await self._insert_message(conn, message)
+
+    async def _require_open(self, conn: Conn, thread_id: UUID) -> None:
+        """Refuse a thread that is not open; the caller holds the document lock, which each
+        change of a thread's state takes too."""
+        cur = await conn.execute(
+            self._q("SELECT state FROM {s}.thread WHERE id = %s"), (thread_id,)
+        )
+        if (found := await cur.fetchone()) is None:
+            raise ThreadNotFound(str(thread_id))
+        if found["state"] != "open":
+            raise ValueError(f"thread {thread_id} is {found['state']}, not open")
+
+    async def _refuse_waiting_answer(self, conn: Conn, thread_id: UUID) -> None:
+        """Refuse while a suggestion of an answer run on the thread waits; the caller holds the
+        document lock, which the store of a suggestion takes too."""
+        cur = await conn.execute(
+            self._q(
+                "SELECT 1 FROM {s}.suggestion s JOIN {s}.agent_run r ON r.id = s.run_id"
+                " WHERE r.item_id = %s AND s.state = 'waiting' LIMIT 1"
+            ),
+            (thread_id,),
+        )
+        if await cur.fetchone() is not None:
+            raise ValueError("Accept or reject the waiting suggestion for this example first.")
 
     async def _close(
         self, conn: Conn, close: ThreadClose, *, settled_is_done: bool = False

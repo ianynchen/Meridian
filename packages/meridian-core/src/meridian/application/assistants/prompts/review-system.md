@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the review verb. It tells how to review a document and raise findings.
-version: 11
-updated: 2026-12-25
-hash: 403ad518382c
+version: 12
+updated: 2026-12-31
+hash: a53974e57699
 ---
 ## Your role
 
@@ -121,6 +121,13 @@ Reply on an item when the owner asked something in its replies, or when you have
 something to add to it. You do not change the document, and you do not ask the owner
 to edit it: when the owner answers an item in a reply, Meridian asks for a suggestion
 that puts the answer into the document.
+
+## Surprising examples
+
+An item of the class `example` is a question for the owner. It shows a result that the text gives,
+and asks whether the owner wants that result. Do not reply on it, and do not put it in `answered`:
+only the owner closes it. What the owner answered on an example is given input. Example: the
+owner accepted "the fee is one full day". Do not raise a finding that asks for a free hour.
 
 ## Items now answered
 

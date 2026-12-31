@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Before you approve an FRD, its review shows at most five surprising examples (MERIDIAN-295). Example: the FRD says "a fee for
+  each calendar day that a book is late", and the example asks if a book that is one minute late must cost a full day. Answer each
+  one with "Correct" (it becomes an acceptance criterion), "Change it" (the agent suggests the edit) or "Not useful". The switch
+  "Examples" on the Settings page (`[agents] examples_pass`, on by default) turns it off. New metric `meridian.examples`, with a
+  panel on the dashboard. The API gives the field `example` on an item and `examples_failed` on a document; the page shows "The
+  examples were not made" when the session failed. Migration 0061. RUNBOOK, "Surprising examples". Core 0.43.0, API 0.22.0, CLI 0.19.0, web 0.30.0.
 - A run that changes the test of an earlier scenario cannot change its rule without you (MERIDIAN-294). Example: the TDD says "A refund
   above $500 is refused", and a later work order changes the test to $1000. Meridian runs the old test on the new code. When it does not
   pass, a separate agent compares the new test with the approved text. Another rule stops the run with a question on the document; after the pull request it is a finding

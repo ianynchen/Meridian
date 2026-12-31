@@ -32,6 +32,7 @@ const ITEM: Item = {
   gates: true,
   reply_authors: ["agent:review"],
   created_at: "2026-11-30T00:00:00Z",
+  example: null,
 };
 
 function fold(item: Item, answerWhy?: string, openAtStart = false): string {
@@ -44,6 +45,7 @@ function fold(item: Item, answerWhy?: string, openAtStart = false): string {
       busy: false,
       answerWhy,
       openAtStart,
+      onAnswered: () => {},
     }),
   );
 }

@@ -6,6 +6,7 @@ import json
 import logging
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -34,6 +35,7 @@ from meridian.application.assistants.review_score import measured_reviews
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import CALLS_CLASS, AuthoringService, BlockEdit
+from meridian.application.authoring.examples import EXAMPLE_CLASS
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, coder, operator
 from meridian.application.ports import AppraisalRow, NewThread, NewThreadMessage, RunRow
@@ -443,7 +445,7 @@ async def test_the_parents_go_from_the_top_down(
 async def test_an_item_written_by_code_is_not_judged(
     service: AuthoringService, meridian_store: MeridianStore
 ) -> None:
-    """Also not: a confirmation, and the list of the agent's own calls."""
+    """Also not: a confirmation, the list of the agent's own calls, and an example."""
     doc_id = await revision_one(service)
     given = [
         finding("By code.", session=None),
@@ -459,7 +461,9 @@ async def test_an_item_written_by_code_is_not_judged(
         severity="blocking", raised_on_revision=revision.id, session_id="s-1",
     )  # fmt: skip
     message = NewThreadMessage(uuid4(), calls.id, "The agent's calls", agent().as_str())
-    await meridian_store.insert_threads([calls], [message])
+    example = replace(calls, id=uuid4(), class_=EXAMPLE_CLASS)
+    shown = NewThreadMessage(uuid4(), example.id, "A book due on Monday", agent().as_str())
+    await meridian_store.insert_threads([calls, example], [message, shown])
     fake = Answering()
     await appraiser(service, meridian_store, fake).appraise(doc_id)
     [prompt] = fake.prompts

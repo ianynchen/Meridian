@@ -32,6 +32,7 @@ const sample: components["schemas"]["SettingsOut"] = {
     rating_pass: true,
     explain_pass: true,
     completeness_pass: true,
+    examples_pass: true,
     owner_brief_pass: true,
     appraisal: true,
     delete_transcripts: false,
@@ -199,6 +200,8 @@ describe("names and help", () => {
   it("gives a verb a sentence-case name and a help line", () => {
     expect(verbInfo("low-level-design").name).toBe("Low-level design");
     expect(verbInfo("owner_brief").name).toBe("Owner brief");
+    expect(verbInfo("examples").name).toBe("Examples");
+    expect(verbInfo("examples").help.length).toBeGreaterThan(0);
     expect(verbInfo("appraise").help.length).toBeGreaterThan(0);
     expect(verbInfo("match-defects").name).toBe("Match defects");
     expect(verbInfo("match-defects").help.length).toBeGreaterThan(0);

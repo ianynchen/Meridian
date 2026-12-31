@@ -39,11 +39,20 @@ from meridian.application.authoring.content import (
     stored_severity,
 )
 from meridian.application.authoring.evidence import EvidenceService
+from meridian.application.authoring.example_metrics import RESULT_OF_STATE, example_counted
+from meridian.application.authoring.examples import (
+    EXAMPLE_CLASS,
+    OUT_OF_DATE,
+    Example,
+    added_criterion,
+    criterion_change,
+    is_current,
+)
 from meridian.application.authoring.plan_review import PlanReviewService, from_system_review
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.authoring.render import (
-    folded,
     quotable_texts,
+    quoted,
     render_markdown,
 )
 from meridian.application.authoring.research import (
@@ -101,6 +110,7 @@ from meridian.application.ports import (
     ThreadRow,
     items_snapshot,
 )
+from meridian.application.request_cache import forget_reads
 from meridian.application.sweep import is_deciding
 from meridian.domain.authoring import (
     MAX_BLOCK_LENGTH,
@@ -640,7 +650,7 @@ class AuthoringService(DocumentReads, RunRecords):
         closes, reanchors = await self._save_closes(
             doc.id, revision_id, seq, final, diff(before, final, rules=rules), live, moved, carried
         )
-        return await self._store.save_revision(
+        row = await self._store.save_revision(
             new_revision(
                 self._declaration, revision_id, doc.id, doc.doc_type, base_seq, final, actor
             ),
@@ -648,6 +658,8 @@ class AuthoringService(DocumentReads, RunRecords):
             closes,
             reanchors,
         )
+        await self._count_examples(row, closes)
+        return row
 
     async def suggestions(self, document_id: UUID) -> list[SuggestionView]:
         """Every suggestion of the document, waiting ones first by ordinal, each with whether
@@ -678,8 +690,9 @@ class AuthoringService(DocumentReads, RunRecords):
         save-level checks refuse only failures the latest revision does not already have.
         The new revision is saved by `actor`, its changed blocks authored by the agent, and
         opens a 'save' review request. No item closes as `edited` or `answered` (only the
-        operator's own edit does that); an item on a deleted block follows its successor or
-        is withdrawn, as in `save`.
+        operator's own edit does that), except the example that the suggestion's run answers:
+        it closes `answered`. An item on a deleted block follows its successor or is
+        withdrawn, as in `save`.
 
         Raises `SuggestionOutOfDate` (nothing saved), `LookupError` (no such suggestion),
         `ValueError` (agent actor, not waiting), `UnknownBlock`, `IllegalOp`, `ChecksFailed`,
@@ -713,34 +726,22 @@ class AuthoringService(DocumentReads, RunRecords):
                 f"suggestion {suggestion_id} is out of date: a block it reads changed after"
                 " the run made it; ask again with Revise"
             )
-        rules = self._declaration.normalization
-        ancestors = await self.ancestors_of(doc)
-        used = await self._store.used_item_ids(doc.id)
-        with _nesting_as_finding():
-            before = current(self._declaration, stored, latest)
-            try:
-                ops = to_change_ops(
-                    self._declaration,
-                    doc.doc_type,
-                    suggestion.changes,
-                    before,
-                    item_ids(ancestors),
-                    used,
-                )
-            except LabelsInvalid as exc:
-                raise ChecksFailed(list(exc.findings)) from exc
-            final = apply_changes(before, ops, agent().as_str(), declaration=self._declaration)
-        findings = _new_door_findings(final, before, rules) + new_failures(
-            self._declaration, final, before, ancestors, await self._parts_for(doc)
-        )
-        if findings:
-            raise ChecksFailed(findings)
+        before, final = await self._applied(doc, latest, suggestion.changes, agent())
         seq = latest.seq + 1
         revision_id = uuid4()
-        moved = successors(before, final, rules=rules)
+        moved = successors(before, final, rules=self._declaration.normalization)
         closes, reanchors = await self._save_closes(
             doc.id, revision_id, seq, final, (), None, moved, before
         )
+        answers = (await self.get_run(suggestion.run_id)).item_id
+        waiting = await self._store.open_threads(doc.id)
+        examples = {t.id for t in waiting if t.class_ == EXAMPLE_CLASS}
+        if answers is not None and answers in examples:
+            # also when the change deletes the requirement: the owner answered the example
+            closes = [c for c in closes if c.thread_id != answers]
+            closes.append(
+                ThreadClose(answers, "answered", f"Changed in revision {seq}", revision_id)
+            )
         # Only an owner amends, and not while a review of the document is asked for or a
         # run works on a child (the child's check could not be written, as at `ratify`).
         clean = (
@@ -767,9 +768,44 @@ class AuthoringService(DocumentReads, RunRecords):
             closes,
             reanchors,
         )
+        await self._count_examples(row, closes)
         if added:
             await self._ratify_amendment(doc, row, final, actor)
         return row
+
+    async def _applied(
+        self,
+        doc: DocumentRow,
+        latest: RevisionRow,
+        changes: Sequence[Mapping[str, object]],
+        author: Actor,
+        *,
+        owner: bool = False,
+    ) -> tuple[StoredContent, StoredContent]:
+        """The content of `latest`, and that content with `changes` by `author`. Raises
+        `ChecksFailed` for each failure that `latest` does not already have (`owner`: as
+        `new_failures`)."""
+        ancestors = await self.ancestors_of(doc)
+        used = await self._store.used_item_ids(doc.id)
+        with _nesting_as_finding():
+            before = current(
+                self._declaration, StoredContent.model_validate(latest.content), latest
+            )
+            try:
+                ops = to_change_ops(
+                    self._declaration, doc.doc_type, changes, before, item_ids(ancestors), used
+                )
+            except LabelsInvalid as exc:
+                raise ChecksFailed(list(exc.findings)) from exc
+            final = apply_changes(before, ops, author.as_str(), declaration=self._declaration)
+        findings = _new_door_findings(
+            final, before, self._declaration.normalization
+        ) + new_failures(
+            self._declaration, final, before, ancestors, await self._parts_for(doc), owner=owner
+        )
+        if findings:
+            raise ChecksFailed(findings)
+        return before, final
 
     async def _ratify_amendment(
         self,
@@ -1467,26 +1503,7 @@ class AuthoringService(DocumentReads, RunRecords):
         if base_seq != latest.seq:
             raise StaleBase(f"base_seq {base_seq} is not the latest revision")
         insert = {"section": section_id, "action": "insert", "after": None, "item": dict(fields)}
-        ancestors = await self.ancestors_of(doc)
-        used = await self._store.used_item_ids(doc.id)
-        with _nesting_as_finding():
-            before = current(
-                self._declaration, StoredContent.model_validate(latest.content), latest
-            )
-            try:
-                ops = to_change_ops(
-                    self._declaration, doc.doc_type, [insert], before, item_ids(ancestors), used
-                )
-            except LabelsInvalid as exc:
-                raise ChecksFailed(list(exc.findings)) from exc
-            final = apply_changes(before, ops, actor.as_str(), declaration=self._declaration)
-        findings = _new_door_findings(
-            final, before, self._declaration.normalization
-        ) + new_failures(
-            self._declaration, final, before, ancestors, await self._parts_for(doc), owner=True
-        )
-        if findings:
-            raise ChecksFailed(findings)
+        _, final = await self._applied(doc, latest, [insert], actor, owner=True)
         return await self._store.save_revision(
             new_revision(self._declaration, uuid4(), doc.id, doc.doc_type, base_seq, final, actor),
             None,
@@ -1505,10 +1522,14 @@ class AuthoringService(DocumentReads, RunRecords):
         started_at: datetime,
         questions: Collection[int] = (),
         calls: int | None = None,
+        examples: Mapping[int, Example] | None = None,
+        withdraw: Collection[UUID] = (),
     ) -> list[UUID]:
         """`questions`: the offsets in `new_items` of the question items that code made (a gap
         that the executor pass found; plan-clarifications §5). They keep their kind. `calls`:
         the offset of the one that is the list "The agent's calls" (`CALLS_CLASS`).
+        `examples`: the offset of each item that is a surprising example (`EXAMPLE_CLASS`), with
+        its parts. `withdraw`: the open examples that are out of date, closed `withdrawn`.
 
         A review run's result (journey §3, §4; DEC-0019), `output` in `review_schema`'s
         shape, stored in one transaction: the new items (checked at the item level, of the
@@ -1605,10 +1626,16 @@ class AuthoringService(DocumentReads, RunRecords):
             pairs = [next(there if i.parent_item is not None else here) for i in items]
             if calls is not None:
                 pairs[calls] = (replace(pairs[calls][0], class_=CALLS_CLASS), pairs[calls][1])
+            for n, example in (examples or {}).items():
+                parts = example.as_json()
+                item = replace(pairs[n][0], class_=EXAMPLE_CLASS, example=parts)
+                pairs[n] = (item, pairs[n][1])
         except ChecksFailed as exc:
             findings = exc.findings + findings
         if findings:
             raise ChecksFailed(findings)
+        reason = "The text changed after this example"
+        closes += [ThreadClose(t, "withdrawn", reason, latest.id) for t in withdraw]
         await self._store.apply_review(
             document_id,
             latest.id,
@@ -1622,6 +1649,8 @@ class AuthoringService(DocumentReads, RunRecords):
             started_at=started_at,
             completed_by=engine().as_str(),
         )
+        example_counted("raised", len(examples or ()))
+        example_counted("withdrawn", len(withdraw))
         return [thread.id for thread, _ in pairs]
 
     async def parent_content(self, document_id: UUID) -> StoredContent | None:
@@ -2368,6 +2397,9 @@ class AuthoringService(DocumentReads, RunRecords):
                 state, reason = "addressed", f"addressed in revision {seq}"
             elif anchor is None:
                 state, reason = "withdrawn", f"block deleted in revision {seq}"
+            elif anchor in changed and thread.class_ == EXAMPLE_CLASS:
+                # the text changed, and nobody answered the example
+                state, reason = "withdrawn", f"edited in revision {seq}"
             elif anchor in changed and thread.kind != "comment":
                 state = "answered" if thread.kind == "question" else "edited"
                 reason = f"{state} in revision {seq}"
@@ -2556,8 +2588,12 @@ class AuthoringService(DocumentReads, RunRecords):
         question with Accept when the answer is final (owner ruling B, 2026-11-26); one with
         no owner reply raises `ValueError`. A reopened item of any kind is accepted ("Accept
         the point", DEC-0019), and so is the list "The agent's calls" (`CALLS_CLASS`): the
-        owner keeps the list (design-evidence §3)."""
+        owner keeps the list (design-evidence §3). An example is confirmed
+        (`confirm_example`)."""
         thread = await self._open_thread(thread_id, actor, "accept")
+        if thread.class_ == EXAMPLE_CLASS:
+            await self.confirm_example(thread_id, actor)
+            return
         if (
             thread.kind == "question"
             and thread.reopened_at is None
@@ -2576,6 +2612,67 @@ class AuthoringService(DocumentReads, RunRecords):
         await self._store.set_thread_state(
             thread_id, "accepted", f"accepted by {actor.as_str()}", None
         )
+
+    async def confirm_example(self, thread_id: UUID, actor: Actor) -> RevisionRow:
+        """The owner says "Correct" to an open example (MERIDIAN-295): one transaction saves
+        the document with the example as the next acceptance criterion of its requirement,
+        opens the 'save' review request, and accepts the example. Human only. Raises
+        `ValueError` (no example, not open, out of date, a suggestion of "Change it" waits: the
+        two answers would give opposite criteria), `ThreadNotFound`, `ChecksFailed`
+        (nothing stored), `StaleBase`, `ProposalPending`, `RunInProgress`."""
+        thread = await self._open_thread(thread_id, actor, "accept")
+        if (example := Example.of(thread)) is None:
+            raise ValueError(f"thread {thread_id} is no example")
+        doc = await self.document(thread.document_id)
+        # Before `example_current` reads it: a save between the two reads makes this base old.
+        latest = await self._store.latest_revision(doc.id)
+        assert latest is not None  # an example is raised on a revision
+        if not await self.example_current(thread):
+            # A second press can read the criterion of the first one: then say "not open".
+            forget_reads()
+            await self._open_thread(thread_id, actor, "accept")
+            raise ValueError(OUT_OF_DATE)
+        _, final = await self._applied(doc, latest, [criterion_change(example)], agent())
+        revision_id = uuid4()
+        reason = f"Confirmed: added as {added_criterion(final)}"
+        closes = [ThreadClose(thread_id, "accepted", reason, revision_id)]
+        row = await self._store.save_revision(
+            new_revision(
+                self._declaration, revision_id, doc.id, doc.doc_type, latest.seq, final, actor
+            ),
+            None,
+            closes,
+            required_open=thread_id,
+        )
+        await self._count_examples(row, closes)
+        return row
+
+    async def example_current(self, thread: ThreadRow) -> bool:
+        """Whether the example `thread` still says what the latest text gives (`is_current`;
+        its quote is in the document or a ratified ancestor). When False, the owner can only
+        reject it (`OUT_OF_DATE`). Raises `ValueError` for a thread that is no example."""
+        if (example := Example.of(thread)) is None:
+            raise ValueError(f"thread {thread.id} is no example")
+        doc = await self.document(thread.document_id)
+        latest = await self._store.latest_revision(doc.id)
+        assert latest is not None  # an example is raised on a revision
+        stored = StoredContent.model_validate(latest.content)
+        texts = [
+            text
+            for content in (stored, *(await self.ancestors_of(doc)).values())
+            for text in quotable_texts(self._declaration, content)
+        ]
+        return is_current(example, stored, texts, self._declaration.normalization)
+
+    async def _count_examples(self, row: RevisionRow, closes: Sequence[ThreadClose]) -> None:
+        """Count each example that the saved revision `row` closed, one of `closes`: one that
+        was settled meanwhile is counted by that act."""
+        ours = {c.thread_id for c in closes}
+        if not ours:
+            return
+        for t in await self._store.threads(row.document_id):
+            if t.id in ours and t.class_ == EXAMPLE_CLASS and t.decided_on_revision == row.id:
+                example_counted(RESULT_OF_STATE[t.state])
 
     async def _keep_calls(
         self, thread: ThreadRow, actor: Actor, selected: Collection[int] | None = None
@@ -2742,7 +2839,7 @@ class AuthoringService(DocumentReads, RunRecords):
         recorded lowering that takes it out of the ratification gate (`ValueError` when the
         reason is blank). A blocking deferral requests a review like a rejection (reason
         'deferral'; DEC-0019), and a reopened item cannot be deferred again. A blocking item
-        of a low-level TDD, or one a child raised on an ancestor, is not deferred
+        of a low-level TDD, one a child raised on an ancestor, or an example is not deferred
         (`can_defer`): it is answered or rejected."""
         await self._settle(thread_id, "deferred", reason, actor)
 
@@ -2809,10 +2906,15 @@ class AuthoringService(DocumentReads, RunRecords):
             raise ValueError("A reopened item can only be accepted or overruled")
         routed = thread.origin_document_id is not None
         if state == "deferred" and not can_defer(
-            (await self.document(thread.document_id)).doc_type, thread.severity, routed=routed
+            (await self.document(thread.document_id)).doc_type,
+            thread.severity,
+            routed=routed,
+            class_=thread.class_,
         ):
             raise ValueError(
-                "A blocking item from another document is answered or rejected, not deferred"
+                "An example is confirmed, changed or rejected, not deferred"
+                if thread.class_ == EXAMPLE_CLASS
+                else "A blocking item from another document is answered or rejected, not deferred"
                 if routed
                 else "A blocking item of a low-level TDD is answered or rejected, not deferred"
             )
@@ -2824,13 +2926,17 @@ class AuthoringService(DocumentReads, RunRecords):
         # from which ratings gate (the declaration's ratification effects).
         # A review of the home reads only it and the documents above it, so it would judge a
         # rejected finding of the review of all plans without the other components (MERIDIAN-132).
-        final = state == "rejected" and from_system_review(thread)
+        # Nor does a review judge why the owner rejects an example (MERIDIAN-295).
+        example = thread.class_ == EXAMPLE_CLASS
+        final = state == "rejected" and (from_system_review(thread) or example)
         if thread.severity == "blocking" and latest is not None and not final:
             reason_ = "rejection" if state == "rejected" else "deferral"
             review = NewReviewRequest(uuid4(), thread.document_id, latest.id, reason_, thread.id)
         await self._store.set_thread_state(
             thread_id, state, reason, latest.id if latest is not None else None, review, also
         )
+        if example:
+            example_counted(RESULT_OF_STATE[state])
 
     async def _open_thread(self, thread_id: UUID, actor: Actor, act: str) -> ThreadRow:
         require_human(actor, act)
@@ -2971,10 +3077,15 @@ class AuthoringService(DocumentReads, RunRecords):
         return closes, reanchors
 
 
-def can_defer(doc_type: str, severity: str | None, *, routed: bool = False) -> bool:
-    """False for a blocking item of a low-level TDD (its plan needs the answer) and for a
-    blocking item that a child raised on an ancestor (`routed`; design-evidence §2.1)."""
-    return not (severity == "blocking" and (routed or doc_type == "low-level-tdd"))
+def can_defer(
+    doc_type: str, severity: str | None, *, routed: bool = False, class_: str | None = None
+) -> bool:
+    """False for a blocking item of a low-level TDD (its plan needs the answer), for a
+    blocking item that a child raised on an ancestor (`routed`; design-evidence §2.1), and for
+    an example (`class_`)."""
+    return class_ != EXAMPLE_CLASS and not (
+        severity == "blocking" and (routed or doc_type == "low-level-tdd")
+    )
 
 
 def _item_at(content: StoredContent, block_id: str) -> tuple[str | None, str]:
@@ -3106,9 +3217,9 @@ def _answered_closes(
 ) -> tuple[list[ThreadClose], list[DocFinding]]:
     """Each answered item closed `answered` on `latest` with its quote as the reason, and a
     finding ("answered 2: ...") for each that is skipped: an unknown item, a comment, the
-    list "The agent's calls" (`CALLS_CLASS`: only the owner closes it), an item that is not
-    open (or is closed twice), a quote not in the normalized text of a narrative block or an
-    item's field of `stored`."""
+    list "The agent's calls" (`CALLS_CLASS`) or an example (`EXAMPLE_CLASS`; only the owner
+    closes these two), an item that is not open (or is closed twice), a quote not in the
+    normalized text of a narrative block or an item's field of `stored`."""
     texts = quotable_texts(decl, stored)
     closes: list[ThreadClose] = []
     problems: list[DocFinding] = []
@@ -3128,6 +3239,10 @@ def _answered_closes(
                     where,
                     "only the owner closes The agent's calls, with Accept",
                 )
+            )
+        elif thread.class_ == EXAMPLE_CLASS:
+            problems.append(
+                agent_finding("review-target-illegal", where, "only the owner answers an example")
             )
         elif thread.state != "open" or any(c.thread_id == thread.id for c in closes):
             problems.append(
@@ -3155,13 +3270,6 @@ def _text_problem(text: str) -> tuple[str, str] | None:
     if CONTROL_CHARS.search(text):
         return "door-control", "contains a control character (only tab and newline)"
     return None
-
-
-def quoted(quote: str, texts: Sequence[str], rules: Normalization) -> bool:
-    """Whether `quote`, `folded`, occurs in one of the normalized `texts`, backticks not
-    counted."""
-    normalized = folded(quote, rules)
-    return bool(normalized) and any(normalized in text.replace("`", "") for text in texts)
 
 
 def _forgery(text: str, *, owns_first_line: bool) -> str | None:

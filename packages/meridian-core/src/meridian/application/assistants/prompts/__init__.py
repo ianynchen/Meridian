@@ -307,6 +307,12 @@ def complete_system(ratings: str) -> str:
     return Template(_text("complete-system.md")).substitute(ratings=ratings)
 
 
+def examples_system() -> str:
+    """The examples verb's system prompt: how to find a surprising case, its four conditions,
+    the output, one good example and the cases that must not be given (MERIDIAN-295)."""
+    return _text("examples-system.md")
+
+
 def lookup_system() -> str:
     """The lookup verb's system prompt: the shared rules and one section for each mode (see
     `lookups.lookup_system`)."""
@@ -475,6 +481,24 @@ def complete_repair_prompt(problems: str) -> str:
     """A completeness session's repair turn: the reason its last turn had no usable output, or
     the gaps that failed an item check, one line each (completeness-pass §3.4)."""
     return Template(_text("complete-repair.md")).substitute(problems=problems)
+
+
+def examples_prompt(
+    document: str, parents: str, requirements: str, items: str, earlier: str
+) -> str:
+    """The first prompt of a session that finds surprising examples (MERIDIAN-295): the whole FRD
+    (`document`, markdown), its ancestors in outline (`parents`, markdown), the ids to examine
+    (`requirements`), the review's new `items` and the `earlier` examples with their states and
+    reasons (each JSON), verbatim."""
+    return Template(_text("examples.md")).substitute(
+        document=document, parents=parents, requirements=requirements, items=items, earlier=earlier
+    )
+
+
+def examples_repair_prompt(problems: str) -> str:
+    """The repair turn of an examples session: the reason its last turn had no usable output, or
+    the examples that failed a check, one line for each problem."""
+    return Template(_text("examples-repair.md")).substitute(problems=problems)
 
 
 def executor_system() -> str:

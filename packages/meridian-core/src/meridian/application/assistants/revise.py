@@ -16,7 +16,12 @@ from collections.abc import (
 from dataclasses import replace
 from uuid import UUID
 
-from meridian.application.assistants.actions.base import Answer, ComponentRepos, RunContext
+from meridian.application.assistants.actions.base import (
+    Answer,
+    ComponentRepos,
+    RunContext,
+    Suggestion,
+)
 from meridian.application.assistants.actions.content import (
     DESCRIBE_SECTION,
     content_after,
@@ -58,6 +63,7 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.authoring.content import op_anchor
+from meridian.application.authoring.examples import Example
 from meridian.application.authoring.render import quotable_texts
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.decisions.for_run import RunDecisions
@@ -230,6 +236,39 @@ _FIX_ONE = _FIX_ITEM.model_copy(
 )
 
 
+#: The finding of a changed example with no criterion for its case (MERIDIAN-295).
+_NO_CRITERION = DocFinding(
+    code="example-no-criterion",
+    section="acceptance-criteria",
+    item=None,
+    field=None,
+    message="The answer changes the rule, and no acceptance criterion has the case with its new"
+    " result. Add it, or change the one that has it.",
+)
+
+
+def _example_uncovered(thread: ThreadRow, suggestions: Sequence[Suggestion]) -> list[DocFinding]:
+    """An `example-no-criterion` finding when the answered item `thread` is an example and one
+    of `suggestions` neither writes an acceptance criterion of its requirement nor deletes the
+    requirement. Each one is checked alone: to accept any of them closes the example."""
+    example = Example.of(thread)
+    if example is None:
+        return []
+
+    def covers(change: Mapping[str, object]) -> bool:
+        if change.get("action") == "delete":
+            return change.get("block_id") == thread.block_id
+        return (
+            change.get("section") == "acceptance-criteria"
+            and isinstance(item := change.get("item"), Mapping)
+            and item.get("requirement") == example.requirement
+        )
+
+    if all(any(map(covers, changes)) for _, changes in suggestions):
+        return []
+    return [_NO_CRITERION]
+
+
 def _stored_evidence(content: StoredContent) -> dict[str, set[str]]:
     """The evidence cites of each block of `content`, by block id: a cite that a change keeps
     is not checked again (design-evidence §1.4)."""
@@ -336,7 +375,8 @@ class _ReviseRuns:
 
         An answer run (`run.item_id`) sees a slice (`_answer_prompt`) and has `read_items`
         (`items`, or the one in `sources`); a replace or delete of a block it has not seen in
-        full goes back as `answer-unseen`.
+        full goes back as `answer-unseen`, and a suggestion on an example with no criterion of
+        its requirement as `example-no-criterion` (not when it deletes the requirement).
 
         A fix run (`fix`, the stale blocks of consistency run `pass_run`) may only replace a
         block of `fix` (else `consistency-outside`), makes one suggestion (else
@@ -432,11 +472,10 @@ class _ReviseRuns:
             # Final review I1: every stage's findings go back in one repair turn.
             found: list[DocFinding] = []
             if run.item_id is not None:
-                found += _unseen(
-                    [change for _, changes in answer.suggestions for change in changes],
-                    full | (set() if reads is None else reads.seen),
-                    item_ids,
-                )
+                changes = [change for _, changes in answer.suggestions for change in changes]
+                found += _unseen(changes, full | (set() if reads is None else reads.seen), item_ids)
+                answered = next(t for t in ctx.threads if t.id == run.item_id)
+                found += _example_uncovered(answered, answer.suggestions)
             found += await action.check(ctx, answer)
             if coherence and ctx.decision_group is None:
                 found += await self._check_coherence(ctx, answer)

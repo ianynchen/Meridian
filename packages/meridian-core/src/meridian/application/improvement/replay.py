@@ -102,6 +102,7 @@ class ReviewReplay:
             rating_pass=False,
             explain_pass=False,
             completeness_pass=False,
+            examples_pass=False,
             owner_brief_pass=False,
             appraisal=False,
         )

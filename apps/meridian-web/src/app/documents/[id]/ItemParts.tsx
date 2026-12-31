@@ -12,6 +12,8 @@ import {
 } from "../../../lib/items";
 // Relative: the node tests (vitest) do not resolve the `@/` alias.
 import { questionParts } from "../../../lib/whatNeedsYou";
+import { ChoiceFields } from "./ChoiceFields";
+import { ExampleItem } from "./ExampleItem";
 
 type Item = components["schemas"]["ItemOut"];
 type Explanation = components["schemas"]["ExplanationOut"];
@@ -64,15 +66,12 @@ export function ExplanationParts({
  * One Send button: it saves the reply and, with the check box on (the default), starts the
  * agent's run that suggests the edit from it. */
 export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
-  const [{ picked, other, text }, choose] = useReducer(
-    choiceReducer,
-    CHOICE_START,
-  );
+  const [choice, choose] = useReducer(choiceReducer, CHOICE_START);
+  const { picked, other, text } = choice;
   const [suggest, setSuggest] = useState(true);
   // The answers that the item offers (the explain session lists them), as radio buttons.
   // Code decides the form: check boxes only for the list "The agent's calls", where the
-  // owner can name more than one. The last choice is "Other:" with a text box, which is
-  // enabled only while "Other:" is selected (owner, 2026-12-01).
+  // owner can name more than one.
   const multiple = item.item_class === "agent-calls";
   // The calls of a plan's list: one check box each; the owner keeps the selected ones.
   const calls = multiple ? callChoices(item.text) : [];
@@ -111,57 +110,14 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
       {!item.reopened && (
         <>
           {choices.length > 0 ? (
-            <fieldset className="choices">
-              <legend>{multiple ? "Choose one or more" : "Choose one"}</legend>
-              {multiple && (
-                <p>
-                  <button
-                    type="button"
-                    onClick={() => choose({ type: "all", choices })}
-                  >
-                    Select all
-                  </button>{" "}
-                  <button
-                    type="button"
-                    onClick={() => choose({ type: "clear" })}
-                  >
-                    Clear
-                  </button>
-                </p>
-              )}
-              {choices.map((choice) => (
-                <label key={choice}>
-                  <input
-                    type={multiple ? "checkbox" : "radio"}
-                    name={group}
-                    checked={picked.includes(choice)}
-                    onChange={() => choose({ type: "pick", choice, multiple })}
-                  />{" "}
-                  {choice}
-                </label>
-              ))}
-              <label>
-                <input
-                  type={multiple ? "checkbox" : "radio"}
-                  name={group}
-                  checked={other}
-                  onChange={(e) =>
-                    // no focus jump: the arrow keys also select a radio button
-                    choose({ type: "other", on: e.target.checked, multiple })
-                  }
-                />{" "}
-                Other:
-              </label>
-              <textarea
-                aria-label="Other"
-                disabled={!other}
-                value={text}
-                onChange={(e) =>
-                  choose({ type: "text", text: e.target.value, free: false })
-                }
-                rows={3}
-              />
-            </fieldset>
+            <ChoiceFields
+              legend={multiple ? "Choose one or more" : "Choose one"}
+              choices={choices}
+              multiple={multiple}
+              group={group}
+              state={choice}
+              choose={choose}
+            />
           ) : (
             <label>
               Reply
@@ -321,8 +277,13 @@ export function ItemText({
 export function WaitingFold({
   line,
   openAtStart = false,
+  onAnswered,
   ...actions
-}: Actions & { line: string; openAtStart?: boolean }) {
+}: Actions & {
+  line: string;
+  openAtStart?: boolean;
+  onAnswered: (itemId: string) => void;
+}) {
   const { item } = actions;
   const [open, setOpen] = useState(openAtStart);
   return (
@@ -330,10 +291,16 @@ export function WaitingFold({
       <summary>
         {item.severity ?? item.kind}: {line}
       </summary>
-      <ItemText item={item} />
-      <div>
-        <ReplyAccept {...actions} />
-      </div>
+      {item.example ? (
+        <ExampleItem {...actions} onAnswered={onAnswered} />
+      ) : (
+        <>
+          <ItemText item={item} />
+          <div>
+            <ReplyAccept {...actions} />
+          </div>
+        </>
+      )}
       {item.explanation && (
         <details>
           <summary>Explanation</summary>

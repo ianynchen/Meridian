@@ -6,7 +6,7 @@ raise is mapped to a status by `install_error_handlers`.
 
 import logging
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -40,6 +40,7 @@ from meridian.adapters.api.schemas import (
     DocumentSummary,
     ErrorOut,
     EvidenceSummaryOut,
+    ExampleOut,
     GateOut,
     IntegrationOut,
     IntegrationPlanOut,
@@ -116,6 +117,7 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.authoring.content import gating_ratings, open_items
+from meridian.application.authoring.examples import Example
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.discard import Discarder
@@ -264,6 +266,16 @@ def _explain_pending(run: RunRow, key: str = "explain") -> bool:
     )
 
 
+def _examples_failed(runs: Sequence[RunRow]) -> str | None:
+    """Why the newest review that succeeded has no examples (MERIDIAN-295); None: its session
+    did not fail, or there was none. `runs`: newest first."""
+    last = next((r for r in runs if r.is_a("review") and r.state == "succeeded"), None)
+    examples = None if last is None else (last.usage or {}).get("examples")
+    if not isinstance(examples, dict) or examples.get("state") != "failed":
+        return None
+    return str(examples.get("reason"))
+
+
 @dataclass(frozen=True)
 class _ComponentView:
     """The documents of a TDD's components: its content, the names of its components, the
@@ -296,7 +308,10 @@ def _item_out(
     owner_replied: bool = False,
     reply_authors: list[str] | None = None,
     gating: frozenset[str] = frozenset(),
+    current: Collection[UUID] = (),
 ) -> ItemOut:
+    """`current`: the ids of the open examples that are not out of date."""
+    example = Example.of(thread)
     return ItemOut(
         id=thread.id,
         kind=thread.kind,
@@ -309,7 +324,10 @@ def _item_out(
         reason=thread.state_reason,
         reopened=thread.reopened_at is not None,
         can_defer=can_defer(
-            doc_type, thread.severity, routed=thread.origin_document_id is not None
+            doc_type,
+            thread.severity,
+            routed=thread.origin_document_id is not None,
+            class_=thread.class_,
         ),
         replies=replies,
         owner_replied=owner_replied,
@@ -321,6 +339,9 @@ def _item_out(
         raised_by=by
         if isinstance(by := (thread.anchor_meta or {}).get("raised_by"), str)
         else None,
+        example=None
+        if example is None
+        else ExampleOut.model_validate({**example.as_json(), "current": thread.id in current}),
     )
 
 
@@ -1181,6 +1202,12 @@ def documents_router(deps: AppDeps) -> APIRouter:
             if child_type is None or c.doc_type == child_type.id
         ]
         threads = await service.threads(document_id)
+        # only an open example can still be answered; the reads of the text are cached
+        current = {
+            t.id
+            for t in threads
+            if t.example is not None and t.state == "open" and await service.example_current(t)
+        }
         # A routed item comes from a descendant: a child, or deeper (research.md §18).
         origins = {c.id: c.title for c in children}
         for t in threads:
@@ -1288,6 +1315,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     t.id in by_owner,
                     authors.get(t.id, []),
                     gating,
+                    current,
                 )
                 # Open items first; then by section, in the declaration's order (a block
                 # that is gone last); then by rating, in the declaration's order.
@@ -1372,6 +1400,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             if deps.coordinator.runner.research_skip != "assisted"
             or (check := await service.research.research_check(document_id)) is None
             else ResearchCheckOut.model_validate(check, from_attributes=True),
+            examples_failed=_examples_failed(runs),
             needs=await plan_needs(doc) if doc.doc_type == "plan" else None,
             integration=None
             if (iwo := integration_work_order_section(doc_type)) is None or doc.parent_id is None

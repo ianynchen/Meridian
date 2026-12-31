@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  answeredNote,
   citedParentDecisions,
   clarificationDecisions,
   coverageGroups,
   type Decision,
   decidedDecisions,
   decisionOrigins,
+  examplesNote,
   firstSentence,
   firstToAnswer,
   questionParts,
@@ -260,6 +262,54 @@ describe("waitingLine", () => {
     expect(waitingLine({ ...base, explanation: null })).toBe(
       "[failure] Note one.",
     );
+  });
+
+  it("shows an example as its case and its result", () => {
+    const example = {
+      requirement: "REQ-LIB-007",
+      when: "the reader returns it on Tuesday at 00:01",
+      // biome-ignore lint/suspicious/noThenProperty: a part of the example, as the API names it
+      then: "the fee is one full day",
+    };
+    expect(waitingLine(item({ text: "The note.", example }))).toBe(
+      "Example: the reader returns it on Tuesday at 00:01 → the fee is one full day",
+    );
+  });
+});
+
+describe("answeredNote", () => {
+  // biome-ignore lint/suspicious/noThenProperty: a part of the example, as the API names it
+  const example = { requirement: "REQ-LIB-007", when: "w", then: "t" };
+  const closed = item({
+    id: "a",
+    state: "accepted",
+    reason: "Confirmed: added as AC-LIB-007.3",
+    example,
+  });
+  it("says what became of the example that the owner answered", () => {
+    expect(answeredNote([item({ id: "b" }), closed], "a")).toBe(
+      "Example REQ-LIB-007: accepted — Confirmed: added as AC-LIB-007.3",
+    );
+  });
+  it("is null before an answer, and until the page has read the new state", () => {
+    expect(answeredNote([closed], null)).toBeNull();
+    expect(
+      answeredNote([{ ...closed, state: "open", reason: null }], "a"),
+    ).toBeNull();
+  });
+});
+
+describe("examplesNote", () => {
+  it("says why the last review made no examples, and what to do", () => {
+    expect(examplesNote("TimeoutError: 300 seconds are over.")).toBe(
+      "The examples were not made: TimeoutError: 300 seconds are over. Press Review to try again.",
+    );
+    expect(examplesNote("no output")).toBe(
+      "The examples were not made: no output. Press Review to try again.",
+    );
+  });
+  it("is null when they were made", () => {
+    expect(examplesNote(null)).toBeNull();
   });
 });
 

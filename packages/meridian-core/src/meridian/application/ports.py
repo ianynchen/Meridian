@@ -237,6 +237,7 @@ class NewThread:
     anchor_meta: Json = None
     origin_document_id: UUID | None = None  # the descendant that raised it on this ancestor
     session_id: str | None = None  # the agent session that wrote it; None: code or a person
+    example: Json = None  # the parts of a surprising example (MERIDIAN-295)
 
 
 @dataclass(frozen=True)
@@ -260,6 +261,7 @@ class ThreadRow:
     origin_document_id: UUID | None = None  # the descendant that raised it (design-evidence §2)
     explanation: Json | None = None  # the explain session's four parts (readable-items §3.5)
     session_id: str | None = None  # the agent session that wrote it; None: code or a person
+    example: Json | None = None  # the parts of a surprising example (MERIDIAN-295)
 
 
 @dataclass(frozen=True)
@@ -1185,6 +1187,8 @@ class DocumentStore(Protocol):
         saved_proposal_id: UUID | None,
         thread_closes: Sequence[ThreadClose],
         thread_reanchors: Sequence[ThreadReanchor] = (),
+        *,
+        required_open: UUID | None = None,
     ) -> RevisionRow:
         """Moves `thread_reanchors` (each with its note), then applies `thread_closes`,
         with the revision and the 'save' review request `revision.review_request_id`
@@ -1194,7 +1198,10 @@ class DocumentStore(Protocol):
         lock, checked under the document lock so it is never raced),
         `DocumentNotFound`, `RunInProgress` while a run works on the document, and
         `ThreadNotFound` for an unknown thread close. A thread
-        settled since the closes were computed keeps its settlement (it is skipped)."""
+        settled since the closes were computed keeps its settlement (it is skipped).
+        `required_open`: the example that this save is the answer to. When it is not open under
+        the document lock, or a suggestion of an answer run on it waits, `ValueError` before all
+        other checks of the save, and nothing is written."""
         ...
 
     async def attach_revision(

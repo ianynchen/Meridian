@@ -181,6 +181,10 @@ const VERB_INFO: Record<string, Info> = {
   },
   rate: { name: "Rate", help: "Rates the findings of a review again." },
   complete: { name: "Complete", help: "Finds gaps in a low-level TDD." },
+  examples: {
+    name: "Examples",
+    help: "Finds cases where the clear text of an FRD gives a result that can surprise you.",
+  },
   appraise: {
     name: "Appraise",
     help: "Judges what each item of a review round was worth, and what the review did not ask.",

@@ -40,6 +40,7 @@ const PASSES: [keyof Switches, string][] = [
   ["rating_pass", "Rating"],
   ["explain_pass", "Explain"],
   ["completeness_pass", "Completeness"],
+  ["examples_pass", "Examples"],
   ["owner_brief_pass", "Owner brief"],
   ["appraisal", "Appraisal"],
 ];

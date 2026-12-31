@@ -28,8 +28,7 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
-from meridian.application.authoring.render import folded
-from meridian.application.authoring.service import quoted
+from meridian.application.authoring.render import folded, quoted
 from meridian.application.docmodel import review_criteria_part
 from meridian.application.docmodel.evidence import without_markers
 from meridian.application.ports import (

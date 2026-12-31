@@ -501,7 +501,7 @@ does. One table for a type sets the profile and the limits of all its verbs:
 | `drafter` | `draft`, `extract`, `detail` |
 | `designer` | `options`, `design`, `design-details`, `low-level-design`, `plan` |
 | `editor` | `revise`, `plan-fix`, `improve` |
-| `reviewer` | `review`, `builder`, `executor`, `consistency`, `rate`, `complete`, `appraise`, `match-defects` |
+| `reviewer` | `review`, `builder`, `executor`, `consistency`, `rate`, `complete`, `examples`, `appraise`, `match-defects` |
 | `recorder` | `decisions`, `explain`, `owner_brief`, `pin-propose` |
 | `researcher` | `describe`, `lookup`, `research`, `research-skip`, `check-propose` |
 
@@ -520,7 +520,7 @@ entry wins over its type: the profile of a verb is its entry in `[agents.verbs]`
 profile of its type, else `default`. A limit is used in this order: the verb table, the type
 table, `[agents]`, the shipped default. Example: with the tables above,
 `[agents.verbs]` `builder = "sonnet"` keeps the builder pass on Sonnet, and its time cap is
-still 900. The session verbs (`rate`, `explain`, `complete`, `owner_brief`, `appraise`, `match-defects`, `improve`, and `executor`: the
+still 900. The session verbs (`rate`, `explain`, `complete`, `examples`, `owner_brief`, `appraise`, `match-defects`, `improve`, and `executor`: the
 sessions of the builder run on a plan) take the profile and the limits of their type; they
 have no table of their own. One limit in a type table gives all verbs of the type the same value.
 Example: `tool_calls = 100` in `[agents.types.designer]` lowers `design` from its shipped 150
@@ -558,12 +558,12 @@ start.
 - `[agents]` or a profile has a key that Meridian does not know (a wrong spelling, for
   example `efort` or `explain_pas`);
 - `[agents.verbs.rate]`, `[agents.verbs.explain]`, `[agents.verbs.complete]`,
-  `[agents.verbs.owner_brief]`, `[agents.verbs.appraise]`, `[agents.verbs.match-defects]` or
-  `[agents.verbs.improve]` is a table: `rate`, `explain`, `complete`, `owner_brief`, `appraise`,
+  `[agents.verbs.examples]`, `[agents.verbs.owner_brief]`, `[agents.verbs.appraise]`, `[agents.verbs.match-defects]` or
+  `[agents.verbs.improve]` is a table: `rate`, `explain`, `complete`, `examples`, `owner_brief`, `appraise`,
   `match-defects` and `improve` take a profile name only;
 - `[agents] web_lookups`, `[agents] delete_transcripts`, `[agents] consistency_pass`,
   `[agents] rating_pass`, `[agents] explain_pass`, `[agents] completeness_pass`,
-  `[agents] owner_brief_pass` or `[agents] appraisal` is not `true` or `false`;
+  `[agents] examples_pass`, `[agents] owner_brief_pass` or `[agents] appraisal` is not `true` or `false`;
 - a limit key (`time_cap_seconds`, `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars`) is
   not a positive integer or `"none"`, or a verb table has a key that is not a limit key or `profile`.
 
@@ -951,6 +951,55 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   difference between two PRD revisions. The first is the one the FRD's last ratification
   pins (before any FRD ratification: the one the extraction read). The second is the PRD's
   latest ratified revision. The agent raises findings on the features that this affects.
+
+### Surprising examples (MERIDIAN-295)
+
+After you pull this change, restart `meridian serve`. The start applies migration 0061. The design is in
+`docs/components/surprising-examples.md`.
+
+A review of an FRD can show at most five examples: cases where the clear text gives a result that can surprise you. Each one is a
+blocking item, so **Ratify** waits until you answer it. They come with the findings of the review, in "Waiting on you" and in the
+Items list.
+
+**What you see.**
+
+```
+Example · REQ-LIB-007
+"The system charges a fee for each calendar day that a book is late."
+  Given  a book that is due on Monday
+  When   the reader returns it on Tuesday at 00:01
+  Then   the fee is one full day
+Why look at it: one minute costs the same as a full day.
+Is this what you want?
+```
+
+**The three answers.** What each one does in the store is in `docs/components/surprising-examples.md`, "The answers".
+
+- **Correct.** The case becomes an acceptance criterion of the requirement. This asks for a review: press **Review** before you ratify.
+- **Change it.** Choose the proposed rule or write another one, then press **Change it**. The agent suggests the edit, with the new
+  result as a criterion, or removes the requirement. **Accept** closes the example. **Reject** leaves it open. When your answer is
+  not clear, or is in conflict with the PRD, the agent raises a finding and no suggestion: answer the example again. While the
+  suggestion waits, **Correct** is refused: "Accept or reject the waiting suggestion for this example first."
+- **Not useful.** Write a reason first. The FRD does not change, and no review judges the reason. Use it for a wrong or silly example.
+
+After **Correct** or **Not useful**, "Waiting on you" shows the result, for example "Example REQ-LIB-007: accepted — Confirmed:
+added as AC-LIB-007.3", and the example stays in the Items list until you load the page again. After that, a closed example is
+hidden, as each closed item. A link to the item still shows it.
+
+**Out of date.** You see "The text changed after this example. Press Review." **Correct** and **Change it** are off; **Not useful**
+stays on. Example: you accept a fix that adds a grace period to the same requirement. Press **Review**. When an example is out of
+date, and which requirements get new examples: `docs/components/surprising-examples.md`, "The session" and "The answers".
+
+**The switch.** **Examples** on the Settings page, `[agents] examples_pass`, on by default. `[agents.verbs] examples` names the
+profile of the session; without it, the profile of the type `reviewer`. The replays of "Evolve" and the evaluations never make
+examples.
+
+**A failed session.** The review still succeeds. The page says "The examples were not made: <reason>. Press Review to try again."
+You can ratify the FRD with no examples. The next review examines the same requirements. The run's `usage["examples"]` gives the
+number of requirements and of examples, the dropped ones with the reason, the tokens and the state.
+
+**How to read the panel** "Surprising examples" on the dashboard (`raised`, `correct`, `changed`, `not_useful`, `withdrawn`): many
+`changed` means that the examples find real problems. Almost only `correct` means dull examples. No code acts on it.
 
 ### Starting the TDD (TDD slice 1)
 
@@ -3668,6 +3717,7 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `meridian.earlier_tests` | What did the checks of the tests of earlier scenarios find? Each check counts each test again: one changed test in three checks counts 3 times | `meridian.result` (`held`, `fails`, `proves`, `other_rule`, `no_test`; `no_answer`: the check failed) |
 | `meridian.start_checks` | How many start checks are green and how many are red? | `meridian.result` (`passed`, `red`) |
 | `meridian.start_checks.duration` | How long does a start check take? | None |
+| `meridian.examples` | What became of the surprising examples of the FRD reviews? | `meridian.result` (`raised`, `correct`, `changed`, `not_useful`, `withdrawn`) |
 | `meridian.prompt.info` (always 1) | Which version of each prompt is in use? | `gen_ai.prompt.name` (the file without `.md`), `meridian.prompt.version`, `meridian.prompt.hash` |
 | `system.cpu.utilization` | Is the processor of the machine at its limit? | `state`: `idle`, `user`, `system`; `cpu`: the number of the core |
 | `system.memory.usage` (bytes), `system.memory.utilization` (a part of 1) | Is the memory of the machine at its limit? | `state`: `used`, `free` |
@@ -4017,6 +4067,9 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   A work order that raises a limit from $500 to $1000 stops with one question, and one that only renames the function opens its pull request.
   Three more cases use only the judge. It needs `srt`, `gitleaks`, `semgrep`, `uv` and the network (PyPI). Each test stops after 3600 seconds.
   Add `-s` to read the sessions and the `note` of the judge.
+- `test_examples_live.py` proves the surprising examples with a real agent (Opus, or `MERIDIAN_LIVE_MODEL`): a review of an FRD
+  with one rule that can surprise gives an example on it, and "Correct" stores it. It needs only `MERIDIAN_TEST_DSN` and takes about
+  1 minute. Add `-s` and read the examples: a test cannot say if they surprise.
 - `test_start_check_live.py` starts a small HTTP app as a start check does, in `srt`, without Docker and with Compose: green, 404, a
   container that stops, a port that is in use, the switch off. After each check nothing is left (`MERIDIAN_RUN_SANDBOX_LIVE=1`, no model,
   30 seconds). With `MERIDIAN_RUN_AGENT_LIVE=1` an agent makes a proposal for three small repos, and Meridian runs

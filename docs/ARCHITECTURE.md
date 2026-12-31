@@ -529,6 +529,8 @@ local path.
   `domain_proposal_decision` joins a proposal to the Binnacle decisions that asked for it; no
   foreign key reaches Binnacle. `application/domains` owns the rules (see
   `docs/components/domains.md`); the domain itself lives in Binnacle's registry, not here.
+- Surprising examples (migration `0061-examples`, MERIDIAN-295). `thread.example` (jsonb, nullable) holds the parts of an
+  example item and the hashes of what it read; NULL for each other item.
 - Session history (migration `0054-agent-session`, MERIDIAN-242). `agent_session` has one row for each
   opening of an agent session: `session_id` (not unique, a coding session opens again for a fix
   round), `run_kind` (`document` or `development`) with `run_id` (no foreign key: two tables; both
@@ -582,6 +584,11 @@ save runs the save-level checks only; completeness is checked at Ratify.) Thread
    missing, each landing as a `finding` thread anchored to a block.
 3. **human ratification** — refused while any open finding was raised against
    this transition; records actor and hash; appends to `outbox`.
+
+**Surprising examples** (MERIDIAN-295). A review of an FRD opens one more session after its output passes the checks
+(`assistants/examples.py`). It gives at most five cases where clear text gives a result that can surprise. Each is stored with the
+review, in its transaction, as a blocking item of the class `example`, so the gate refuses Ratify until the owner answers it. The
+rules are pure functions in `authoring/examples.py`. See `docs/components/surprising-examples.md`.
 
 ### 5.2a Feature extraction (FR-1.14)
 

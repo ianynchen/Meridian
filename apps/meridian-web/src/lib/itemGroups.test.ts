@@ -19,6 +19,7 @@ function item(over: Partial<ItemOut> = {}): ItemOut {
     can_defer: false,
     created_at: "2026-11-30T00:00:00Z",
     explanation: null,
+    example: null,
     gates: false,
     origin: null,
     owner_replied: false,
@@ -57,10 +58,27 @@ describe("openItemGroups", () => {
         item({ id: "2", section: "nfrs", state: "answered" }),
         item({ id: "3", section: "nfrs", state: "accepted" }),
       ],
-      "2",
+      ["2"],
     );
     expect(groups.map(([s, xs]) => [s, xs.map((x) => x.id)])).toEqual([
       ["goals", ["1"]],
+      ["nfrs", ["2"]],
+    ]);
+  });
+
+  // The API gives the closed items after all the open ones.
+  it("puts a closed item in the group of its section, not in a second one", () => {
+    const groups = openItemGroups(
+      [
+        item({ id: "1", section: "goals" }),
+        item({ id: "2", section: "nfrs" }),
+        item({ id: "3", section: "goals", state: "accepted" }),
+        item({ id: "4", section: "goals", state: "rejected" }),
+      ],
+      ["3", "4"],
+    );
+    expect(groups.map(([s, xs]) => [s, xs.map((x) => x.id)])).toEqual([
+      ["goals", ["1", "3", "4"]],
       ["nfrs", ["2"]],
     ]);
   });

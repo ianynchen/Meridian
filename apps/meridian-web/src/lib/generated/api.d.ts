@@ -2697,6 +2697,8 @@ export interface components {
             describable: boolean;
             document: components["schemas"]["DocumentOut"];
             evidence_summary: components["schemas"]["EvidenceSummaryOut"] | null;
+            /** Examples Failed */
+            examples_failed: string | null;
             gate: components["schemas"]["GateOut"];
             integration: components["schemas"]["IntegrationOut"] | null;
             /** Item Places */
@@ -2851,6 +2853,28 @@ export interface components {
             sources: number;
             /** Verified */
             verified: number;
+        };
+        /**
+         * ExampleOut
+         * @description The parts of a surprising example of an FRD (MERIDIAN-295).
+         */
+        ExampleOut: {
+            /** Current */
+            current: boolean;
+            /** Given */
+            given: string;
+            /** Proposal */
+            proposal: string;
+            /** Quote */
+            quote: string;
+            /** Requirement */
+            requirement: string;
+            /** Then */
+            then: string;
+            /** When */
+            when: string;
+            /** Why */
+            why: string;
         };
         /**
          * ExplanationOut
@@ -3088,6 +3112,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            example: components["schemas"]["ExampleOut"] | null;
             explanation: components["schemas"]["ExplanationOut"] | null;
             /** Gates */
             gates: boolean;
@@ -4815,6 +4840,8 @@ export interface components {
             consistency_pass: boolean;
             /** Delete Transcripts */
             delete_transcripts: boolean;
+            /** Examples Pass */
+            examples_pass: boolean;
             /** Explain Pass */
             explain_pass: boolean;
             /** Improve After */
