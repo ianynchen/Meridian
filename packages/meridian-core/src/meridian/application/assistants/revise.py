@@ -16,7 +16,12 @@ from collections.abc import (
 from dataclasses import replace
 from uuid import UUID
 
-from meridian.application.assistants.actions.base import Answer, ComponentRepos, RunContext
+from meridian.application.assistants.actions.base import (
+    Answer,
+    ComponentRepos,
+    RunContext,
+    Suggestion,
+)
 from meridian.application.assistants.actions.content import (
     DESCRIBE_SECTION,
     content_after,
@@ -242,23 +247,24 @@ _NO_CRITERION = DocFinding(
 )
 
 
-def _example_uncovered(
-    thread: ThreadRow, changes: Sequence[Mapping[str, object]]
-) -> list[DocFinding]:
-    """An `example-no-criterion` finding when the answered item `thread` is an example and
-    `changes`, not empty, write no acceptance criterion of its requirement."""
+def _example_uncovered(thread: ThreadRow, suggestions: Sequence[Suggestion]) -> list[DocFinding]:
+    """An `example-no-criterion` finding when the answered item `thread` is an example and one
+    of `suggestions` neither writes an acceptance criterion of its requirement nor deletes the
+    requirement. Each one is checked alone: to accept any of them closes the example."""
     example = Example.of(thread)
-    if (
-        example is None
-        or not changes
-        or any(
+    if example is None:
+        return []
+
+    def covers(change: Mapping[str, object]) -> bool:
+        if change.get("action") == "delete":
+            return change.get("block_id") == thread.block_id
+        return (
             change.get("section") == "acceptance-criteria"
-            and change.get("action") in ("insert", "replace")
             and isinstance(item := change.get("item"), Mapping)
             and item.get("requirement") == example.requirement
-            for change in changes
         )
-    ):
+
+    if all(any(map(covers, changes)) for _, changes in suggestions):
         return []
     return [_NO_CRITERION]
 
@@ -370,7 +376,7 @@ class _ReviseRuns:
         An answer run (`run.item_id`) sees a slice (`_answer_prompt`) and has `read_items`
         (`items`, or the one in `sources`); a replace or delete of a block it has not seen in
         full goes back as `answer-unseen`, and a suggestion on an example with no criterion of
-        its requirement as `example-no-criterion`.
+        its requirement as `example-no-criterion` (not when it deletes the requirement).
 
         A fix run (`fix`, the stale blocks of consistency run `pass_run`) may only replace a
         block of `fix` (else `consistency-outside`), makes one suggestion (else
@@ -469,7 +475,7 @@ class _ReviseRuns:
                 changes = [change for _, changes in answer.suggestions for change in changes]
                 found += _unseen(changes, full | (set() if reads is None else reads.seen), item_ids)
                 answered = next(t for t in ctx.threads if t.id == run.item_id)
-                found += _example_uncovered(answered, changes)
+                found += _example_uncovered(answered, answer.suggestions)
             found += await action.check(ctx, answer)
             if coherence and ctx.decision_group is None:
                 found += await self._check_coherence(ctx, answer)

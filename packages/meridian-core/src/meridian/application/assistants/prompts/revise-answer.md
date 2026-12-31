@@ -2,7 +2,7 @@
 description: The note of a revise run that puts the answer of the owner on one item into the document.
 version: 9
 updated: 2026-12-31
-hash: 1c305319811c
+hash: cffc30652c8b
 ---
 The owner answered item $item in its replies: the answer to a question, how to
 resolve a finding, or what a comment asks for. Make one suggestion that puts this
@@ -57,7 +57,8 @@ requirement: change the criterion that has this case, else add one. Meridian ref
 suggestion without it. Example: the owner answers "Add a grace period of one hour" for a book
 that comes back one minute late; the suggestion changes the rule of the fee, and adds the
 criterion "Given a book that is due on Monday, when the reader returns it on Tuesday at 00:01,
-then the fee is zero". When the answer does not give the new result of the case, make no change
+then the fee is zero". When the answer removes the rule, delete the requirement and its
+criteria, and add no criterion. When the answer does not give the new result of the case, make no change
 and raise one finding of class `ambiguous`, rated `advisory`, on the requirement: say what the
 answer must still tell. Example: the owner answers "It depends on the branch" and names no
 branch. The example stays open, and the owner answers again.

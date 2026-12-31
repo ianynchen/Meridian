@@ -6,10 +6,8 @@ writes the new rule and its case as a criterion, or it gives a finding."""
 from typing import Any
 from uuid import UUID, uuid4
 
-import httpx
 import pytest
 from test_answer_slice import run_answer
-from test_draft_runner import FakeEngine
 from test_example_answers import (  # noqa: F401 (fixtures)
     FEE,
     LEND,
@@ -19,20 +17,12 @@ from test_example_answers import (  # noqa: F401 (fixtures)
     criterion,
     service,
 )
+from test_frd import latest
 from test_revise_runner import turn
 
-from meridian.adapters.api import AppDeps, make_app
-from meridian.adapters.store.projects import ProjectTable
-from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.runner import DraftRunner
-from meridian.application.authoring import WorkQueueService
-from meridian.application.authoring.reads import DocumentReads
-from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.ports import NewThread
-from meridian.application.projects.service import ProjectsService
-from meridian.application.projects.system import ProjectSystems
 
 NO_CRITERION = (
     "The answer changes the rule, and no acceptance criterion has the case with its new result."
@@ -162,32 +152,40 @@ async def test_an_example_that_is_out_of_date_starts_no_run(case: Case) -> None:
     assert (await case.thread(thread_id)).state == "open"
 
 
-async def test_reply_run_and_accept_through_the_routes(case: Case) -> None:
-    thread_id = await case.example()
-    fake = FakeEngine([suggests(*await case.new_rule())])
-    declaration, store = load_declaration(), case.store
-    chains = RunCoordinator(DraftRunner(case.service, declaration, fake))
-    table, reads = ProjectTable(store), DocumentReads(store)
-    systems = ProjectSystems(table, reads, store)
-    deps = AppDeps(
-        service=case.service, coordinator=chains, declaration=declaration, operator=operator(),
-        portal_origin="http://localhost:3000",
-        queue=WorkQueueService(case.service, store, declaration),
-        projects=ProjectsService(table, reads, store, systems, None),  # type: ignore[arg-type]
-    )  # fmt: skip
-    transport = httpx.ASGITransport(app=make_app(deps))
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        reply = {"body": "Add a grace period of one hour."}
-        replied = await client.post(f"/items/{thread_id}/reply", json=reply)
-        started = await client.post(f"/items/{thread_id}/suggest")
-        await chains.wait_idle()
-        [suggestion] = await waiting(case)
-        accepted = await client.post(f"/suggestions/{suggestion.row.id}/accept")
+async def test_each_suggestion_needs_the_criterion(case: Case) -> None:
+    """To accept any one of them closes the example."""
+    thread_id = await replied(case)
+    statement, added = await case.new_rule()
+    apart = [{"reason": "Per the answer.", "changes": [c]} for c in (added, statement)]
 
-    assert (replied.status_code, started.status_code) == (204, 202)
-    assert accepted.is_success, accepted.text
-    rule = await case.item("functional-requirements", FEE)
-    assert rule["statement"] == "A late book has one free hour."
-    added = await case.item("acceptance-criteria", "AC-ACME-001.3")
-    assert (added["requirement"], added["criterion"]["then"]) == (FEE, "the fee is zero")
-    assert await case.state(thread_id) == ("answered", f"Changed in revision {await case.seq()}")
+    fake, run_id = await run_answer(
+        case.service, thread_id,
+        turn({"suggestions": apart, "review_items": []}), suggests(statement, added),
+    )  # fmt: skip
+
+    assert NO_CRITERION in fake.sessions[0][3].prompts[1]
+    run = await case.service.get_run(run_id)
+    assert (run.state, run.attempts) == ("succeeded", 2)
+    assert len(await waiting(case)) == 1
+
+
+async def test_a_removed_rule_needs_no_criterion(case: Case) -> None:
+    thread_id = await replied(case, "Remove this rule.")
+    content = (await latest(case.store, case.frd)).structured
+    gone = [i for i in content["functional-requirements"] if i["id"] == FEE]
+    cases = [i for i in content["acceptance-criteria"] if i["requirement"] == FEE]
+    deletes = [
+        {"section": section, "action": "delete", "block_id": i["block_id"], "after": None, "item": None}
+        for section, items in (("functional-requirements", gone), ("acceptance-criteria", cases))
+        for i in items
+    ]  # fmt: skip
+
+    _, run_id = await run_answer(case.service, thread_id, suggests(*deletes))
+
+    run = await case.service.get_run(run_id)
+    assert (run.state, run.attempts) == ("succeeded", 1), run.reason
+    [suggestion] = await waiting(case)
+    row = await case.service.accept_suggestion(suggestion.row.id, operator())
+    assert await case.state(thread_id) == ("answered", f"Changed in revision {row.seq}")
+    left = (await latest(case.store, case.frd)).structured["functional-requirements"]
+    assert [i["id"] for i in left] == [LEND]
