@@ -42,7 +42,10 @@ _TEST_FIELDS: dict[str, object] = {
 _TEST = _object(_TEST_FIELDS)
 _CHANGED: dict[str, object] = {
     "type": "array",
-    "description": "Each test that was there before and that you changed, moved or removed.",
+    "description": (
+        "Each test that was there before and that you changed, moved or removed. Also one entry"
+        " for a file that was there before when you only added tests to it."
+    ),
     "items": _object(
         {
             "path": {
@@ -312,7 +315,7 @@ def changed_problems(
     given = {
         in_clone(str(e.get("path", "")), clone)
         for e in _list(report.get("changed_tests"))
-        if isinstance(e, Mapping)
+        if isinstance(e, Mapping) and str(e.get("why", "")).strip()
     }
     scenarios: dict[str, dict[str, None]] = {}
     for link in touched:

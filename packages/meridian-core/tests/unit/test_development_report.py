@@ -450,3 +450,8 @@ def test_each_answer_of_a_coding_agent_gives_the_changed_tests() -> None:
         assert "changed_tests" in schema["required"]
         item = schema["properties"]["changed_tests"]["items"]
         assert item["required"] == ["path", "name", "why"]
+
+
+def test_a_blank_reason_is_no_entry() -> None:
+    blank = {**_changed("tests/test_refund.py"), "why": "  "}
+    assert len(changed_problems({"changed_tests": [blank]}, [_link("IS-PAY-03")])) == 1

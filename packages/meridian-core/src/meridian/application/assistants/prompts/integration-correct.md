@@ -1,8 +1,8 @@
 ---
 description: The prompt of a round of the correction agent of an integration run, in its own session or in a new one. It gives the findings, and the protected files that the agent cannot change.
-version: 8
+version: 9
 updated: 2026-12-30
-hash: d42357f0ad8b
+hash: ff6163d1a94b
 ---
 # Round $round of $cap: correct the product
 
@@ -123,5 +123,6 @@ changed, and each command with the end of its output.
   - `evidence`: the reason with its evidence, when `disputed` or `other_agent`.
 - `tests`: each test command that you ran, and its result.
 - `changed_tests`: one entry for each test that was there before your work and that you changed, moved
-  or removed, with `path`, `name` and `why`. Empty when there is none.
+  or removed, with `path`, `name` and `why`. Also one entry for a
+  file that was there before when you only added tests to it. Empty when there is none.
 - `proof` and `breaks`: empty. The system tests and their breaks belong to the test agent.

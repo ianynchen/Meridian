@@ -515,12 +515,8 @@ class CodingRun:
         cap = max(CAP, round)  # an asked round past the cap is its own limit
         first_base = base or run.base_sha or ""
         links = await self._links(proof)
-        # what only a base merge brings is not the agent's change; it resolves the conflict files
-        brought = set(await self._job.workspaces.brought(run) if links else ())
-        brought.difference_update(
-            p for f in findings if f.source == "conflict"
-            if isinstance(names := f.detail.get("files"), list) for p in names
-        )  # fmt: skip
+        # before the session: its commit ends the merge
+        brought = await self._brought() if links else {}
         stored = run.report if isinstance(run.report, Mapping) else {}
 
         async def fresh() -> FirstPrompt:
@@ -604,11 +600,12 @@ class CodingRun:
             )  # fmt: skip
             if agent:
                 problems += await agent.problems(self._run, answer, state.head, proof)
-            # the run's report has the reasons of the earlier sessions of the run
+            # this round's edits need their reason now; for an earlier session's the report has it
             given = merge_round(stored, FixOutcome({}, None, changed_tests=_changed_tests(answer)))
-            return problems + await self._unexplained(
-                given or stored, links, first_base, state.head, brought
-            )
+            head = state.head
+            new = await self._unexplained(answer, links, start, head, brought)
+            old = await self._unexplained(given or stored, links, first_base, head, brought)
+            return problems + list(dict.fromkeys(new + old))
 
         with run_step(f"fix {round}"):
             async with self._app_tests():
@@ -661,17 +658,29 @@ class CodingRun:
             before=run.started_at if run.pr_number is None else None,
         )  # fmt: skip
 
+    async def _brought(self) -> dict[str, str | None]:
+        """The content that the merge in progress brings from the base branch, by path (None: the
+        base deleted the file); empty when there is no merge."""
+        ws, run = self._job.workspaces, self._run
+        paths = await ws.brought(run)
+        blobs = await ws.blobs(run, "MERGE_HEAD", paths)
+        return {p: blobs.get(p) for p in paths}
+
     async def _unexplained(
         self, report: Mapping[str, object], links: Sequence[Link], base: str, head: str,
-        brought: Collection[str] = (),
+        brought: Mapping[str, str | None] | None = None,
     ) -> list[str]:  # fmt: skip
-        """The problems of each earlier test that changed from `base` to `head` with no reason."""
+        """The problems of each earlier test that changed from `base` to `head` with no reason. A
+        file with the content that the base `brought` is not the agent's change."""
         if not links:
             return []
         ws, repo = self._job.workspaces, self._folder.repo
         changed = set(await ws.changed_files(self._run, base, head, deleted=True))
+        if brought:
+            now = await ws.blobs(self._run, head, list(brought))
+            changed -= {p for p, blob in brought.items() if now.get(p) == blob}
         clone = (str(repo), os.path.realpath(repo))
-        return changed_problems(report, touched(links, changed.difference(brought)), clone)
+        return changed_problems(report, touched(links, changed), clone)
 
     async def _problems(
         self, report: Mapping[str, object], state: CloneState, proof: Sequence[str], since: str,

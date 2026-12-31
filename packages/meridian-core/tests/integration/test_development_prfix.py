@@ -271,14 +271,17 @@ async def test_a_conflict_round_holds_the_base_commits_out_of_the_checks(
     (world.remote / ".github/workflows/ci.yml").write_text("on: [push]\n")
     (world.remote / "docs").mkdir()
     (world.remote / "docs/base_only.md").write_text("the base's own text\n")
-    git(world.remote, "add", ".github", "docs")
+    (world.remote / "tests").mkdir(exist_ok=True)
+    (world.remote / "tests/test_left.py").write_text("# the base's test\n")
+    (world.remote / "tests/test_edited.py").write_text("# the base's test\n")
+    git(world.remote, "add", ".github", "docs", "tests")
     git(world.remote, "commit", "-q", "-m", "the base changes its workflow")
     world.base_moves()
 
     async def links(*_: object, **__: object) -> list[Link]:
         return [
             Link(uuid4(), "T", "IS-OLD-1", {}, path, "test_it", "")
-            for path in ("docs/base_only.md", "tests/test_it.py")
+            for path in ("tests/test_left.py", "tests/test_edited.py", "tests/test_it.py")
         ]
 
     monkeypatch.setattr("meridian.application.development.coding.links_of", links)
@@ -288,13 +291,16 @@ async def test_a_conflict_round_holds_the_base_commits_out_of_the_checks(
             (t.cwd / "tests/test_it.py").write_text("# both\n")
             git(t.cwd, "add", "tests/test_it.py")
             git(t.cwd, "commit", "-q", "--no-edit")
+            commit(t.cwd, "tests/test_edited.py", "make the base's test green")
         # the second turn gives the answers again, with the reason
         first = replace(t, prompt=t.session.prompts[0])
         out = answer_all(first, "fixed", git(t.cwd, "rev-parse", "HEAD"))
         assert out.structured_output is not None
         if t.n > 1:
-            entry = {"path": "tests/test_it.py", "name": "test_it", "why": "Both stay."}
-            out.structured_output["changed_tests"] = [entry]
+            out.structured_output["changed_tests"] = [
+                {"path": f"tests/test_{n}.py", "name": "test_it", "why": "Both stay."}
+                for n in ("it", "edited")
+            ]
         return out
 
     world.engine.scripts[W1] = resolves
@@ -309,9 +315,11 @@ async def test_a_conflict_round_holds_the_base_commits_out_of_the_checks(
     [re_review] = [a for a in world.engine.asks if a.kind == "re_review"]
     assert "base_only.md" not in re_review.prompt and "ci.yml" not in re_review.prompt
     assert "tests/test_it.py" in re_review.prompt  # the run's own change
-    # a conflict file needs its reason; a file that only the base merge brought needs none
+    # a conflict file and a brought file that the agent edits need their reason; a file with
+    # the content that the base brought needs none
     repair = world.engine.of(W1)[-1].prompts[1]
-    assert "tests/test_it.py" in repair and "base_only.md" not in repair
+    assert "tests/test_it.py" in repair and "tests/test_edited.py" in repair
+    assert "test_left.py" not in repair
 
 
 async def test_an_open_pre_pr_weakened_check_still_in_the_change_stays_open(

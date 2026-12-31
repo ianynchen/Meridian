@@ -3947,7 +3947,9 @@ async def test_a_changed_earlier_test_needs_its_reason(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     tools: Tools, monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
-    """The first session and a fix round: each answer without the reason goes back."""
+    """The first session and a fix round: each answer without the reason goes back. A file that
+    the round changes needs its entry again; for one that only an earlier session changed, the
+    stored entry is enough."""
     befores: list[datetime | None] = []
 
     async def links(*given: Any, before: datetime | None) -> list[Link]:
@@ -3955,7 +3957,7 @@ async def test_a_changed_earlier_test_needs_its_reason(
             befores.append(before)
         return [
             Link(uuid4(), "T", f"IS-OLD-{n}", {}, f"tests/test_old{n}.py", "test_it", "")
-            for n in (1, 2)
+            for n in (1, 2, 3)
         ]
 
     monkeypatch.setattr("meridian.application.development.coding.links_of", links)
@@ -3964,20 +3966,23 @@ async def test_a_changed_earlier_test_needs_its_reason(
         return {"path": path, "name": "test_it", "why": "The rule changed."}
 
     async def work(t: Turn) -> EngineTurn:
-        given = [why("tests/test_old1.py")] if t.n > 1 else []
+        first = [why("tests/test_old1.py"), why("tests/test_old3.py")]
         if t.session.schema is not FIX_SCHEMA:
             if t.n == 1:
                 with_file(t, "src/app.py", "import os  # noqa\n")
                 commit(t.cwd, "tests/test_old1.py")
+                commit(t.cwd, "tests/test_old3.py")
                 commit(t.cwd)
-            return answer(t.proof, changed_tests=given)
+            return answer(t.proof, changed_tests=first if t.n > 1 else [])
         if t.n == 1:
             with_file(t, "src/app.py", "import os\n")
+            commit(t.cwd, "tests/test_old1.py")
             commit(t.cwd, "tests/test_old2.py")
         [i] = IDS.findall(t.session.prompts[0])
         sha = git(t.cwd, "rev-parse", "HEAD")
         fixed = {"id": i, "action": "fixed", "commit": sha[:7], "evidence": ""}
-        given = [why("tests/test_old2.py")] if t.n > 1 else []
+        given = [why("tests/test_old2.py")]
+        given += [why("tests/test_old1.py")] if t.n > 1 else []
         report = {"answers": [fixed], "tests": [], "proof": [], "changed_tests": given}
         return EngineTurn(True, report, None, {"input_tokens": 10})
 
@@ -3988,9 +3993,13 @@ async def test_a_changed_earlier_test_needs_its_reason(
     assert befores == [run.started_at, run.started_at] and run.started_at is not None
     first, fix = engine.of(W1)
     assert "You changed tests/test_old1.py, which has the test of IS-OLD-1." in first.prompts[1]
-    assert "tests/test_old2.py" in fix.prompts[1] and "test_old1.py" not in fix.prompts[1]
+    repair = fix.prompts[1]
+    assert "tests/test_old1.py" in repair
+    assert "test_old2.py" not in repair and "test_old3.py" not in repair
     assert isinstance(run.report, dict)
     assert [e["path"] for e in run.report["changed_tests"]] == [
         "tests/test_old1.py",
+        "tests/test_old3.py",
         "tests/test_old2.py",
+        "tests/test_old1.py",
     ]

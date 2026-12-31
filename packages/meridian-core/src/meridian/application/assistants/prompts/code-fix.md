@@ -1,8 +1,8 @@
 ---
 description: The prompt of fix rounds 1 and 2 in the resumed coding session. It gives the open findings to fix or dispute.
-version: 6
+version: 7
 updated: 2026-12-30
-hash: c7fcfd2595fd
+hash: a4457ad9bd74
 ---
 # Fix round $round of $cap
 
@@ -63,4 +63,5 @@ the part "Services" of the system prompt.
    `scenario`, `path`, `name` and `command`. `proof` is empty when none changed. A wrong `command`
    alone is `fixed` with an empty `commit`.
    Also give `changed_tests`: one entry for each test that was there before your work and that you changed, moved
-   or removed, with `path`, `name` and `why`. Empty when there is none.
+   or removed, with `path`, `name` and `why`. Also one entry for a
+   file that was there before when you only added tests to it. Empty when there is none.
