@@ -33,7 +33,12 @@ from meridian.application.development.earlierrules import (
     result_entry,
 )
 from meridian.application.development.gate import run_sandbox
-from meridian.application.development.oldtests import OldTest, old_tests, run_tests
+from meridian.application.development.oldtests import (
+    OldTest,
+    earlier_links,
+    old_tests,
+    run_tests,
+)
 from meridian.application.development.ports import (
     DevelopmentDocuments,
     DevelopmentStore,
@@ -91,6 +96,7 @@ class EarlierGuard:
         links = await links_of(
             self._store, self._documents, self._declaration, run, self._proof, before=before
         )
+        links = await earlier_links(run, self._ws, links, base)
         changed = await self._ws.changed_files(run, base, head, deleted=True) if links else ()
         events = await self._store.dev_events(run.id)
         checks = [e for e in events if e.kind == "earlier_tests"]

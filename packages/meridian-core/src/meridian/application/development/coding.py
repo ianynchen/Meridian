@@ -65,6 +65,7 @@ from meridian.application.development.integration import (
     is_integration,
     tester_problems,
 )
+from meridian.application.development.oldtests import earlier_links
 from meridian.application.development.ownerquestions import OwnerQuestion, questions
 from meridian.application.development.plantedbugs import Adapter
 from meridian.application.development.planters import ADAPTERS
@@ -526,9 +527,11 @@ class CodingRun:
         cap = max(CAP, round)  # an asked round past the cap is its own limit
         first_base = base or run.base_sha or ""
         links = await self._links(proof)
-        text = findings_text(findings) + await self._answers_after_pr(links)
         # before the session: its commit ends the merge
         brought = await self._brought() if links else {}
+        bases = [first_base, "MERGE_HEAD"] if brought else [first_base]
+        links = await earlier_links(run, self._job.workspaces, links, *bases)
+        text = findings_text(findings) + await self._answers_after_pr(links)
         stored = run.report if isinstance(run.report, Mapping) else {}
 
         async def fresh() -> FirstPrompt:

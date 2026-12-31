@@ -5,6 +5,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -192,6 +193,60 @@ async def test_the_change_of_another_work_order_in_a_base_merge_is_not_of_this_r
     assert (run.rounds_post, pull.remote_head(run)) == (1, run.head_sha) != (0, before.head_sha)
     assert git(pay.remote, "show", f"{run.branch}:{PAY}") == "cap = 1000"
     assert (await pay.found(), await pay.results(), pay.judged) == ([], [], [])
+
+
+LATER = "test_later() {\n  true\n}\ntest_later\n"
+
+
+async def merged_later(pay: Shop) -> str:  # noqa: F811
+    """Another work order of the wave, merged after the fork of this run, added its test to the same
+    file. Gives its scenario."""
+    write(pay.remote, TEST, cap_test(500) + LATER)
+    low = pay.ready.low[C3]
+    [plan] = await pay.service.children_of(low)
+    scenario = str((await pay.scenario(low))["id"])
+    command = f"grep -q test_later {TEST}"
+    await pay.linked(
+        plan.id, scenario, command=command, merged=datetime.now(UTC), name="test_later"
+    )
+    pay.said = gives("no_test")
+    return scenario
+
+
+def explains_late(files: dict[str, str]) -> Script:
+    """A round that gives the reason for its change of the test file only when Meridian asks."""
+
+    async def script(t: Turn) -> EngineTurn:
+        first = replace(t, prompt=t.session.prompts[0])
+        return await works(files, *([TEST] if t.n > 1 else []))(first)
+
+    return script
+
+
+async def test_a_test_that_merged_after_the_fork_is_not_an_earlier_one(pull: Pull) -> None:
+    pay = pull.pay  # noqa: F811
+    scenario = await merged_later(pay)
+    await pull.round(explains_late({TEST: "# mine\n" + cap_test(500)}))
+    run = await pull.poll()
+    # the event has no place for the other scenario, so its link stays
+    assert (await pay.results(), pay.judged) == ([["held"]], [])
+    assert (await pay.found(), run.verdict) == ([], "passes")
+    repair = pay.engine.of(W1)[-1].prompts[1]
+    assert (await pay.scenario(pay.ready.low[C2]))["id"] in repair and scenario not in repair
+
+
+async def test_a_test_that_a_base_merge_brought_is_an_earlier_one(pull: Pull) -> None:
+    pay = pull.pay  # noqa: F811
+    write(pay.remote, "src/fee.py", "fee = 2\n")  # the conflict
+    scenario = await merged_later(pay)
+    # the round that ends the merge takes the test of the other run away
+    files = {"src/fee.py": "fee = 3\n", TEST: "# mine\n" + cap_test(500)}
+    pay.engine.scripts[W1] = explains_late(files)
+    run = await pull.poll(mergeable=False, mergeable_state="dirty")
+    assert run.rounds_post == 1, run.error
+    assert scenario in pay.engine.of(W1)[-1].prompts[1]
+    assert await pay.results() == [["held", "no_test"]]
+    assert [(f.state, f.detail["scenario"]) for f in await pay.found()] == [("open", scenario)]
 
 
 async def test_a_question_that_the_document_refuses_is_raised_by_the_next_check(

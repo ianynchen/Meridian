@@ -48,7 +48,7 @@ async def test_the_links_read_the_latest_ratified_text_of_each_document(
     await merged(store, design.tdd, design.plan, system, repo)
 
     async def links() -> dict[UUID, str]:
-        run: Any = SimpleNamespace(plan_id=design.api_plan, repo_id=repo)
+        run: Any = SimpleNamespace(plan_id=design.api_plan, repo_id=repo, started_at=None)
         found = await links_of(store, service, load_declaration(), run, [], before=None)
         return {link.document_id: link.text for link in found}
 

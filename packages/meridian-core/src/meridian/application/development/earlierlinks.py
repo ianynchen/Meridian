@@ -30,6 +30,7 @@ class Link:
     path: str
     name: str
     command: str  # "" when the report had none
+    later: bool = False  # its run was merged after the start of the run that reads the links
 
     @property
     def text(self) -> str:
@@ -71,27 +72,31 @@ async def links_of(
                 holders[plan_id] = plan_id if integration else plan.parent_id
         return holders[plan_id]
 
-    places: dict[tuple[UUID, str], Mapping[str, object]] = {}
+    places: dict[tuple[UUID, str], tuple[Mapping[str, object], bool]] = {}
     for merged in await store.merged_tests(run.repo_id):
         if before is not None and merged.merged_at >= before:
             continue
+        later = run.started_at is not None and merged.merged_at >= run.started_at
         if merged.tests and (held := await holder(merged.plan_id)) is not None:
             places.update(
-                {(held, str(t.get("scenario"))): _in_repo(t, merged.run_id) for t in merged.tests}
+                {
+                    (held, str(t.get("scenario"))): (_in_repo(t, merged.run_id), later)
+                    for t in merged.tests
+                }
             )
         for found in merged.places:  # after `tests`: the check of the run saw the newer place
             if found.get("result") not in ("proves", "no_test"):
                 continue
             key = UUID(str(found["document_id"])), str(found["scenario"])
             if found["result"] == "proves":
-                places[key] = _in_repo(found, merged.run_id)
+                places[key] = _in_repo(found, merged.run_id), later
             else:
                 places.pop(key, None)
 
     mine = await holder(run.plan_id)
     read: dict[UUID, tuple[str, dict[str, Mapping[str, object]]]] = {}
     links = []
-    for (document_id, scenario), place in places.items():
+    for (document_id, scenario), (place, later) in places.items():
         if document_id == mine and scenario in own:
             continue
         if document_id not in read:
@@ -100,7 +105,8 @@ async def links_of(
         if scenario not in items:
             continue
         path, name, command = (str(place.get(k) or "") for k in ("path", "name", "command"))
-        links.append(Link(document_id, title, scenario, items[scenario], path, name, command))
+        item = items[scenario]
+        links.append(Link(document_id, title, scenario, item, path, name, command, later))
     return links
 
 

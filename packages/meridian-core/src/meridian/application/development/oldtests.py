@@ -62,6 +62,27 @@ def _times(text: str, form: str) -> int:
     return sum(len(re.findall(rf"(?<!\w){re.escape(form)}(?!\w)", line)) for line in code)
 
 
+def _name_in(text: str, link: Link) -> str | None:
+    """The longest form of the name of the test that `text` has."""
+    return next((f for f in _forms(link.path, link.name) if _times(text, f)), None)
+
+
+async def earlier_links(
+    run: DevRunRow, workspaces: Workspaces, links: Sequence[Link], *bases: str
+) -> list[Link]:
+    """`links` without the tests that are not earlier ones for `run`: another run brought them to
+    the base branch after the start of this run, and no commit of `bases` has them."""
+
+    async def there(link: Link) -> bool:
+        for base in bases:
+            text = await workspaces.text_at(run, base, link.path)
+            if text is not None and _name_in(text, link) is not None:
+                return True
+        return False
+
+    return [link for link in links if not link.later or await there(link)]
+
+
 async def run_tests(
     links: Sequence[Link], *, call: Call, deadline: float, fresh: Fresh = nothing
 ) -> list[OldTest]:
@@ -108,8 +129,7 @@ async def old_tests(
             return "The test file is not at the head."
         if old is None or not _only_adds(old, new):
             # else the old command can run no test and exit 0
-            forms = _forms(link.path, link.name)
-            form = next((f for f in forms if old is not None and _times(old, f)), None)
+            form = None if old is None else _name_in(old, link)
             if old is None or form is None:
                 return "Meridian does not find the name of the test in its old file."
             if _times(new, form) < _times(old, form):

@@ -96,7 +96,7 @@ class Shop:
 
     async def linked(
         self, plan: UUID, scenario: str, path: str = TEST, command: str = CAP,
-        moved: str | None = None, merged: datetime | None = None,
+        moved: str | None = None, merged: datetime | None = None, name: str = "test_refund_cap",
     ) -> None:  # fmt: skip
         """A merged run of the repo with the test of this scenario; `moved`: its place then."""
         n = len(await self.store.merged_tests(self.repo))
@@ -104,7 +104,7 @@ class Shop:
         [run] = await self.store.start_development(
             other, 1, [replace(new_run(f"WO-OLD-{n}", plan), repo_id=self.repo)]
         )
-        place = {"scenario": scenario, "path": path, "name": "test_refund_cap", "command": command}
+        place = {"scenario": scenario, "path": path, "name": name, "command": command}
         if moved:
             found = place | {"path": moved, "command": f"sh {moved}", "result": "proves"}
             holder = (await self.service.document(plan)).parent_id

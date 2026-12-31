@@ -31,6 +31,7 @@ class World:
     ratified: dict[UUID, dict[str, Sequence[Mapping[str, object]]]] = field(default_factory=dict)
     merged: list[MergedTests] = field(default_factory=list)
     reads: list[UUID] = field(default_factory=list)
+    started: datetime = AT + timedelta(days=9)
 
     def doc(self, doc_type: str, parent: UUID | None = None) -> UUID:
         doc_id = uuid4()
@@ -70,7 +71,9 @@ class World:
         )
 
     async def links(self, plan: UUID | None = None, own: Sequence[str] = (), before: datetime | None = None) -> list[Link]:  # fmt: skip
-        run: Any = SimpleNamespace(plan_id=plan or self.low()[1], repo_id=uuid4())
+        run: Any = SimpleNamespace(
+            plan_id=plan or self.low()[1], repo_id=uuid4(), started_at=self.started
+        )
         store: Any = self
         return await links_of(store, store, load_declaration(), run, own, before=before)
 
@@ -183,6 +186,14 @@ async def test_before_leaves_out_later_runs() -> None:
     assert link.name == "test_old"
     [link] = await world.links()
     assert link.name == "test_new"
+
+
+async def test_a_link_knows_that_its_run_was_merged_after_the_start() -> None:
+    for day, later in ((1, False), (2, True), (3, True)):
+        world = World(started=AT + timedelta(days=2))
+        world.run(world.low()[1], entry(), day=day)
+        [link] = await world.links()
+        assert link.later is later
 
 
 async def test_each_document_is_read_one_time() -> None:
