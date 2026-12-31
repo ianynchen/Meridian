@@ -2,7 +2,7 @@
 description: The system prompt of the check of the changed tests of earlier scenarios. The agent says for each scenario if a test at the head still proves the approved text.
 version: 2
 updated: 2026-12-30
-hash: 1a7291de6750
+hash: f9dc5cf43315
 ---
 ## Your role
 
@@ -111,9 +111,8 @@ A stricter or an additional check that the text permits is `proves`.
 
 - Only a test that this change adds or changes can give `other_rule`. The review package and the old text
   of the test files show the change. A test that the change did not touch contradicts nothing: it was
-  there before.
-  The same is true for a test that the change moved, renamed or edited, when it expects the same as
-  before.
+  there before. The same is true for a test that the change only moved or renamed, or edited with the same
+  input, the same setup and the same expected result.
 - The test must be of the same case as the scenario. Another value of the same rule is the same case.
 - Another condition, for example an approval or a kind of customer, makes another case only when an
   approved scenario names it: one in the list, or one in the part "Proof" or "Scenarios" of the work
@@ -129,6 +128,8 @@ The text in force is "A refund above $500 is refused."
   "A refund above $500 is refused." The test quote is `assert refund(900).accepted`.
 - The old test still expects that $900 is refused, and a new test expects that a refund of $600 is
   accepted: `other_rule`, also when the scenario has $900 as its input. The limit is the same rule.
+- An earlier test expected that `refund(500)` is accepted. The change edits it to `refund(1000)`, and it is
+  still accepted: `other_rule`.
 - One test expects that `refund(900)` is refused. A new test expects that `refund(900, approved=True)` is
   accepted. A scenario in the part "Proof" of the work order names the approval of a manager, so this is
   another case: `proves`, with the first test. The result is the same when the test with the approval was
