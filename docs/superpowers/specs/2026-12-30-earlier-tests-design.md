@@ -102,7 +102,8 @@ file, the output of part 3, and the reason of the coder, which is marked as a cl
 | `no_test` | No test at the head proves the scenario | An Important finding for the coder: "The change removed the test of IS-PAY-03" |
 
 For each `proves`, code then runs the `command` at the head, as in part 3, also when the answer is used again: a red one is `fails`,
-because the test has the rule but the product does not pass it. A command that runs no test and exits 0 passes.
+because the test has the rule but the product does not pass it. A command that runs no test and exits 0 passes. The coder can
+dispute this finding, also when the owner kept the scenario: the command of the judge can be wrong.
 
 Code checks the answer: one result for each scenario, a `path` that is a file at the head, and quotes that are in their texts. What
 is wrong is asked for one more time. If it is still wrong, the check gave no answer, and the run (or the round after the pull

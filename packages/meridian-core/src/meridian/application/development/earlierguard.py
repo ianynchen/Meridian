@@ -1,6 +1,7 @@
 """The guard for the tests of earlier scenarios (MERIDIAN-294), at a head of a run: the links that
 the change touches or whose problem is not solved, their old tests on the new code, the judge for
-each one that is not `held`, then the tests that the judge named. The loop before the pull request and the rounds after it write what it gives."""
+each one that is not `held`, then the tests that the judge named. The loop before the pull request
+and the rounds after it write what it gives."""
 
 import asyncio
 import os
@@ -56,10 +57,10 @@ type _Key = tuple[UUID, str]  # the document and the scenario
 @dataclass(frozen=True)
 class Checked:
     """What a check gives. The texts of `findings` and `question` are clean. `cases`: each scenario
-    that the judge got and that is not `fails`, for a caller that cannot stop on `question`; the `name` and the `command` of
-    a judged test and the place of its `link` are raw there, and also in `event`, because a later
-    run uses them. Clean a `name` before it goes into a text. `event`: None when the run never
-    touched a link."""
+    that the judge got and that is not `fails`, for a caller that cannot stop on `question`; the
+    `name` and the `command` of a judged test and the place of its `link` are raw there, and also in
+    `event`, because a later run uses them. Clean a `name` before it goes into a text. `event`: None
+    when the run never touched a link."""
 
     findings: Sequence[NewFinding] = ()
     question: EarlierQuestion | None = None
@@ -131,13 +132,13 @@ class EarlierGuard:
         }
         # the judge read the answer now: `keep` counts more than its result
         failing |= {k: red[k] for k, c in cases.items() if k in red and c.judged.owner == "keep"}
-        named = [
+        proved = [
             c.judged for k, c in cases.items()
             if c.judged.result == "proves" and c.judged.owner != "new_rule" and k not in failing
         ]  # fmt: skip
-        failing |= {
-            _key(o.link): o for o in await self._named_tests(run, named, head) if not o.held
-        }
+        ran = await self._named_tests(run, proved, head)
+        named = {_key(o.link): o for o in ran if not o.held}
+        failing |= named
         blobs = await self._blobs(run, head, [p for j in found.values() for p in _paths(j)])
         results = []
         for o in old:
@@ -150,7 +151,9 @@ class EarlierGuard:
         earlier_ended([str(r["result"]) for r in results])
         ordered = [cases[k] for o in left if (k := _key(o.link)) not in failing]
         found_now = findings_of(ordered) + [
-            failing_finding(Failing(o.link, clean_output(o.output, hide), answers.get(k)))
+            failing_finding(
+                Failing(o.link, clean_output(o.output, hide), answers.get(k), named=k in named)
+            )
             for k, o in failing.items()
         ]
         question = question_of(ordered)
