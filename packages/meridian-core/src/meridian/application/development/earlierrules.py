@@ -70,6 +70,7 @@ def findings_of(cases: Sequence[Case]) -> list[NewFinding]:
 
 def waiting_of(cases: Sequence[Case]) -> list[NewFinding]:
     """For the owner, when the run does not stop on a question: `detail.waits`."""
+    merge = 'Then press "Merge" on this work order.'
     found = []
     for case in filter(_for_owner, cases):
         judged, link = case.judged, case.judged.link
@@ -81,10 +82,14 @@ def waiting_of(cases: Sequence[Case]) -> list[NewFinding]:
         if judged.owner == "new_rule":
             last = (
                 f"The owner answered: {case.answer}\nThe new rule is right, but the document has the"
-                f" old one. Correct {link.scenario} in {link.title} and ratify it."
+                f" old one. Correct {link.scenario} in {link.title} and ratify it. {merge}"
             )
         else:
-            last = f"The owner decides in {link.title} which one is right."
+            last = (
+                'To keep the scenario, press "Add a note" on this work order and write which rule to'
+                f" put back. To accept the new rule, correct {link.scenario} in {link.title} and"
+                f" ratify it. {merge}"
+            )
         text = (
             f"The change has another rule than {link.scenario} of {link.title}. It says:\n"
             f"{link.text}\n{now} {judged.note}\n{last}"

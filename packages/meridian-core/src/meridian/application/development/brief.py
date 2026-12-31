@@ -155,7 +155,7 @@ def brief_parts(
         access,
     )
     if answers:
-        parts["Answers"] = [_fenced(f"Question: {q}\nAnswer: {a}") for q, a in answers]
+        parts["Answers"] = [answer_text(q, a) for q, a in answers]
     if open_findings:
         parts["The findings still open"] = [_fenced(findings_text(open_findings))]
     if decisions is not None:  # None: no RunDecisions is wired; []: none applies
@@ -366,6 +366,10 @@ def services_line(access: Access) -> str:
 
 def _longest_run(text: str) -> int:
     return max((len(m) for m in re.findall(r"`+", text)), default=0)
+
+
+def answer_text(question: str, answer: str) -> str:
+    return _fenced(f"Question: {question}\nAnswer: {answer}")
 
 
 def _fenced(text: str) -> str:

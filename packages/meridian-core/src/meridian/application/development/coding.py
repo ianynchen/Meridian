@@ -43,6 +43,7 @@ from meridian.application.development.appserve import app_tests_open
 from meridian.application.development.apptests import AppTests
 from meridian.application.development.basecheck import RedBase, base_check
 from meridian.application.development.brief import (
+    answer_text,
     brief_parts,
     built_sections,
     plan_checks,
@@ -59,6 +60,7 @@ from meridian.application.development.integration import (
     is_integration,
     tester_problems,
 )
+from meridian.application.development.ownerquestions import questions
 from meridian.application.development.plantedbugs import Adapter
 from meridian.application.development.planters import ADAPTERS
 from meridian.application.development.ports import (
@@ -494,7 +496,7 @@ class CodingRun:
             e.sha for e in await self._store.dev_events(run.id) if e.kind == "commit" and e.sha
         } | {c for c, _ in before.commits}
         self.report = None
-        text = findings_text(findings)
+        text = findings_text(findings) + await self._answers_after_pr()
         agent = await AgentRound.of(self._job.workspaces, run, taker, start) if taker else None
         settled = [f for f in findings if f.detail.get("refused")]
         of_tests = {str(f.id) for f in settled if f.source == SCENARIO_TEST}
@@ -862,17 +864,23 @@ class CodingRun:
         return refs(made.order, "proof"), dict(made.prompts), FirstPrompt(prompt, files)
 
     async def _answers(self, events: Sequence[DevEventRow]) -> list[tuple[str, str]]:
-        """The question and the owner's answer of each design gap whose item is closed, from the
-        `stopped` events of `events`."""
+        """Each question of the run in `events` whose item is closed, and the owner's answer."""
         found = []
-        for event in events:
-            thread_id = event.detail.get("thread_id")
-            if event.kind != "stopped" or not isinstance(thread_id, str):
-                continue
-            answer = await owner_answer(self._documents, self._run, UUID(thread_id))
+        for q in questions(events):
+            answer = await owner_answer(self._documents, self._run, q.thread_id)
             if answer is not None:
-                found.append((str(event.detail.get("question", "")), answer))
+                found.append((q.question, answer))
         return found
+
+    async def _answers_after_pr(self) -> str:
+        """For the prompt of a round: no round writes `brief.md` again, so it has only the answers
+        from before the pull request."""
+        events = await self._store.dev_events(self._run.id)
+        answers = await self._answers([e for e in events if e.kind == "earlier_tests"])
+        if not answers:
+            return ""
+        said = "\n\n".join(answer_text(q, a) for q, a in answers)
+        return f"\n\nThe answers of the owner to the questions after the pull request:\n\n{said}"
 
 
 async def owner_answer(

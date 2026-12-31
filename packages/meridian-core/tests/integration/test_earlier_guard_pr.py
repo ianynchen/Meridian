@@ -68,13 +68,13 @@ class Pull:
         await self.pay.dev.poll_once()
         return await self.pay.end()
 
-    async def round(self, script: Script) -> DevRunRow:
+    async def round(self, script: Script, note: str = "Do this.") -> DevRunRow:
         """A note of the owner, and its round."""
         run = await self.pay.run()
         assert run.pr_number is not None
         self.host.states[run.pr_number] = green(run)
         self.pay.engine.scripts[W1] = script
-        await self.pay.dev.add_note(self.pay.ready.tdd, W1, "Do this.", operator())
+        await self.pay.dev.add_note(self.pay.ready.tdd, W1, note, operator())
         return await self.pay.end()
 
     async def note(self, files: dict[str, str], *paths: str) -> DevRunRow:
@@ -116,6 +116,11 @@ async def test_a_changed_rule_waits_for_the_owner_and_starts_no_round(pull: Pull
     [found] = await pay.found()
     assert (found.state, found.stage, found.severity) == ("disputed", "pr", "important")
     assert (found.dispute, found.raised_sha) == (WHY, run.head_sha)
+    assert found.scenario.endswith(
+        'To keep the scenario, press "Add a note" on this work order and write which rule to put'
+        f" back. To accept the new rule, correct {scenario['id']} in {title} and ratify it. Then"
+        ' press "Merge" on this work order.'
+    )
     for part in (scenario["id"], title, "expected: E.", "test_refund_cap", "cap = 1000"):
         assert part in found.scenario
     [thread] = await pull.asked()
@@ -125,7 +130,8 @@ async def test_a_changed_rule_waits_for_the_owner_and_starts_no_round(pull: Pull
     assert asked.body == (
         f'Which one is right, the scenario or the new test? {scenario["id"]} says: "expected: E.".'
         ' The test `test_refund_cap` now has: "cap = 1000". It accepts $900. The coding agent says:'
-        f' "{WHY}"\n\nThe work order: {W1} (Serve)'
+        f' "{WHY}" An answer here starts no round by itself. The finding on the page of the work'
+        f" order says what to do next.\n\nThe work order: {W1} (Serve)"
     )
     assert await pay.results() == [["other_rule"]]
 
@@ -234,6 +240,24 @@ async def test_a_scenario_that_the_owner_kept_gets_a_round(pull: Pull) -> None:
     assert len(await pull.asked()) == 1
 
 
+async def test_a_note_can_name_the_answer_on_the_document(pull: Pull) -> None:
+    pay = pull.pay  # noqa: F811
+    await pull.note(RAISED, TEST)
+    await pull.answer("No, $500 is the limit.")
+    prompts = []
+
+    async def restores(t: Turn) -> EngineTurn:
+        prompts.append(t.prompt)
+        return await works(OLD, TEST)(t)
+
+    run = await pull.round(restores, "Do what I answered on the document.")
+    assert "Do what I answered on the document." in prompts[0]
+    assert "Question: Which one is right, the scenario or the new test?" in prompts[0]
+    assert "Answer: No, $500 is the limit." in prompts[0]
+    assert [f.state for f in await pay.found()] == ["fixed"]
+    assert git(pay.remote, "show", f"{run.branch}:{PAY}") == "cap = 500"
+
+
 async def test_the_new_rule_waits_for_the_corrected_document(pull: Pull) -> None:
     pay, low = pull.pay, pull.pay.ready.low[C2]  # noqa: F811
     await pull.note(RAISED, TEST)
@@ -244,7 +268,11 @@ async def test_the_new_rule_waits_for_the_corrected_document(pull: Pull) -> None
     [found] = await pay.found()
     assert (run.verdict, run.rounds_post, found.state) == ("has_issues", 2, "disputed")
     assert "The owner answered: The new rule is right." in found.scenario
-    assert f"Correct {(await pay.scenario(low))['id']} in {title}" in found.scenario
+    assert found.scenario.endswith(
+        f"The new rule is right, but the document has the old one. Correct"
+        f' {(await pay.scenario(low))["id"]} in {title} and ratify it. Then press "Merge" on this'
+        " work order."
+    )
     assert len(await pull.asked()) == 1
 
     await edit(pay.service, pay.store, low, "integration-scenarios", 0, expected="$1000.")

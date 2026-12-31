@@ -1,9 +1,9 @@
 """One fix round after the PR (MERIDIAN-173, "One round"): the clone at the PR head, the base
 merge of a due conflict, the coding session's fix and its answers, the checks of the round's own
-commits and of the tests of earlier scenarios, the gate of a repo with no CI, and the push. In an integration run the round belongs to one
-of its two agents, and the system tests run before the push, with and without CI. Each end, also a
-failure, puts the run back in `pr_open`: a run with a PR is never `failed` or `interrupted`, so the
-poll keeps reading it."""
+commits and of the tests of earlier scenarios, the gate of a repo with no CI, and the push. In an
+integration run the round belongs to one of its two agents, and the system tests run before the
+push, with and without CI. Each end, also a failure, puts the run back in `pr_open`: a run with a
+PR is never `failed` or `interrupted`, so the poll keeps reading it."""
 
 import asyncio
 import json
