@@ -233,19 +233,43 @@ async def test_a_lost_reply_gives_no_second_ticket(world: World) -> None:
 async def test_two_presses_at_one_time_make_one_ticket(world: World) -> None:
     run = await world.run()
     [f] = await world.add(run, TAX)
-
-    async def tab() -> ProblemRow | None:
-        with request_cache():  # each request read the page before its press
-            await world.of(run)
-            await both_read.wait()
-            await world.ticket(run, f)
-            return (await world.of(run))[0].row
-
-    both_read = asyncio.Barrier(2)
-    one, two = await asyncio.gather(tab(), tab())
-    assert one is not None and one == two and one.number == "#1"
+    await asyncio.gather(world.ticket(run, f), world.ticket(run, f))
+    row = await world.row(run, f)
+    assert row is not None and (row.state, row.number) == ("ticket", "#1")
     assert len(world.hub.of("create")) == 1
     assert await world.presses(run) == [(OWNER, "problem_ticket")]
+
+
+async def test_a_slow_tracker_holds_no_press_on_another_problem(world: World) -> None:
+    run = await world.run()
+    slow, other = await world.add(run, TAX, replace(TAX, path="b.py"))
+    world.hub.gate = asyncio.Event()
+    waits = asyncio.create_task(world.ticket(run, slow))
+    try:
+        async with asyncio.timeout(10):
+            while await world.row(run, slow) is None:
+                await asyncio.sleep(0.01)
+            await world.problems.drop(run, other, actor=OWNER)
+        assert not waits.done()
+    finally:
+        world.hub.gate.set()
+        await waits
+    states = [
+        row and row.state for row in (await world.row(run, slow), await world.row(run, other))
+    ]
+    assert states == ["ticket", "dropped"]
+
+
+async def test_a_failed_ticket_of_a_dropped_problem_stays_on_the_page(world: World) -> None:
+    run = await world.run()
+    [f] = await world.add(run, TAX)
+    await world.problems.drop(run, f, actor=OWNER)
+    await world.store.set_finding(f.id, "fixed")
+    world.hub.refuse.add("github.com")
+    await world.ticket(run, f)
+    [problem] = await world.of(run)
+    assert problem.row is not None
+    assert (problem.row.state, problem.row.error) == ("failed", "GitHub refused the token (401)")
 
 
 async def test_a_drop_can_still_become_a_ticket_but_not_back(

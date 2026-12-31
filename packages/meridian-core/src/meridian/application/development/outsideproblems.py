@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from uuid import UUID
+from weakref import WeakValueDictionary
 
 from meridian.application.development.findings import is_outside
 from meridian.application.development.outside_metrics import outside_counted
@@ -21,7 +22,6 @@ from meridian.application.development.ports import (
     ProblemStore,
 )
 from meridian.application.development.report import harmless
-from meridian.application.request_cache import forget_reads
 from meridian.application.tickets.ports import KEY_LINE, TicketBody, TrackerError, WorkOrderRef
 from meridian.application.tickets.service import TicketService
 from meridian.application.trackers import IssuesTarget
@@ -86,17 +86,18 @@ class Problem:
 
 
 class OutsideProblems:
-    """Make one for the process: its lock keeps two presses apart."""
+    """Make one for the process: its locks keep two presses on one problem apart."""
 
     def __init__(self, store: ProblemStore, tickets: TicketService) -> None:
         self._store = store
         self._tickets = tickets
-        #: One press at a time: a second press on a problem waits, then finds the first one's result.
-        self._press = asyncio.Lock()
+        #: By problem key, each for as long as a press holds it: a second press on the problem waits,
+        #: then finds the result of the first one.
+        self._presses: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
     async def of(self, run: DevRunRow, findings: Sequence[FindingRow]) -> list[Problem]:
-        """The problems for the page of `run`: those that the owner decided there, and the open ones
-        that nobody decided."""
+        """The problems for the page of `run`: those that had their last press there, and the
+        open ones that nobody decided."""
         groups: dict[str, list[FindingRow]] = {}
         for f in findings:
             if is_outside(f) and f.state != "dropped":
@@ -106,11 +107,8 @@ class OutsideProblems:
         for key, same in groups.items():
             row = rows.get(key)
             mine = row is not None and row.run_id == run.id
-            if row is not None and row.state in _DECIDED:
-                shown = mine
-            else:
-                shown = any(f.state == "open" for f in same)
-            if shown:
+            decided = row is not None and row.state in _DECIDED
+            if mine or not decided and any(f.state == "open" for f in same):
                 found.append(Problem(tuple(same), row if mine else None))
         return found
 
@@ -119,8 +117,9 @@ class OutsideProblems:
     ) -> None:
         """A ticket for the problem of `f`, the first finding of a `Problem`. No second one: a
         problem with a ticket keeps it. An error of the tracker is on the row (`failed`)."""
-        async with self._press:
-            row = await self._row(run, f)
+        key = problem_key(run.repo_id, f)
+        async with self._lock(key):
+            row = (await self._store.problems([key])).get(key)
             if row is not None and row.state == "ticket":
                 return
             row = replace(_new_row(run, f, "pending", actor), target=target.target)
@@ -147,8 +146,9 @@ class OutsideProblems:
     async def drop(self, run: DevRunRow, f: FindingRow, *, actor: str) -> None:
         """The problem of `f`, the first finding of a `Problem`, needs no ticket. Raises
         `DevelopmentRefused` when it has one."""
-        async with self._press:
-            row = await self._row(run, f)
+        key = problem_key(run.repo_id, f)
+        async with self._lock(key):
+            row = (await self._store.problems([key])).get(key)
             if row is not None and row.state == "ticket":
                 raise DevelopmentRefused(HAS_TICKET)
             if row is not None and row.state == "dropped":
@@ -157,11 +157,8 @@ class OutsideProblems:
             await self._store.write_problem(_new_row(run, f, "dropped", actor), event)
             outside_counted("dropped", f.source)
 
-    async def _row(self, run: DevRunRow, f: FindingRow) -> ProblemRow | None:
-        """The row now, not as this request read it before it waited for the other press."""
-        forget_reads()
-        key = problem_key(run.repo_id, f)
-        return (await self._store.problems([key])).get(key)
+    def _lock(self, key: str) -> asyncio.Lock:
+        return self._presses.setdefault(key, asyncio.Lock())
 
 
 def _new_row(run: DevRunRow, f: FindingRow, state: ProblemState, actor: str) -> ProblemRow:
