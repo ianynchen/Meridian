@@ -52,6 +52,10 @@ owner cannot defer it.
 | Change it | A reply, then the answer run. Each suggestion adds or changes a criterion of the requirement, or removes the requirement. Accept closes the example `answered` |
 | Not useful | The example is `rejected` with the reason. No save, no review request |
 
+"Correct" is refused while a suggestion of an answer run on the example waits: "Accept or reject the waiting suggestion for this
+example first." Else the FRD could get two opposite criteria. The store checks this under the document lock, with the check that the
+example is open, so no answer run can store a suggestion between the check and the save.
+
 An example is **out of date** when the requirement or one of its criteria changed after it was made, or its quote is gone. Then
 "Correct" and "Change it" are refused. The next review with the switch on and a good session withdraws it and examines its
 requirement again. With the switch off, a review only withdraws it. After a failed session it stays open. A save that edits the

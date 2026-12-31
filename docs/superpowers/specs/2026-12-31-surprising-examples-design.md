@@ -60,7 +60,8 @@ It examines a set of requirements, and it does not run when the set is empty:
   built already.
 - **Later, in a full review or a re-check:** each requirement that is new, or whose statement changed, since the last review run in
   which the session succeeded, and each one whose example was withdrawn (part 6). A requirement for which the owner answered an
-  example is left out, also when its text changed.
+  example is left out, also when its text changed. A ratification that is later than that review run takes its place: a
+  ratified requirement with no change is not examined again.
 
 A new or changed acceptance criterion does not put its requirement in the set. So an answer to an example never brings a new example
 for the same requirement, and the examples end.
@@ -112,7 +113,8 @@ Special rules for the class `example`:
 ### 5. The three answers
 
 **Correct.** One press, no agent. Meridian adds the behavioural criterion (`given`, `when`, `then`) to the requirement with the next
-free id and closes the example as `accepted`, both in one transaction. As each save, this opens a review request.
+free id and closes the example as `accepted`, both in one transaction. As each save, this opens a review request. "Correct" is
+refused while a suggestion from "Change it" on the same example waits for a decision: the two answers would give opposite criteria.
 
 **Change it.** The owner takes the proposal or writes another rule. The answer goes to the present answer run, which suggests the
 edit. Two things are new for an example:
@@ -120,6 +122,8 @@ edit. Two things are new for an example:
 - A suggestion must have the case with its new result as an acceptance criterion, new or changed. Code checks that it changes the
   section, and else asks for a repair. The run can also give no suggestion, as today: when the answer is not clear or is in conflict
   with the PRD, it raises a finding. The example then stays open, and the owner answers again.
+- With more than one suggestion, each one must have the criterion, because the owner can accept only one, and that closes the
+  example. A suggestion that removes the requirement needs no criterion: "remove this rule" is a normal answer.
 - When the owner accepts the suggestion, the example closes as `answered` in the same transaction. When the owner rejects the
   suggestion, the example stays open.
 
@@ -159,7 +163,8 @@ Is this what you want?
   Reason: [                ]  [ Not useful ]
 ```
 
-After "Correct", the item says "Confirmed: added as AC-LIB-007.3". The normal reply box and the check box "Suggest edit from this
+After "Correct", the item says "Confirmed: added as AC-LIB-007.3". After "Correct" or "Not useful", the example stays in view with
+its result until the owner loads the page again. The normal reply box and the check box "Suggest edit from this
 answer" are not shown for an example. The page follows the present style; the build goes through impeccable and a screenshot check.
 
 ### 8. The setting

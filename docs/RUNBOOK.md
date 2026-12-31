@@ -563,7 +563,7 @@ start.
   `match-defects` and `improve` take a profile name only;
 - `[agents] web_lookups`, `[agents] delete_transcripts`, `[agents] consistency_pass`,
   `[agents] rating_pass`, `[agents] explain_pass`, `[agents] completeness_pass`,
-  `[agents] owner_brief_pass` or `[agents] appraisal` is not `true` or `false`;
+  `[agents] examples_pass`, `[agents] owner_brief_pass` or `[agents] appraisal` is not `true` or `false`;
 - a limit key (`time_cap_seconds`, `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars`) is
   not a positive integer or `"none"`, or a verb table has a key that is not a limit key or `profile`.
 
@@ -978,7 +978,8 @@ Is this what you want?
 - **Correct.** The case becomes an acceptance criterion of the requirement. This asks for a review: press **Review** before you ratify.
 - **Change it.** Choose the proposed rule or write another one, then press **Change it**. The agent suggests the edit, with the new
   result as a criterion, or removes the requirement. **Accept** closes the example. **Reject** leaves it open. When your answer is
-  not clear, or is in conflict with the PRD, the agent raises a finding and no suggestion: answer the example again.
+  not clear, or is in conflict with the PRD, the agent raises a finding and no suggestion: answer the example again. While the
+  suggestion waits, **Correct** is refused: "Accept or reject the waiting suggestion for this example first."
 - **Not useful.** Write a reason first. The FRD does not change, and no review judges the reason. Use it for a wrong or silly example.
 
 After **Correct** or **Not useful**, "Waiting on you" shows the result, for example "Example REQ-LIB-007: accepted — Confirmed:
