@@ -537,7 +537,7 @@ def test_a_type_table_sets_the_profile_and_the_limits_of_its_verbs(tmp_path: Pat
     assert {v: p for v, p in cfg.verbs.items() if p == "codex"} == {
         "review": "codex", "consistency": "codex", "system-review": "codex", "rate": "codex",
         "complete": "codex", "appraise": "codex", "match-defects": "codex",
-        "executor": "codex",
+        "executor": "codex", "examples": "codex",
     }  # fmt: skip
     assert cfg.verbs["builder"] == "sonnet" and "design" not in cfg.verbs
     assert cfg.limits["review"] == Limits(600, 20, 4)  # the type, then [agents]

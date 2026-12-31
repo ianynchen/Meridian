@@ -193,7 +193,7 @@ tool_calls = 150
 [agents.types.editor]        # revise, plan-fix, improve
 profile = "sonnet"
 
-[agents.types.reviewer]      # review, builder, executor, consistency, system-review, rate, complete, appraise, match-defects
+[agents.types.reviewer]      # review, builder, executor, consistency, system-review, rate, complete, examples, appraise, match-defects
 profile = "opus"             # another model than the writer: a real second opinion
 time_cap_seconds = 900
 max_attempts = 2
@@ -227,7 +227,7 @@ tool_calls = 400
 #                    design-details, low-level-design, decisions, lookup, builder,
 #                    consistency, plan, plan-fix, research, research-skip, system-review,
 #                    code
-# The session verbs: rate, explain, complete, owner_brief, executor, appraise, match-defects,
+# The session verbs: rate, explain, complete, examples, owner_brief, executor, appraise, match-defects,
 #                    improve (a profile name only)
 
 [agents.verbs]
@@ -255,6 +255,7 @@ appraise = "sonnet"          # another model than `review`: a model can favour i
 # explain = "sonnet"
 # complete = "opus"
 # owner_brief = "sonnet"
+# examples = "opus"
 # match-defects = "opus"
 # improve = "sonnet"
 # check-propose = "sonnet"

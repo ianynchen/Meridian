@@ -8,10 +8,12 @@ run hold: it has its own state and builds its own verbs.
 """
 
 import asyncio
+import inspect
 import json
 import logging
 import re
 from collections.abc import (
+    Awaitable,
     Callable,
     Collection,
     Mapping,
@@ -35,6 +37,8 @@ from meridian.application.assistants.prompts import (
     complete_prompt,
     complete_repair_prompt,
     complete_system,
+    examples_repair_prompt,
+    examples_system,
     executor_prompt,
     executor_system,
     explain_prompt,
@@ -71,6 +75,7 @@ from meridian.application.docmodel import (
     ItemGraph,
     builder_schema,
     complete_schema,
+    examples_schema,
     explain_schema,
     item_graph,
     rate_schema,
@@ -597,6 +602,14 @@ class _Passes:
                 repair_prompt,  # never sent: a failed check is sent as `complete_repair_prompt`
             )
         )
+        self._examples = _built(
+            lambda: _Verb(
+                examples_system(),
+                examples_schema(),
+                examples_repair_prompt,
+                repair_prompt,  # never sent: a failed check is sent as `examples_repair_prompt`
+            )
+        )
 
     def _prompt(self, verb: str) -> int | None:
         """The prompt budget of a pass: the size of its verb, or of its agent type."""
@@ -738,7 +751,7 @@ class _Passes:
         spec: _Verb,
         first: Callable[[], str],
         key: str,
-        check: Callable[[list[Mapping[str, object]]], list[str]],
+        check: Callable[[list[Mapping[str, object]]], list[str] | Awaitable[list[str]]],
         deadline: float | None,
         tokens: dict[str, object],
         tools: Sequence[EngineTool] = (),
@@ -784,7 +797,10 @@ class _Passes:
                             continue
                         given = turn.structured_output[key]
                         assert isinstance(given, list)  # the schema's shape
-                        if problems := check(given):
+                        problems = check(given)
+                        if inspect.isawaitable(problems):  # a check that reads the store
+                            problems = await problems
+                        if problems:
                             reason = "; ".join(problems[:3])
                             prompt = spec.retry("\n".join(f"- {p}" for p in problems))
                             continue

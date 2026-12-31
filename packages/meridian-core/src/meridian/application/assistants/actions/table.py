@@ -50,6 +50,8 @@ _ENTRIES = (
     ),
     Action(name="rate", agent_type="reviewer", kind="session"),
     Action(name="complete", agent_type="reviewer", kind="session"),
+    # the surprising results of an FRD (MERIDIAN-295)
+    Action(name="examples", agent_type="reviewer", kind="session"),
     Action(
         name="decisions",
         agent_type="recorder",

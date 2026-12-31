@@ -276,6 +276,14 @@ def complete_schema(declaration: Declaration, type_id: str) -> dict[str, object]
     return _object({"gaps": {"type": "array", "items": gap}})
 
 
+def examples_schema() -> dict[str, object]:
+    """JSON Schema (vendor-strict subset) for the output of a session that finds surprising
+    examples (MERIDIAN-295): the seven texts of each example."""
+    names = ("requirement", "quote", "given", "when", "then", "why", "proposal")
+    example = _object({name: dict(_STRING) for name in names})
+    return _object({"examples": {"type": "array", "items": example}})
+
+
 def _parent_item(doc_type: DocumentType) -> dict[str, object]:
     """The review item's `parent_item` (design-evidence §2), for a type with a parent."""
     return {} if doc_type.parent is None else {"parent_item": dict(_OPTIONAL_STRING)}
