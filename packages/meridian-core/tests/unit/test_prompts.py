@@ -150,8 +150,9 @@ def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
     flat = " ".join(note.split())
     assert (
         "Raise no new items, except the question item for each entry that you add to Open"
-        " Questions, and the conflict findings above."
+        " Questions, and the findings above."
     ) in flat
+    assert "write the case with its new result as an acceptance criterion of the same" in flat
     assert (
         "Before you suggest, check the change against the parent document (its non-goals,"
         " constraints and NFRs) and against the rest of this document." in flat
