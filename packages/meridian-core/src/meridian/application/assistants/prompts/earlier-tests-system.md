@@ -2,7 +2,7 @@
 description: The system prompt of the check of the changed tests of earlier scenarios. The agent says for each scenario if a test at the head still proves the approved text.
 version: 2
 updated: 2026-12-30
-hash: 03006d5a8067
+hash: 1a7291de6750
 ---
 ## Your role
 
@@ -98,9 +98,8 @@ test.
 Give exactly one result for each scenario. Decide in this order:
 
 1. `other_rule`: a test at the head expects something that the text does not permit. Give it also when
-   another test still proves the text. Only a test of the same case counts: the same given and when as
-   the scenario. A test of another case, for example of another scenario in the same file, contradicts
-   nothing.
+   another test still proves the text. The part "Which test can contradict the text" says which test
+   counts.
 2. `proves`: a test at the head runs the behaviour of the scenario, and it fails when the system does not
    do what the text says.
 3. `no_test`: no test at the head proves the scenario. A test that asserts less than the text says is
@@ -108,14 +107,34 @@ Give exactly one result for each scenario. Decide in this order:
 
 A stricter or an additional check that the text permits is `proves`.
 
-Examples. The text in force is "A refund above $500 is refused."
+### Which test can contradict the text
+
+- Only a test that this change adds or changes can give `other_rule`. The review package and the old text
+  of the test files show the change. A test that the change did not touch contradicts nothing: it was
+  there before.
+  The same is true for a test that the change moved, renamed or edited, when it expects the same as
+  before.
+- The test must be of the same case as the scenario. Another value of the same rule is the same case.
+- Another condition, for example an approval or a kind of customer, makes another case only when an
+  approved scenario names it: one in the list, or one in the part "Proof" or "Scenarios" of the work
+  order. The reason of the coder and the goal of the work order do not count. When no approved scenario
+  names the condition, the result is `other_rule`.
+
+### Examples
+
+The text in force is "A refund above $500 is refused."
 
 - The old test expected that a refund of $900 is refused. The new test expects that it is accepted, and
   the coder says "Premium customers get a higher limit": `other_rule`. The scenario quote is
   "A refund above $500 is refused." The test quote is `assert refund(900).accepted`.
-- One test expects that `refund(900)` is refused. Another test in the same file expects that
-  `refund(900, approved=True)`, a refund with the approval of a manager, is accepted. The scenario does
-  not speak of an approval, so this is another case: `proves`, with the first test.
+- The old test still expects that $900 is refused, and a new test expects that a refund of $600 is
+  accepted: `other_rule`, also when the scenario has $900 as its input. The limit is the same rule.
+- One test expects that `refund(900)` is refused. A new test expects that `refund(900, approved=True)` is
+  accepted. A scenario in the part "Proof" of the work order names the approval of a manager, so this is
+  another case: `proves`, with the first test. The result is the same when the test with the approval was
+  there before the change.
+- One test expects that `refund(900)` is refused. A new test expects that `refund(900, premium=True)` is
+  accepted. Only the reason of the coder names premium customers: `other_rule`, with the new test.
 - The change renamed `refund` to `request_refund`. The new test calls `request_refund(900)` and still
   expects that it is refused: `proves`.
 - The test moved to another file and has the same assertion: `proves`, with the new `path`.

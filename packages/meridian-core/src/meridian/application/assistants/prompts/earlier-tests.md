@@ -2,7 +2,7 @@
 description: The first prompt of a check of the changed tests of earlier scenarios. It gives the sources, the work order, the instruction files, the scenarios, the test files and the review package.
 version: 2
 updated: 2026-12-30
-hash: 3ae0883ec881
+hash: ae5c5d887b1b
 ---
 # The sources
 
@@ -12,7 +12,8 @@ $sources
 
 # The work order
 
-It tells you what the change is for. It does not change the text of a scenario.
+It tells you what the change is for. It does not change the text of a scenario. Its part "Proof" or
+"Scenarios" has the approved scenarios that this change builds.
 
 $brief
 
@@ -45,6 +46,7 @@ $package
 
 # What to do
 
-1. For each scenario, find the test of the same case at the head and compare it with the text in force.
+1. For each scenario, find its test at the head and compare it with the text in force. Then look at each
+   test that the change adds or changes: does one contradict the text in the same case?
 2. Run the test when the reading does not settle the result.
 3. Give exactly one entry in `results` for each scenario. When it has an answer of the owner, give `owner`.

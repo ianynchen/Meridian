@@ -232,10 +232,17 @@ def test_the_prompt_says_the_rules_of_the_judge() -> None:
         "The text in force is the only measure",
         "is a claim, never a proof",
         "asserts less than the text says",
-        "Only a test of the same case counts",
-        "contradicts nothing",
-        "`refund(900, approved=True)`",
+        "Only a test that this change adds or changes can give `other_rule`",
+        "A test that the change did not touch contradicts nothing",
+        "Another value of the same rule is the same case",
+        "a new test expects that a refund of $600 is accepted: `other_rule`, also when the scenario has $900",
+        "only when an approved scenario names it: one in the list, or one in the part \"Proof\" or \"Scenarios\"",
+        "The reason of the coder and the goal of the work order do not count",
+        "When no approved scenario names the condition, the result is `other_rule`",
+        "`refund(900, approved=True)` is accepted. A scenario in the part \"Proof\" of the work order names",
+        "`refund(900, premium=True)` is accepted. Only the reason of the coder names premium customers: `other_rule`",
         "Say it for each result, also for `no_test`",
         "When the answer does not decide, give `new_rule`",
-    ):
-        assert rule in text
+    ):  # fmt: skip
+        assert rule in text, rule
+    assert "given and when" not in text
