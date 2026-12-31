@@ -730,7 +730,9 @@ async def test_the_new_rule_with_the_old_text_stops_the_run_again(pay: Shop, res
     pay.said = other_rule()
     await pay.start(works(RAISED, TEST))
     await pay.reply("The new rule is right.")
-    red = gives(result, "new_rule", command="false")  # no result makes a finding of this answer
+    red = gives(
+        result, "new_rule", command="sh -c false"
+    )  # no result makes a finding of this answer
     pay.said = other_rule("new_rule") if result == "other_rule" else red
     files: dict[str, str | None] = {TEST: None} if result == "no_test" else {}
     run = await pay.again(works(files, TEST))
