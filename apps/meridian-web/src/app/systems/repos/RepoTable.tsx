@@ -7,6 +7,7 @@ import {
   displayUrl,
   linkText,
   scanTime,
+  startLine,
   stateTag,
 } from "@/lib/systems";
 import { Tag } from "../../projects/parts";
@@ -54,6 +55,7 @@ export function RepoTable({
         {repos.map((r) => {
           const tag = stateTag(r);
           const check = checkLine(r);
+          const start = startLine(r);
           const notes = [r.nothing_read, r.install_error, r.enrich].filter(
             (n): n is string => n !== null,
           );
@@ -99,6 +101,12 @@ export function RepoTable({
                 {check.other && (
                   <span className="why">
                     The last scan proposes: <code>{check.other}</code>
+                  </span>
+                )}
+                {start.other && (
+                  <span className="why">
+                    The last scan proposes to start the app with:{" "}
+                    <code>{start.other}</code>
                   </span>
                 )}
               </th>

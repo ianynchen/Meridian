@@ -24,7 +24,8 @@ export function CheckForm({
 }) {
   const { command, other } = checkLine(repo);
   const start = startLine(repo);
-  const { hasCi, why, unsure } = proposedCheck(repo);
+  const { hasCi, why, unsure, ...proposed } = proposedCheck(repo);
+  const both = proposed.command && proposed.start;
   return (
     <SystemForm
       title={`Check command of ${repo.name}`}
@@ -85,7 +86,10 @@ export function CheckForm({
       }
       onCancel={onCancel}
     >
-      <Lines label="Why this command" lines={why} />
+      <Lines
+        label={both ? "Why these commands" : "Why this command"}
+        lines={why}
+      />
       <Lines label="Check these points" lines={unsure} />
     </SystemForm>
   );

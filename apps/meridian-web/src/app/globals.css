@@ -1509,9 +1509,13 @@ p.cycle-row > a {
 
 /* The start checks under the openers: a muted line for each repo; a red one waits on the owner. */
 .start-checks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
   margin: 0.75rem 0 0;
   padding: 0;
   list-style: none;
+  color: var(--muted);
   font-size: var(--step--1);
 }
 
@@ -1520,19 +1524,15 @@ p.cycle-row > a {
   margin: 0;
 }
 
-.start-checks li + li {
-  margin-top: 0.35rem;
-}
-
-.start-checks p[role="status"] {
+.start-checks li > p {
   max-width: var(--measure);
   margin: 0;
-  color: var(--muted);
   overflow-wrap: anywhere;
 }
 
-.start-checks .red p[role="status"] {
+.start-checks .red {
   color: var(--ink);
+  margin-bottom: 0.5rem;
 }
 
 .start-checks .tag {
@@ -1540,7 +1540,7 @@ p.cycle-row > a {
 }
 
 /* Room for the focus ring, clear of the line above it. */
-.start-checks summary {
+.start-output {
   width: fit-content;
   margin-top: 0.25rem;
 }

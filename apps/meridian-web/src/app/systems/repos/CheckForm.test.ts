@@ -74,6 +74,14 @@ describe("CheckForm", () => {
     expect(page).not.toContain("The last scan proposes:");
   });
 
+  it("names the reasons by what the proposal has", () => {
+    const why = ["ci.yml"];
+    const page = (p: object) =>
+      html(repo({ check_proposed: { command: "make check", why, ...p } }));
+    expect(page({ start_command: PROPOSED })).toContain("Why these commands");
+    expect(page({ start_command: "" })).toContain("Why this command");
+  });
+
   it("has each proposal under its own field when both differ", () => {
     const page = html(
       repo({

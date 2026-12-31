@@ -35,7 +35,7 @@ import {
   StartConfirm,
   useDevelopment,
 } from "./Development";
-import { StartChecks } from "./StartChecks";
+import { pressId, StartChecks } from "./StartChecks";
 
 type ComponentsOut = components["schemas"]["ComponentsOut"];
 type Queue = components["schemas"]["QueueOut"];
@@ -669,20 +669,18 @@ export function WorkQueue({
       focusAfter({ current: pressed }, !(await dev.again(r.run_id, skipCheck)));
   }
 
-  async function onCheckStart(
-    checkId: string,
-    press: "again" | "skip",
-    pressed: HTMLButtonElement | null = null,
-  ) {
-    const done = await dev.startCheck(checkId, press);
+  /** A press of a start check, or Cancel (`press` null) of its question: the focus goes to the
+   * status line after a press that worked, else back to the button. */
+  async function onCheckStart(checkId: string, press: "again" | "skip" | null) {
+    const done = press !== null && (await dev.startCheck(checkId, press));
     setAskSkip(null);
-    focusAfter({ current: pressed }, !done); // as "Start again"
-  }
-
-  function onCancelSkip() {
-    setAskSkip(null);
-    // the question took the place of its button: the one that comes back is a new element
-    setTimeout(() => document.getElementById(`skip-${asked}`)?.focus());
+    const id = pressId(checkId, press ?? "skip");
+    const button = {
+      get current() {
+        return document.getElementById(id) as HTMLButtonElement | null;
+      },
+    };
+    focusAfter(button, !done);
   }
 
   if (queue === undefined)
@@ -806,18 +804,16 @@ export function WorkQueue({
           onCancel={onCancelTickets}
         />
       )}
-      {devView && (
-        <StartChecks
-          view={devView}
-          asked={asked}
-          busy={busy}
-          off={boxOpen}
-          onAgain={(id, pressed) => onCheckStart(id, "again", pressed)}
-          onAsk={setAskSkip}
-          onSkip={(id) => onCheckStart(id, "skip")}
-          onCancel={onCancelSkip}
-        />
-      )}
+      <StartChecks
+        view={devView}
+        asked={asked}
+        busy={busy}
+        off={boxOpen}
+        onAgain={(id) => onCheckStart(id, "again")}
+        onAsk={setAskSkip}
+        onSkip={(id) => onCheckStart(id, "skip")}
+        onCancel={() => asked && onCheckStart(asked, null)}
+      />
       {/* always there, so a screen reader announces the text put in it */}
       <p role="status" className="tk-status" ref={statusLineRef} tabIndex={-1}>
         {view

@@ -317,6 +317,32 @@ describe("the start checks", () => {
       expect(polls(view([], { starts: [start({ state })] }))).toBe(false);
   });
 
+  it("is read on until Meridian starts the next wave after a check", () => {
+    for (const state of ["passed", "skipped"] as const) {
+      const next = { starts: [start({ state })], started_from: 1 };
+      expect(polls(view([], next))).toBe(true); // `start` is on, and no run exists yet
+      expect(polls(view([], { ...next, paused: true }))).toBe(false);
+      expect(polls(view([], { ...next, started_from: null }))).toBe(false);
+    }
+  });
+
+  it("is not read again in a state that stays: all done, or a wave that something holds", () => {
+    for (const [wave, why] of [
+      [null, "Each wave is complete"],
+      [2, "Make the tickets first: WO-2 has no ticket"],
+      [2, "web does not start on main (abc1234)"],
+    ] as const)
+      expect(
+        polls(
+          view([], {
+            starts: [start({ state: "skipped" })],
+            started_from: 1,
+            start: { wave, on: false, why },
+          }),
+        ),
+      ).toBe(false);
+  });
+
   it("shows the API's line; while paused, one that has not begun says what it needs", () => {
     const text = "Meridian starts shop on main";
     for (const state of ["due", "waiting"] as const) {
@@ -328,6 +354,27 @@ describe("the start checks", () => {
     expect(startText(start({ state: "running", text }), true)).toBe(text);
     expect(startText(start({}), true)).toBe(
       "shop does not start on main (abc1234): exit 1",
+    );
+  });
+
+  it("says which other repos the next wave still waits for", () => {
+    const shop = start({});
+    const other = (repo: string, state: Start["state"]) =>
+      start({ repo, repo_id: repo, state });
+    const line = (...others: Start[]) =>
+      skipLine(view([], { starts: [shop, ...others] }), shop);
+    const rest = "It starts on a main that does not start.";
+    expect(line(other("web", "red"), other("api", "passed"))).toBe(
+      `The next wave then waits only for web. ${rest}`,
+    );
+    expect(line(other("web", "red"), other("api", "due"))).toBe(
+      `The next wave then waits only for web and api. ${rest}`,
+    );
+    expect(
+      line(other("web", "red"), other("api", "waiting"), other("b", "running")),
+    ).toBe(`The next wave then waits only for web, api and b. ${rest}`);
+    expect(line(other("web", "skipped"))).toBe(
+      "The next wave starts on a main that does not start.",
     );
   });
 

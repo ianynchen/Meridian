@@ -39,8 +39,16 @@ const html = (
   );
 
 describe("StartChecks", () => {
-  it("is empty with no start check", () => {
-    expect(html([])).toBe("");
+  it("has one status line that is always there, so a first line is announced once", () => {
+    expect(html([])).toBe('<p role="status" class="sr-only"></p>');
+    const page = html([
+      red,
+      { ...red, repo_id: "b", text: "api starts on main" },
+    ]);
+    expect(page).toContain(
+      `<p role="status" class="sr-only">${red.text}. api starts on main</p>`,
+    );
+    expect(page.match(/role="status"/g)).toHaveLength(1);
   });
 
   it("has one line for each repo, and no button on one that is not red", () => {

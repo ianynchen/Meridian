@@ -4,6 +4,11 @@ import type { DevView } from "./Development";
 
 type Start = DevView["starts"][number];
 
+/** The id of a press's button: the question takes its place, so the button that comes back for the
+ * focus is a new element. */
+export const pressId = (checkId: string, press: "again" | "skip") =>
+  `start-${press}-${checkId}`;
+
 /** The start checks of a TDD: one line for each repo. A red one waits on the owner: its output in
  * a fold and its two presses. `asked`: the check whose "Continue without the check" question is
  * open. `off`: another box is open. */
@@ -17,63 +22,74 @@ export function StartChecks({
   onSkip,
   onCancel,
 }: {
-  view: DevView;
+  view: DevView | null;
   asked: string | null;
   busy: boolean;
   off: boolean;
-  onAgain: (checkId: string, pressed: HTMLButtonElement) => void;
+  onAgain: (checkId: string) => void;
   onAsk: (checkId: string) => void;
   onSkip: (checkId: string) => void;
   onCancel: () => void;
 }) {
-  if (view.starts.length === 0) return null;
+  const starts = view?.starts ?? [];
+  const lines = starts.map((s) => startText(s, !!view?.paused));
   return (
-    <ul className="start-checks" aria-label="Start checks">
-      {view.starts.map((s) => (
-        <li key={s.repo_id} className={s.state === "red" ? "red" : undefined}>
-          {/* it stays while its text changes, so a screen reader announces the result */}
-          <p role="status">
-            {startText(s, view.paused)}
-            {s.state === "red" && (
-              <>
-                {" "}
-                <span className="tag you">waits on you</span>
-              </>
-            )}
-          </p>
-          {s.state === "red" && s.check_id && (
-            <>
-              {s.output && (
-                <details>
-                  <summary>
-                    Output<span className="sr-only"> of {s.repo}</span>
-                  </summary>
-                  <pre className="wo-quote">{s.output}</pre>
-                </details>
+    <>
+      {/* always there, so a screen reader announces a line that comes or changes */}
+      <p role="status" className="sr-only">
+        {lines.join(". ")}
+      </p>
+      {view && starts.length > 0 && (
+        <ul className="start-checks" aria-label="Start checks">
+          {starts.map((s, i) => (
+            <li
+              key={s.repo_id}
+              className={s.state === "red" ? "red" : undefined}
+            >
+              <p>
+                {lines[i]}
+                {s.state === "red" && (
+                  <>
+                    {" "}
+                    <span className="tag you">waits on you</span>
+                  </>
+                )}
+              </p>
+              {s.state === "red" && s.check_id && (
+                <>
+                  {s.output && (
+                    <details>
+                      <summary className="start-output">
+                        Output<span className="sr-only"> of {s.repo}</span>
+                      </summary>
+                      <pre className="wo-quote">{s.output}</pre>
+                    </details>
+                  )}
+                  {asked === s.check_id ? (
+                    <SkipConfirm
+                      start={s}
+                      line={skipLine(view, s)}
+                      busy={busy}
+                      onSkip={onSkip}
+                      onCancel={onCancel}
+                    />
+                  ) : (
+                    <Presses
+                      start={s}
+                      checkId={s.check_id}
+                      paused={view.paused}
+                      off={busy || off}
+                      onAgain={onAgain}
+                      onAsk={onAsk}
+                    />
+                  )}
+                </>
               )}
-              {asked === s.check_id ? (
-                <SkipConfirm
-                  start={s}
-                  line={skipLine(view, s)}
-                  busy={busy}
-                  onSkip={onSkip}
-                  onCancel={onCancel}
-                />
-              ) : (
-                <Presses
-                  start={s}
-                  checkId={s.check_id}
-                  paused={view.paused}
-                  off={busy || off}
-                  onAgain={onAgain}
-                  onAsk={onAsk}
-                />
-              )}
-            </>
-          )}
-        </li>
-      ))}
-    </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
@@ -89,7 +105,7 @@ function Presses({
   checkId: string;
   paused: boolean;
   off: boolean;
-  onAgain: (checkId: string, pressed: HTMLButtonElement) => void;
+  onAgain: (checkId: string) => void;
   onAsk: (checkId: string) => void;
 }) {
   const why = useId();
@@ -97,15 +113,16 @@ function Presses({
     <div className="tk-line">
       <button
         type="button"
+        id={pressId(checkId, "again")}
         disabled={off || paused}
         aria-describedby={paused ? why : undefined}
-        onClick={(e) => onAgain(checkId, e.currentTarget)}
+        onClick={() => onAgain(checkId)}
       >
         Check again<span className="sr-only">: {start.repo}</span>
       </button>
       <button
         type="button"
-        id={`skip-${checkId}`}
+        id={pressId(checkId, "skip")}
         disabled={off}
         onClick={() => onAsk(checkId)}
       >
