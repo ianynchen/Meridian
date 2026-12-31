@@ -810,7 +810,7 @@ def test_the_start_command_has_the_rules_of_the_sandbox_one_order_and_a_whole_ex
 @pytest.mark.parametrize(
     "name",
     ["plan.md", "integration-plan.md", "code-review-system.md", "decision-check-system.md",
-     "pr-review-system.md", "verify-system.md"],
+     "earlier-tests-system.md", "pr-review-system.md", "verify-system.md"],
 )  # fmt: skip
 def test_the_prompts_that_name_commands_give_the_rules_of_the_sandbox(name: str) -> None:
     text = " ".join(prompts._text(name).split())
@@ -824,7 +824,8 @@ def test_the_prompts_that_name_commands_give_the_rules_of_the_sandbox(name: str)
     "name",
     ["check-propose-system.md", "code-system.md", "integration-test-system.md", "plan.md",
      "integration-plan.md",
-     "code-review-system.md", "decision-check-system.md", "pr-review-system.md", "verify-system.md"],
+     "code-review-system.md", "decision-check-system.md", "earlier-tests-system.md",
+     "pr-review-system.md", "verify-system.md"],
 )  # fmt: skip
 def test_the_prompts_that_name_commands_say_how_an_app_builds_in_the_sandbox(name: str) -> None:
     text = " ".join(prompts._text(name).split())
@@ -844,7 +845,7 @@ TEST_PLANS = "When the scheme has more than one test plan, add `-testPlan 'NAME'
 @pytest.mark.parametrize(
     "name",
     ["code-system.md", "integration-test-system.md", "code-review-system.md",
-     "decision-check-system.md", "pr-review-system.md",
+     "decision-check-system.md", "earlier-tests-system.md", "pr-review-system.md",
      "verify-system.md"],
 )  # fmt: skip
 def test_a_session_knows_how_to_test_an_app_and_what_a_refusal_means(name: str) -> None:
@@ -956,8 +957,8 @@ def test_the_compose_file_of_the_example_is_there_for_the_red_proof() -> None:
 # Each of these sessions gets Docker and the local ports with the owner's switch.
 @pytest.mark.parametrize(
     "name",
-    ["code-review-system.md", "decision-check-system.md", "pr-review-system.md",
-     "verify-system.md"],
+    ["code-review-system.md", "decision-check-system.md", "earlier-tests-system.md",
+     "pr-review-system.md", "verify-system.md"],
 )  # fmt: skip
 def test_a_reviewer_never_uses_a_service_of_the_machine_also_without_docker(name: str) -> None:
     text = " ".join(prompts._text(name).split())
@@ -968,7 +969,8 @@ def test_a_reviewer_never_uses_a_service_of_the_machine_also_without_docker(name
 @pytest.mark.parametrize(
     "name",
     ["code-system.md", "integration-test-system.md", "code-review-system.md",
-     "decision-check-system.md", "pr-review-system.md", "verify-system.md"],
+     "decision-check-system.md", "earlier-tests-system.md", "pr-review-system.md",
+     "verify-system.md"],
 )  # fmt: skip
 def test_a_session_with_docker_knows_what_it_must_not_touch(name: str) -> None:
     text = " ".join(prompts._text(name).split())
