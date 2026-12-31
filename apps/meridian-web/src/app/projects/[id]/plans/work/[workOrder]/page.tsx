@@ -12,7 +12,9 @@ import {
   baseCheckOutput,
   briefLine,
   changedLine,
+  earlierTestsLine,
   findingCounts,
+  findingSource,
   pollsWorkOrder,
   proofLineAt,
   readWorkOrder,
@@ -125,7 +127,7 @@ function FindingView({ f, historyOpen }: { f: Finding; historyOpen: boolean }) {
     <li className="wo-finding">
       <p className="wo-fhead">
         <strong>{f.severity === "important" ? "Important" : "Nit"}</strong>
-        <span>{f.source}</span>
+        <span>{findingSource(f.source)}</span>
         <Tag kind={kind}>{text}</Tag>
         <ProvenTag f={f} />
       </p>
@@ -136,7 +138,7 @@ function FindingView({ f, historyOpen }: { f: Finding; historyOpen: boolean }) {
         </p>
       )}
       {f.quote && <pre className="wo-quote">{f.quote}</pre>}
-      <p>{f.scenario}</p>
+      <p className="prose">{f.scenario}</p>
       {f.handed_over && (
         <p className="wo-refused">Given to the other agent: {f.handed_over}</p>
       )}
@@ -484,7 +486,9 @@ function Audit({ v }: { v: WorkOrder }) {
             {e.sha && <span className="wo-mono">{sha7(e.sha)}</span>}
             {Object.keys(e.detail).length > 0 && (
               <span className="wo-detail">
-                {appTestsLine(e) ?? JSON.stringify(e.detail)}
+                {appTestsLine(e) ??
+                  earlierTestsLine(e) ??
+                  JSON.stringify(e.detail)}
               </span>
             )}
           </li>
