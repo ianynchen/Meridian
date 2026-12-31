@@ -55,8 +55,12 @@ output, before the items are stored. So the examples and the findings of a revie
 It examines a set of requirements, and it does not run when the set is empty:
 
 - **The first time:** all requirements of the FRD.
+- **The first time, for an FRD that was ratified before:** only each requirement that is new, or whose statement changed, since the
+  last ratification. Example: a small PRD change sends an old FRD to a new review; it brings no examples on requirements that are
+  built already.
 - **Later, in a full review or a re-check:** each requirement that is new, or whose statement changed, since the last review run in
-  which the session succeeded. A requirement for which the owner answered an example is left out, also when its text changed.
+  which the session succeeded, and each one whose example was withdrawn (part 6). A requirement for which the owner answered an
+  example is left out, also when its text changed.
 
 A new or changed acceptance criterion does not put its requirement in the set. So an answer to an example never brings a new example
 for the same requirement, and the examples end.
@@ -77,7 +81,7 @@ rare user) and work out the result that the text gives. Keep a case only when al
 - A reasonable owner could say "I did not want that".
 - No acceptance criterion, decision or out-of-scope entry says the result already.
 
-It gives the best five or fewer. None is a good answer.
+It gives the best five or fewer, and at most one for a requirement. None is a good answer.
 
 For each example it gives: the `requirement`, a `quote` (the exact words that cause the result), `given`, `when` and `then` with
 concrete values, `why` (one sentence: why it can surprise) and `proposal` (one other rule, as a full answer that the owner can send).
@@ -86,7 +90,7 @@ concrete values, `why` (one sentence: why it can surprise) and `proposal` (one o
 
 - The `requirement` is in the set, and the `quote` is in the FRD or the PRD.
 - The example can become an acceptance criterion: code builds the change that "Correct" makes and runs the save checks on it.
-- No text is empty, and there are at most five examples.
+- No text is empty, there are at most five examples, and no requirement has two.
 
 A failed check gives one repair turn. An example that still fails is dropped alone, and the run's usage records it.
 
@@ -99,7 +103,8 @@ refuses approval while one is open. The parts of the example go into a new nulla
 Special rules for the class `example`:
 
 - It is not rated by the rating pass, not explained by the explain session, and not judged by the appraisal.
-- An open or new example does not make the next review a full one. A clean FRD with five answered examples gets a re-check.
+- An open or new example does not make the next review a full one: `review_scope` and the count `new_blocking` of the run leave
+  examples out. A clean FRD with five answered examples gets a re-check.
 - Only the owner closes it. An `answered` entry of the review for it is refused, as for the list "The agent's calls".
 - It cannot be deferred.
 - The review takes an answered example as input of the owner and does not question it (one rule in `review-system.md`).
@@ -112,8 +117,9 @@ free id and closes the example as `accepted`, both in one transaction. As each s
 **Change it.** The owner takes the proposal or writes another rule. The answer goes to the present answer run, which suggests the
 edit. Two things are new for an example:
 
-- The suggestion must have the case with its new result as an acceptance criterion, new or changed. Code checks that it changes the
-  section, and else asks for a repair.
+- A suggestion must have the case with its new result as an acceptance criterion, new or changed. Code checks that it changes the
+  section, and else asks for a repair. The run can also give no suggestion, as today: when the answer is not clear or is in conflict
+  with the PRD, it raises a finding. The example then stays open, and the owner answers again.
 - When the owner accepts the suggestion, the example closes as `answered` in the same transaction. When the owner rejects the
   suggestion, the example stays open.
 
@@ -122,7 +128,9 @@ reason. This is the way out for a wrong or silly example.
 
 ### 6. When the text changes under an open example
 
-An example is out of date when its `quote` is not in the text any more. "Correct" and "Change it" are then off, with the line "The
+An example is out of date when the statement of its requirement, or the criteria of that requirement, changed after the example was
+made, or when its `quote` is not in the text any more. Example: the owner accepts the fix of another finding, and it adds a grace
+period to the same requirement. The result in the example can then be wrong. "Correct" and "Change it" are off, with the line "The
 text changed after this example. Press Review." The next review closes it as `withdrawn` and examines its requirement again. An
 edit by hand of the requirement also closes its open examples as `withdrawn`, not as `answered`.
 
@@ -178,7 +186,7 @@ on it.
 | `authoring/examples.py` | The answers: the criterion of "Correct", the closes, "out of date" |
 | `assistants/example_metrics.py` | The metric and the log line |
 | Prompts `examples.md`, `examples-system.md`, `examples-repair.md` | The session |
-| `assistants/review.py` | One new task in the list of review tasks, before the rating pass; `review_scope` leaves examples out |
+| `assistants/review.py` | One new task in the list of review tasks, before the rating pass; `review_scope` and `new_blocking` leave examples out |
 | Web: `ExampleItem.tsx` | The block of part 7 |
 
 The API gets the field `example` on an item (with `current`: true or false) and the switch in the settings. The routes stay the same:
@@ -192,9 +200,11 @@ Test first, each through the real path with a scripted agent:
 - "Correct" adds the criterion with the next id and closes the item; when the save is refused, neither happens.
 - The review after five "Correct" is a re-check, not a full review, and gives no new examples.
 - "Change it": a suggestion with no criterion goes back for repair; Accept closes the example; Reject leaves it open.
+- "Change it" with an unclear answer: the run gives a finding and no suggestion, and the example stays open.
 - "Not useful" opens no review request.
+- An FRD that was ratified before the first session: only its changed requirements are examined.
 - A changed statement brings its requirement into the set; a changed criterion does not; an answered requirement stays out.
-- A stale example is refused, then withdrawn at the next review, and its requirement is examined again.
+- A new criterion from another fix makes the example of that requirement out of date. It is refused, then withdrawn at the next review, and its requirement is examined again.
 - A failed session leaves the review successful, and the next review has the same set.
 - A TDD or PRD review never starts the session, and neither does a review with the switch off.
 
@@ -203,6 +213,7 @@ One live test with a real agent, not in CI: an FRD with the calendar-day rule. T
 
 ## Known limits
 
+- A requirement with two surprising cases shows only the better one.
 - An owner-answered requirement that changes a lot later gets no new example. The normal review still reads it.
 - One agent judges what is surprising. There is no second one that filters; the measure tells if that is needed.
 - A criterion is always behavioural. A limit such as "95 % in 2 seconds" cannot be an example.
