@@ -25,6 +25,7 @@ from meridian.application.development.earlierrules import (
     judged_again,
     question_of,
     result_entry,
+    waiting_of,
 )
 from meridian.application.development.findings import finding_key
 from meridian.application.development.integration import taker
@@ -93,10 +94,44 @@ def test_the_question_is_about_the_first_document_only() -> None:
     assert (asked.document_id, asked.scenarios) == (DOC, ("IS-PAY-03", "IS-PAY-04"))
     assert asked.text_shas == (first.judged.link.text_sha, second.judged.link.text_sha)
     for part in (
-        "Which one is right, the scenario or the new test?", f'IS-PAY-03 says: "{TEXT}"',
+        "Which one is right, the scenario or the new test?", f'IS-PAY-03 says: "Expected: {TEXT}"',
         "`test_cap`", "refund(900) == 'accepted'", 'The coding agent says: "Premium customers',
     ):  # fmt: skip
         assert part in asked.question
+
+
+ITEM = {
+    "id": "IS-PAY-03", "name": "Refund above the limit", "kind": "negative",
+    "given": "A paid order.", "input": "A refund of $900.", "expected": TEXT,
+    "requirements": ["FR-PAY-02"], "contracts": ["CD-PAY-01"],
+}  # fmt: skip
+LINES = f"Refund above the limit.\nGiven: A paid order.\nInput: A refund of $900.\nExpected: {TEXT}"
+
+
+def test_a_person_reads_only_the_name_and_the_own_words_of_a_scenario() -> None:
+    def full(one: Case) -> Case:
+        return replace(one, judged=replace(one.judged, link=replace(one.judged.link, item=ITEM)))
+
+    new, right, lost = full(case()), full(case(owner="new_rule")), full(case("no_test"))
+    asked = [question_of([one]) for one in (new, right)]
+    texts = [q.question for q in asked if q]
+    texts += [f.scenario for f in (*waiting_of([new, right]), *findings_of([lost]))]
+    texts.append(failing_finding(Failing(lost.judged.link, "exit 1", None)).scenario)
+    assert len(texts) == 6
+    for text in texts:
+        assert LINES in text
+        for raw in ("id:", "kind:", "requirements:", "contracts:", "FR-PAY-02"):
+            assert raw not in text
+    # a system scenario has steps
+    system = replace(
+        lost.judged.link, item={"flows": ["F-1"], "steps": "Pay.", "expected": "Paid."}
+    )
+    assert "It says:\nSteps: Pay.\nExpected: Paid.\n" in (
+        failing_finding(Failing(system, "exit 1", None)).scenario
+    )
+    # the judge reads the full text, and its sha does not change
+    assert "requirements: FR-PAY-02" in lost.judged.link.text
+    assert lost.judged.link.text_sha == "b62e765c84b5"
 
 
 def test_a_result_is_used_again_only_while_all_is_the_same() -> None:

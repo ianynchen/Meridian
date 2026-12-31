@@ -30,6 +30,18 @@ class EarlierQuestion:
     question: str
 
 
+def shown(link: Link) -> str:
+    """The scenario for a person: its name and its own words. `Link.text` also has the ids and the
+    references, for the judge."""
+    name = str(link.item.get("name") or "").rstrip(".")
+    words = [
+        f"{key.capitalize()}: {link.item[key]}"
+        for key in ("given", "input", "steps", "expected")
+        if link.item.get(key)
+    ]
+    return "\n".join([f"{name}.", *words] if name else words)
+
+
 def _for_owner(case: Case) -> bool:
     """The answer goes before the result: no agent undoes a rule that the owner called right."""
     judged = case.judged
@@ -62,7 +74,7 @@ def findings_of(cases: Sequence[Case]) -> list[NewFinding]:
         else:
             first = f"The change removed the test of {link.scenario} of {link.title}."
             last = "Add a test that proves the scenario."
-        text = f"{first} It says:\n{link.text}\n{now} {judged.note}\n{last}"
+        text = f"{first} It says:\n{shown(link)}\n{now} {judged.note}\n{last}"
         path = judged.path or link.path
         found.append(NewFinding(EARLIER_TEST, "important", text, path=path, detail=detail))
     return found
@@ -92,7 +104,7 @@ def waiting_of(cases: Sequence[Case]) -> list[NewFinding]:
             )
         text = (
             f"The change has another rule than {link.scenario} of {link.title}. It says:\n"
-            f"{link.text}\n{now} {judged.note}\n{last}"
+            f"{shown(link)}\n{now} {judged.note}\n{last}"
         )
         detail = {
             "document_id": str(link.document_id), "scenario": link.scenario,
@@ -124,7 +136,7 @@ def _which(case: Case) -> str:
     judged = case.judged
     reason = f'says: "{case.reason}"' if case.reason else "gave no reason."
     return (
-        f'{judged.link.scenario} says: "{judged.scenario_quote}". The test `{judged.name}` now has:'
+        f'{judged.link.scenario} says: "{shown(judged.link)}" The test `{judged.name}` now has:'
         f' "{judged.test_quote}". {judged.note} The coding agent {reason}'
     )
 
@@ -133,7 +145,7 @@ def _correct(case: Case) -> str:
     link = case.judged.link
     return (
         f"You said that the new rule is right. {link.title} still says:"
-        f' "{case.judged.scenario_quote or link.text}". Correct {link.scenario} there, ratify it,'
+        f' "{shown(link)}" Correct {link.scenario} there, ratify it,'
         " and press Start again."
     )
 

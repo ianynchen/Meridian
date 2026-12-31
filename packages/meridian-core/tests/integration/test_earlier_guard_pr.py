@@ -121,15 +121,15 @@ async def test_a_changed_rule_waits_for_the_owner_and_starts_no_round(pull: Pull
         f" back. To accept the new rule, correct {scenario['id']} in {title} and ratify it. Then"
         ' press "Merge" on this work order.'
     )
-    for part in (scenario["id"], title, "expected: E.", "test_refund_cap", "cap = 1000"):
+    for part in (scenario["id"], title, "Expected: E.", "test_refund_cap", "cap = 1000"):
         assert part in found.scenario
     [thread] = await pull.asked()
     assert (thread.state, thread.severity) == ("open", "blocking")
     assert thread.block_id == scenario["block_id"]
     [asked] = [m for m in await pay.service.thread_messages(low) if m.thread_id == thread.id]
     assert asked.body == (
-        f'Which one is right, the scenario or the new test? {scenario["id"]} says: "expected: E.".'
-        ' The test `test_refund_cap` now has: "cap = 1000". It accepts $900. The coding agent says:'
+        f'Which one is right, the scenario or the new test? {scenario["id"]} says: "Serves.'
+        ' Given: G. Input: I. Expected: E." The test `test_refund_cap` now has: "cap = 1000". It accepts $900. The coding agent says:'
         f' "{WHY}" An answer here starts no round by itself. The finding on the page of the work'
         f" order says what to do next.\n\nThe work order: {W1} (Serve)"
     )

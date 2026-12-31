@@ -31,7 +31,7 @@ class Link:
 
     @property
     def text(self) -> str:
-        """The fields of `item` as lines, for prompts and questions."""
+        """The fields of `item` as lines, for prompts and the sha."""
         return "\n".join(
             f"{k}: {', '.join(map(str, v)) if isinstance(v, list | tuple) else v}"
             for k, v in self.item.items()

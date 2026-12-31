@@ -269,8 +269,8 @@ async def test_a_changed_rule_stops_the_run_with_one_question(
     assert (thread.block_id, thread.severity) == (scenario["block_id"], "blocking")
     assert run.stop_reason.startswith(f"Waiting on {title}: Which one is right, the scenario or")
     assert await pay.question() == (
-        f'Which one is right, the scenario or the new test? {scenario["id"]} says: "expected: E.".'
-        ' The test `test_refund_cap` now has: "cap = 1000". It accepts $900. The coding agent says:'
+        f'Which one is right, the scenario or the new test? {scenario["id"]} says: "Serves.'
+        ' Given: G. Input: I. Expected: E." The test `test_refund_cap` now has: "cap = 1000". It accepts $900. The coding agent says:'
         f' "{WHY}"\n\nThe work order: {W1} (Serve)'
     )
     assert [a.kind for a in pay.engine.asks if a.wo == W1] == ["answer"]  # no review yet
@@ -426,7 +426,7 @@ async def test_the_coder_restores_a_scenario_that_the_owner_kept(pay: Shop, make
     [found] = await pay.found()
     scenario = (await pay.scenario(pay.ready.low[C2]))["id"]
     assert found.state == "fixed" and found.detail["refused"] is True
-    for part in (scenario, "expected: E.", "test_refund_cap", "The owner answered: No, $500 is"):
+    for part in (scenario, "Expected: E.", "test_refund_cap", "The owner answered: No, $500 is"):
         assert part in found.scenario
     # the file is as before the run, but the owner's answer is about it: the old test ran
     assert await pay.results() == [["other_rule"], ["other_rule"], ["held"]]
@@ -580,6 +580,9 @@ async def test_the_judge_reads_the_answer_before_an_old_test_that_is_back_is_a_f
     assert "The owner answered: No, $500 is the limit." in prompts[0]
 
 
+NAMED = "Meridian ran the test that the judge named, and it failed."
+
+
 async def test_a_test_that_the_judge_names_must_pass_on_the_product(pay: Shop) -> None:
     """The old test is back in a file with one more test, so the old test alone gives no result."""
     pay.said = other_rule()
@@ -603,10 +606,40 @@ async def test_a_test_that_the_judge_names_must_pass_on_the_product(pay: Shop) -
     run = await pay.again(script)
     assert (run.state, run.rounds_pre, pay.rule(run)) == ("pr_open", 2, "cap = 500"), run.error
     assert await pay.results() == [["other_rule"], ["other_rule"], ["fails"], ["held"]]
-    for part in ("the product does not pass it", "exit 1", "The owner answered: No, $500 is"):
+    for part in (NAMED, "exit 1", "The owner answered: No, $500 is", "or dispute this when"):
         assert part in prompts[1]
     [found] = await pay.found()
-    assert (found.state, found.detail["refused"]) == ("fixed", True)
+    assert found.state == "fixed" and "refused" not in found.detail
+
+
+@pytest.mark.parametrize("failed", [False, True])
+async def test_a_wrong_command_of_the_judge_does_not_end_the_run(pay: Shop, failed: bool) -> None:
+    """After `keep`. The product and the test are right. `failed`: the run failed at the finding
+    one time, and "Start again" uses the same answer of the judge."""
+    pay.said = other_rule()
+    await pay.start(works(RAISED, TEST))
+    await pay.reply("No, $500 is the limit.")
+    right = {PAY: product(500), TEST: "# The limit.\n" + cap_test(500).replace("refund", "a")}
+    pay.said = gives("proves", "keep", command="sh tests/gone.sh")
+
+    async def disputes(t: Turn) -> EngineTurn:
+        if t.session.schema is not FIX_SCHEMA:
+            return await works(right, TEST)(t)
+        return answers(t, "disputed")
+
+    async def fails(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            raise RuntimeError("the agent is gone")
+        return await disputes(t)
+
+    if failed:
+        assert (await pay.again(fails)).state == "failed"
+    run = await pay.again(disputes)
+    assert (run.state, pay.rule(run)) == ("pr_open", "cap = 500"), run.error
+    [found] = await pay.found()
+    assert (found.state, found.severity) == ("disputed", "important")
+    assert NAMED in found.scenario and "refused" not in found.detail
+    assert len(pay.judged) == 2
 
 
 async def test_a_test_that_is_known_runs_again_on_each_head(pay: Shop) -> None:
@@ -625,7 +658,7 @@ async def test_a_test_that_is_known_runs_again_on_each_head(pay: Shop) -> None:
         if t.session.schema is not FIX_SCHEMA:
             files = {PAY: product(500, "limit"), TEST: cap_test(500, "limit")}
             return await works(files, TEST)(t)
-        breaks = "the product does not pass it" not in t.prompt
+        breaks = NAMED not in t.prompt
         details.extend(f.detail for f in await pay.found())
         return await works({PAY: product(1000 if breaks else 500, "limit")})(t)
 
@@ -740,7 +773,7 @@ async def test_the_new_rule_with_the_old_text_stops_the_run_again(pay: Shop, res
     scenario, title = await pay.scenario(low), (await pay.service.document(low)).title
     asked = await pay.question()
     assert asked.startswith(f'You said that the new rule is right. {title} still says: "')
-    assert "expected: E." in asked
+    assert "Expected: E." in asked
     assert f"Correct {scenario['id']} there, ratify it, and press Start again." in asked
     assert (run.state, await pay.found()) == ("stopped", [])
 
