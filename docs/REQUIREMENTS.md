@@ -380,6 +380,10 @@ every transition that matters.
   not be checked and why, rather than omitting or synthesizing around it.
 - **FR-2.2** PRD/FRD gate: LLM review (issues classified Ambiguous / Conflict /
   Missing, orthogonal to severity) + human ratification.
+- **FR-2.2a** Before an FRD is ratified, its review SHOULD show the owner at most
+  five concrete cases where clear text gives a result that can surprise. Each one
+  gates ratification until the owner confirms it (it becomes an acceptance
+  criterion), changes the rule, or rejects it (MERIDIAN-295).
 - **FR-2.3** TDD gate: LLM validation against Binnacle — current facts
   and promoted decisions — and ACTUAL architecture, AND human ratification.
   TDDs drive tickets and code; they are never ratified by model output

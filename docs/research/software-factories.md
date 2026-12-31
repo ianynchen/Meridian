@@ -43,6 +43,7 @@ Meridian is strong before the code. The gap is **after the merge**: I found no s
 - **Meridian today:** the FRD has given/when/then criteria (`v31:6`). The review looks for double meanings and conflicts (`A/assistants/prompts/review-find.md:9`). PRD decisions have no example field (`v31:158`).
 - **It would add:** at most five examples per FRD review. Example: "A book comes back one minute after midnight. The text charges a full day. A) Correct. B) Add a grace period of one hour."
 - **Cost:** small. **Risk:** more owner questions. Measure how many answers are B.
+- **Built:** MERIDIAN-295 (`docs/superpowers/specs/2026-12-31-surprising-examples-design.md`). A separate session in the review of an FRD; three answers (Correct, Change it, Not useful).
 
 #### 3. A drift check after each merge; the owner chooses the correct side
 - **Practice:** compare merged code with the documents it touches, comment on the exact passage, and edit nothing.

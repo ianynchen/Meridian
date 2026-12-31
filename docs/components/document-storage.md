@@ -550,6 +550,12 @@ until the operator accepts or rejects them; DEC-0020). It adds `reopened_at`,
 `requested` (beside `save` and `rejection`), and makes the message timestamp
 `clock_timestamp()`. DEC-0019 sets the item balance; DEC-0020 sets accept-saves-at-once.
 
+## 7a-2. Surprising examples (migration 0061)
+
+Migration 0061 adds `thread.example jsonb` (nullable): the parts of a surprising example (`requirement`, `quote`, `given`, `when`,
+`then`, `why`, `proposal`) and `read`, the hashes of the requirement and its criteria at the time it was made. It is written in the
+same transaction as its item. See `surprising-examples.md`.
+
 ## 7b. Evidence, routing and two ratings (migrations 0014-0016)
 
 - **0014**: each `major` thread becomes `blocking`; the `thread.severity` check is now

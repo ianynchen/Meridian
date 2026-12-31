@@ -11,6 +11,7 @@ from metric_recorder import MetricRecorder
 
 from meridian.application.assistants.prompt_metrics import measure_prompts
 from meridian.application.assistants.prompts import active_prompts
+from meridian.application.authoring.example_metrics import RESULT_OF_STATE, example_counted
 from meridian.application.development.earlier_metrics import earlier_ended
 from meridian.application.development.planted_metrics import planted_ended
 from meridian.application.development.plantedbugs import Stats
@@ -178,6 +179,22 @@ def test_the_earlier_tests_are_read_by_the_names_that_the_code_makes(
     [panel] = [p for p in panels() if p["title"] == "Tests of earlier scenarios: results"]
     query = panel["targets"][0]["expr"]
     assert set(re.findall(r"(\w+)\{job=", query)) == {"meridian_earlier_tests_total"}
+    assert re.findall(r"by \(([^)]*)\)", query) == ["meridian_result"]
+    colored = {o["matcher"]["options"] for o in panel["fieldConfig"]["overrides"]}
+    assert colored == results
+
+
+def test_the_examples_are_read_by_the_names_that_the_code_makes(measured: MetricRecorder) -> None:
+    results = {"raised", *RESULT_OF_STATE.values()}
+    assert results == {"raised", "correct", "changed", "not_useful", "withdrawn"}
+    for result in sorted(results):
+        example_counted(result)
+    points = list(measured.metrics()[0]["meridian.examples"].data.data_points)
+    assert {p.attributes["meridian.result"] for p in points if p.attributes} == results
+
+    [panel] = [p for p in panels() if p["title"] == "Surprising examples"]
+    query = panel["targets"][0]["expr"]
+    assert set(re.findall(r"(\w+)\{job=", query)) == {"meridian_examples_total"}
     assert re.findall(r"by \(([^)]*)\)", query) == ["meridian_result"]
     colored = {o["matcher"]["options"] for o in panel["fieldConfig"]["overrides"]}
     assert colored == results
