@@ -90,6 +90,7 @@ from meridian.application.development.ports import (
     BreakResult,
     CodeHost,
     DevelopmentDocuments,
+    DevelopmentRefused,
     DevelopmentStore,
     DevQueueRow,
     DevRunRow,
@@ -191,10 +192,6 @@ _IDLE: frozenset[RunState] = frozenset({"waiting", "coded", "failed", "interrupt
 
 #: The event and the fields of a run that stops with a question.
 type _Stopped = tuple[NewEvent, dict[str, object]]
-
-
-class DevelopmentRefused(Exception):
-    """A press is off; the message is its reason."""
 
 
 class DevelopmentLocked(Exception):

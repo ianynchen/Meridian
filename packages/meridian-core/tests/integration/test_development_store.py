@@ -363,7 +363,7 @@ async def test_migration_0040_rolls_back_and_applies_again(
         backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
         # 0053 holds foreign keys to the tables that 0040 makes
         last = read_migrations(str(MIGRATIONS_DIR)).filter(
-            lambda m: m.id in ("0040-dev-review", "0053-decision-check")
+            lambda m: m.id in ("0040-dev-review", "0053-decision-check", "0062-outside-problems")
         )
         with backend.lock():
             if action == "rollback":

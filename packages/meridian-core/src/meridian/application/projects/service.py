@@ -8,7 +8,7 @@ from uuid import UUID
 from binnacle_core import Actor
 
 from meridian.application.authoring.reads import DocumentReads
-from meridian.application.development.service import DevelopmentRefused
+from meridian.application.development.ports import DevelopmentRefused
 from meridian.application.identity import require_human
 from meridian.application.ports import DocumentRow, NewDocument, RunRow
 from meridian.application.projects.overview import ProjectsOverview, Queues, WorkingRuns

@@ -9,7 +9,12 @@ from span_recorder import SpanRecorder
 
 from meridian.application.assistants import prompts, review_score, run_metrics
 from meridian.application.authoring import example_metrics
-from meridian.application.development import earlier_metrics, planted_metrics, start_metrics
+from meridian.application.development import (
+    earlier_metrics,
+    outside_metrics,
+    planted_metrics,
+    start_metrics,
+)
 
 
 @pytest.fixture
@@ -30,6 +35,7 @@ def measured(monkeypatch: pytest.MonkeyPatch) -> Iterator[MetricRecorder]:
     instruments = (
         run_metrics._duration, review_score._scores, planted_metrics._instruments,
         start_metrics._instruments, earlier_metrics._counter, example_metrics._counter,
+        outside_metrics._counter,
     )  # fmt: skip
     for instrument in instruments:
         instrument.cache_clear()

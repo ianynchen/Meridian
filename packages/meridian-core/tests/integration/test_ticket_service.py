@@ -300,6 +300,17 @@ async def test_a_ticket_whose_host_has_no_tracker_is_a_key_error(
     assert hub.calls == []
 
 
+async def test_the_problem_of_a_repo_goes_to_its_link_else_to_that_of_the_system(
+    tickets: TicketService, queued: Integration, meridian_store: MeridianStore
+) -> None:
+    read = await tickets.read(queued.tdd)
+    repos = {r.name: r for r in await meridian_store.repos()}
+    plane = IssuesTarget("app.plane.so", f"acme/{PROJECT}")
+    assert tickets.problem_target(read, repos["api"]) == IssuesTarget("github.com", "acme/api")
+    assert tickets.problem_target(read, repos["store"]) == plane
+    assert tickets.problem_target(None, repos["store"]) == "no issues link for store"
+
+
 async def test_each_wave_work_order_has_its_target(
     tickets: TicketService, queued: Integration, systems: SystemsService, shop: UUID
 ) -> None:

@@ -129,7 +129,8 @@ from meridian.application.decisions.record import DecisionRecorder
 from meridian.application.decisions.rescope import ScopeChanger
 from meridian.application.decisions.revise import DecisionReviser
 from meridian.application.decisions.waiting import WaitingDecisions
-from meridian.application.development.service import DevelopmentRefused, DevelopmentService
+from meridian.application.development.ports import DevelopmentRefused
+from meridian.application.development.service import DevelopmentService
 from meridian.application.docmodel import choice_section, load_declaration
 from meridian.application.docmodel.dependencies import (
     NO_PROVIDER,

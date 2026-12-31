@@ -26,7 +26,7 @@ from meridian.adapters.api.settings import (
 from meridian.adapters.api.systems import systems_router
 from meridian.adapters.api.telemetry import telemetry_router
 from meridian.adapters.api.tickets import tickets_router
-from meridian.application.development.service import DevelopmentRefused
+from meridian.application.development.ports import DevelopmentRefused
 from meridian.application.ports import ScanActive
 from meridian.application.projects.service import ProjectRefused
 from meridian.application.request_cache import request_cache

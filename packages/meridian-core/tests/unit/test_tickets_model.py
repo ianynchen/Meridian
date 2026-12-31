@@ -1,9 +1,14 @@
 """Issues-link parsing against the `[[trackers]]` of the config (MERIDIAN-145)."""
 
+from datetime import UTC, datetime
+from uuid import uuid4
+
 import pytest
 
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
-from meridian.application.trackers import TrackerSettings, parse_issues_link
+from meridian.application.ports import RepoRow, SystemRow
+from meridian.application.tickets.service import repo_target
+from meridian.application.trackers import IssuesTarget, TrackerSettings, parse_issues_link
 
 TRACKERS = {
     "github.com": TrackerSettings(
@@ -58,3 +63,17 @@ def test_a_bad_plane_link_is_refused(url: str) -> None:
 
 def test_the_token_is_not_in_the_repr() -> None:
     assert "t1" not in repr(TRACKERS["github.com"])
+
+
+def test_the_target_of_a_repo_is_its_own_link_else_that_of_its_system() -> None:
+    plane = f"https://app.plane.so/acme/projects/{PROJECT}/issues"
+    shop = SystemRow(uuid4(), "Shop", plane, datetime.now(UTC))
+    linked = RepoRow(uuid4(), "api", "u", "main", "https://github.com/acme/api/issues")
+    bare = RepoRow(uuid4(), "billing", "u", "main", None)
+    assert repo_target(linked, shop, TRACKERS) == IssuesTarget("github.com", "acme/api")
+    assert repo_target(linked, None, TRACKERS) == IssuesTarget("github.com", "acme/api")
+    assert repo_target(bare, shop, TRACKERS) == IssuesTarget("app.plane.so", f"acme/{PROJECT}")
+    assert repo_target(bare, None, TRACKERS) == "no issues link for billing"
+    no_link = SystemRow(uuid4(), "Shop", None, datetime.now(UTC))
+    assert repo_target(bare, no_link, TRACKERS) == "no issues link for billing"
+    assert repo_target(linked, None, {}) == "no tracker for github.com in meridian.toml"
