@@ -67,26 +67,24 @@ async def _requirements(
     examples: Sequence[tuple[Example, ThreadRow]],
     stale: Sequence[UUID],
 ) -> list[str]:
-    """The requirements that review run `run` examines (`to_examine`). The base is the revision
-    of the newest review whose session succeeded, else of the last ratification, else none: then
-    every requirement. An example that was withdrawn after the base counts as a stale one: no
-    session examined its requirement since."""
+    """The requirements that review run `run` examines (`to_examine`). The base is the later
+    revision of two: that of the newest review whose session succeeded, and that of the last
+    ratification. With no base, `to_examine` takes every requirement. An example that was
+    withdrawn after the base counts as a stale one: no session examined its requirement since."""
     service, document_id = passes._service, run.document_id
-    good = [
-        r
+    bases = {
+        r.base_revision_id
         for r in await service.runs_for(document_id)
         if r.is_a("review")
         and r.state == "succeeded"
         and isinstance(usage := (r.usage or {}).get("examples"), Mapping)
         and usage["state"] == "ok"
-    ]
-    if good:
-        base = max(good, key=lambda r: r.started_at).base_revision_id
-    else:
-        ratified = await service.latest_ratification(document_id)
-        base = None if ratified is None else ratified.revision_id
-    changed = None if base is None else await service.changed_since(document_id, base)
+    }
+    if (ratified := await service.latest_ratification(document_id)) is not None:
+        bases.add(ratified.revision_id)
     order = [r.id for r in await service.revisions(document_id)]
+    base = next((r for r in reversed(order) if r in bases), None)
+    changed = None if base is None else await service.changed_since(document_id, base)
     after = set(order if base is None else order[order.index(base) + 1 :])
     again = {
         e.requirement

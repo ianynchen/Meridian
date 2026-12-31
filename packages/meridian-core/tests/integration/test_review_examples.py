@@ -248,6 +248,25 @@ async def test_a_ratified_frd_gets_no_examples_on_unchanged_requirements(case: C
     assert examined(fake) == [LEND]
 
 
+async def test_a_ratification_after_the_last_good_session_is_the_base(case: Case) -> None:
+    """The owner ratifies a change whose session failed: it is not examined after that."""
+    await reviewing(case.service, case.frd, found())
+    await say(case, FEE, "The system charges one fee.")
+    await reviewing(case.service, case.frd, *NO_OUTPUT)
+    await ratify(case)
+    await change_the_prd(case)
+    run, fake = await reviewing(case.service, case.frd)
+    assert examined(fake) is None and "examples" not in run.usage
+
+    await say(case, LEND, "The system lends a book to two readers.")
+    _, fake = await reviewing(case.service, case.frd, found())
+    assert examined(fake) == [LEND]
+
+    # and a good session after the ratification is the base again
+    _, fake = await reviewing(case.service, case.frd)
+    assert examined(fake) is None
+
+
 async def test_a_stale_example_is_withdrawn_and_its_requirement_examined_again(
     case: Case, measured: MetricRecorder
 ) -> None:
