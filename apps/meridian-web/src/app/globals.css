@@ -237,9 +237,11 @@ td:last-child {
   }
 }
 
-/* On a narrow window a table scrolls sideways, so no column gets too narrow to read. */
+/* On a narrow window a table scrolls sideways, so no column gets too narrow to read.
+   `relative`: the table also clips its `.sr-only` texts, which else widen the page. */
 @media (max-width: 47.99rem) {
   table {
+    position: relative;
     display: block;
     overflow-x: auto;
   }
