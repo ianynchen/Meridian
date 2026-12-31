@@ -924,9 +924,9 @@ The parts of a run. Each part has one input and one output:
    **The tests of earlier scenarios** (MERIDIAN-294). `EarlierGuard.check` (`earlierguard.py`) puts the parts in order and writes nothing.
    `earlierlinks.py` makes the links from the reports of the merged runs of the repo and the latest ratified documents: there is no table.
    `oldtests.py` runs the old test on the head and knows no agent and no store. `earlierjudge.py` is one session, one tier above the coder,
-   for each scenario that is not `held`. `earlierrules.py` and `earlierback.py` (pure) make the findings, the question and the entries of the event
-   `earlier_tests`. The last event is the only state: a later check uses an answer again while the text, the files and the owner's answer are the
-   same. `loop.py` calls the guard before the first review and after each round, and a question stops the run (`earlierquestion.py`). `prfix.py` calls it
+   for each scenario that is not `held`. For each `proves`, code runs the command of the test that the judge named: a red one is `fails`. `earlierrules.py` and `earlierback.py` (pure) make the findings, the question and the entries of the event
+   `earlier_tests`. The events of the run are the only state (`ownerquestions.py` reads the questions from them), and the last `earlier_tests` event holds
+   all places: a later check uses an answer of the judge again while the text, the files and the owner's answer are the same. `loop.py` calls the guard before the first review and after each round, and a question stops the run (`earlierquestion.py`). `prfix.py` calls it
    in a round with a new head, and `earlierpr.py` writes the findings, the questions and the event only after the push. `earlier_metrics.py` counts the results.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the

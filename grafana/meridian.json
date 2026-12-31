@@ -1606,7 +1606,7 @@
       "id": 68,
       "type": "timeseries",
       "title": "Tests of earlier scenarios: results",
-      "description": "Tests of earlier scenarios that a run changed. `other_rule`: the change has another rule, and the owner decides. `no_test`: no test proves the scenario now. `fails`: the old test is back, and the product does not pass it. `no_answer`: the check failed.",
+      "description": "Tests of earlier scenarios that a run changed. `other_rule`: the change has another rule, and the owner decides. `no_test`: no test proves the scenario now. `fails`: the product does not pass the old test, or the test that the judge named. `no_answer`: the check failed.",
       "datasource": {
         "type": "prometheus",
         "uid": "${metrics}"

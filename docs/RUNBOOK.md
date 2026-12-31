@@ -2919,6 +2919,8 @@ changes or deletes the file of such a test:
 2. Meridian puts the old test back and runs it on the new code. When it passes and the new version of the file still has it, all is good.
 3. If not, a separate agent, one tier above the coder, compares the new test with the approved text of the scenario. The reason of the
    coder is only a claim for it.
+4. When that agent says that a test still proves the rule, it names the test and its command. Meridian runs this command on the new code: it must
+   pass.
 
 This runs before the first review, after each fix round, and in each round after the pull request that makes a new commit. Work orders of
 components and integration work orders have it. A run that changes no such file has no extra step. There is no switch.
@@ -2929,10 +2931,10 @@ other rule":
 | Words | What it means | What follows |
 |---|---|---|
 | held | The old test is still there and passes | Nothing |
-| still proven | The old test did not pass or is not there, for example after a rename. Another version of it proves the same rule | Nothing. Meridian remembers the new place of the test |
+| still proven | The old test did not pass or is not there, for example after a rename. Another version of it proves the same rule, and passes | Nothing. Meridian remembers the new place of the test |
 | other rule | A test now expects something that the approved text does not permit | A question to you |
 | with no test | No test proves the scenario now | A finding. The coding agent adds a test, or disputes the finding with a reason |
-| failed | The old test is back, but the product does not pass it | A finding. The coding agent corrects the product |
+| failed | The old test is back, but the product does not pass it. Or the test that the separate agent named does not pass | A finding. The coding agent corrects the product. In the second case it can also dispute the finding, because the command can be wrong |
 | none to check now | An earlier commit of this run changed such a test, and now no test is in question | Nothing |
 
 A finding has the source "Test of an earlier scenario".
@@ -2940,13 +2942,14 @@ A finding has the source "Test of an earlier scenario".
 **The question.** It is a blocking question on the document that has the scenario, so it can be on a TDD of another project of the same repo.
 For a system scenario it is on the TDD, but the text to correct is in the integration plan. Example:
 
-> Which one is right, the scenario or the new test? IS-PAY-03 says: "A refund above $500 is refused". The test `test_refund_cap` now has:
-> "assert refund(900) == 'accepted'". The new test accepts a refund of $900. The coding agent says: "Premium customers get a higher limit."
+> Which one is right, the scenario or the new test? IS-PAY-03 says: "Refund above the limit. Given: A paid order of $2000. Input: A refund of
+> $900. Expected: A refund above $500 is refused." The test `test_refund_cap` now has: "assert refund(900) == 'accepted'". The new test accepts a refund of $900. The coding agent says: "Premium customers get a higher limit."
 
 **Before the pull request** the run is `stopped`, and no pull request opens. What you do:
 
 - **Keep the rule.** Answer, for example, "Keep $500", and close the question. Press "Start again". The coding agent puts the rule back in the code and
-  in the test, and it cannot dispute this. The old test must then pass. You get no second question about the same text.
+  in the test, and it cannot dispute this. The old test must then pass. When a test still proves the rule and passes, there is no finding. You get no
+  second question about the same text.
 - **The new rule is right.** Answer "The new limit is right", and close the question. Correct IS-PAY-03 in the document and ratify it. Then press "Start again".
   With a correction that is not ratified, the press is refused: "Ratify <document> first". With no correction, the run stops again
   and names the document. The coding agent never gets the order to undo a rule that you called right.
@@ -2954,17 +2957,19 @@ For a system scenario it is on the TDD, but the text to correct is in the integr
 
 When scenarios of more than one document are in question, you get the questions one document at a time.
 
-**After the pull request** the run does not stop. The finding is "disputed" on the work order page and waits for you, the verdict is "has issues",
-and no round starts for it. Each document in question gets its question. What you do:
+**After the pull request** the run does not stop. A finding about another rule is "disputed" on the work order page and waits for you, the
+verdict is "has issues", and no round starts for it. Each document in question gets its question. The other findings (a removed test, a test that
+fails, a rule that you kept) are "open": a round starts for them by itself, and you do nothing. What you do for another rule:
 
 - **Keep the rule.** Press "Add a note" and write, for example, "Keep the $500 limit of IS-PAY-03". The round puts the rule back, and the finding closes.
-- **The new rule is right.** Press "Merge", and "Merge" again when the page asks. Then correct the document and ratify it, or the next
-  agent reads the old rule.
-- An answer on the document alone starts no round. Meridian reads it at the next check, so when the pull request gets a new commit from a round.
+- **The new rule is right.** Correct the document and ratify it. Then press "Merge", and "Merge" again when the page asks. If you merge with no
+  correction, the next agent reads the old rule.
+- An answer on the document alone starts no round. Each later round gives it to the coding agent while the text of the scenario is the same, and the
+  next check reads it.
 - The question stays open until you close it, also when the finding is closed. An open question stops only the next ratification of its
   document. It does not stop a run.
 
-**When the check gives no answer.** Before the pull request the run fails with "the check of the earlier tests gave no answer: ...": press "Start again".
+**When the check gives no answer.** Before the pull request the run fails with "The check of the earlier tests gave no answer: ...": press "Start again".
 After it, the round fails and pushes nothing. An old test that runs longer than 10 minutes is stopped, and the separate agent
 decides.
 
@@ -2973,12 +2978,13 @@ decides.
 - Meridian does not check tests that people wrote, a change of a shared helper when the test file stays the same, or a commit that you push.
 - One test for each scenario is known: the last one in the newest report. A second test of the same scenario is not guarded.
 - Rust can have tests in the product file. The old file would bring the old code back, so the old test does not run: the separate agent decides.
-- Meridian sees another rule only when the old test fails, or is not in its file any more. Example: the old test tries only a refund of $1200.
-  A new limit of $1000 passes it, so the result is `held`. The same is true when the change only adds a test with another rule.
-- `held` can be wrong when the command finds no test and exits 0, or when the title of a test is only its value (`it.each(['/refunds'])('%s')`).
+- The old test decides first. A change that the old test does not find gets no separate agent and no question. Example: the old test checks that
+  $900 is refused. The new limit is $700: $900 is still refused, so the result is `held`. The same is true when the change only adds a test with another rule.
+- A command that runs no test and exits 0 passes, for the old test and for the test that the separate agent named. `held` can also be wrong when the title of a test is only its value (`it.each(['/refunds'])('%s')`).
 - Two runs of one wave that change the same test file: the second one sees the change of the first only after a merge of the base branch.
 - The shown reason of the coder can be an older one, when a failed fix round left its commits. After the pull request, the agent can have to
   give a reason for an edit that you pushed.
+- One answer can be about two scenarios. The coding agent reads it while the text of one of them is still in force, also when you corrected the other one.
 - When another agent works on the document at that moment, it takes no question. Before the pull request the run fails: press "Start again".
   After it, the finding says "Meridian did not raise the question", and the next check asks again.
 - Meridian stops at a bad moment (low). Between the question and the stop of the run: you can get the question two times. Between the push and
