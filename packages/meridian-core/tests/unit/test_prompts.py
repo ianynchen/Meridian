@@ -787,7 +787,7 @@ def test_the_start_command_has_the_rules_of_the_sandbox_one_order_and_a_whole_ex
     text = " ".join(prompts.check_propose_system().split())
     start = text[text.index("## The start command") : text.index("## Has CI")]
     # `in_clone` runs both commands in the same sandbox
-    assert "The sandbox rules of the check command apply here too" in start
+    assert "The Swift and C# rules of the check command apply here too." in start
     assert "`--disable-sandbox` to `swift build` and `swift run`" in start
     order = ["install and build", "`docker compose up --wait`", "the database steps", "the app in"]
     places = [start.index(x, start.index("keep this order")) for x in order]
@@ -795,6 +795,12 @@ def test_the_start_command_has_the_rules_of_the_sandbox_one_order_and_a_whole_ex
     # the exit code stays that of the step: a loop that ends with `sleep` would hide the error
     assert "`(npm run migrate || (sleep 10 && npm run migrate))`" in start
     assert "needs a real key at start, give the start command all the same" in start
+    # the portal and the API of Meridian: a check whose port is in use is red
+    assert "Meridian itself uses the ports 3000 and 8000 of the machine" in start
+    assert (
+        "`PORT=3100 npm start`" in start and "say in `unsure` that the port must be free" in start
+    )
+    assert "localhost:3000" not in start
     example = start[start.index("Example, a Compose app") :]
     assert "Give `docker compose up --build --wait && curl -fsS " in example
 

@@ -8,7 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - After each wave, also the last one, Meridian starts the app of each changed repo on `main` (MERIDIAN-293). A repo gets an optional
   "Start command" next to its check command; the scan proposes it, and only the owner confirms it. When the app does not start, the
   next wave does not start: the Plans page shows the output, with the last lines of each container, and has "Check again" and "Continue
-  without the check". The Projects page shows "Repair main: shop does not start". A repo with no start command works as before. Most apps
+  without the check". The Projects page shows "Repair main: shop does not start". A check is
+  red, and its command does not run, when another program uses its port. A repo with no start command works as before. Most apps
   need the switch "Docker and local services in runs". Migration 0060. RUNBOOK, "The start check after each wave". Core 0.41.0, API 0.21.0,
   web 0.28.0.
 - Agents build an integration work order also in a system with more than one repo, when the components of its scenarios are in one repo

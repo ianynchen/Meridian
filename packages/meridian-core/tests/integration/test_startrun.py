@@ -4,6 +4,7 @@
 import asyncio
 import os
 import shutil
+import socket
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -144,6 +145,27 @@ async def test_a_command_that_does_not_end_is_red_with_its_output(world: World, 
     sha = world.app("echo listening on 3000\nsleep 60\n")
     reason = "it did not end in 2 seconds" + ("" if on else f". {OFF}")
     assert await world.run() == StartResult("red", sha, reason, "listening on 3000")
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_with_its_port_in_use_the_command_does_not_run(
+    world: World, tmp_path: Path, on: bool
+) -> None:
+    world.services.on = on
+    ran = tmp_path / "ran"
+    sha = world.app(f'touch "{ran}"\n')
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        port = other.getsockname()[1]
+        world.repo = replace(world.repo, start_command=f"sh start.sh http://localhost:{port}/")
+        reason = f"another program uses port {port}. Stop it, or start the app on another port"
+        reason += "" if on else f". {OFF}"
+        assert await world.run() == StartResult("red", sha, reason, "")
+        assert not ran.exists()
+    # the port is free again; not `world.run`, which counts one clean-up for each check id
+    assert (await run_start(world.check, world.repo, world.job)).state == "passed"
+    assert ran.exists()
 
 
 async def test_a_clone_that_fails_is_red(world: World) -> None:

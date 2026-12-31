@@ -39,7 +39,7 @@ After each wave, also the last one, Meridian runs the **start command** of each 
   start check, and its waves go on as today.
 - It must end by itself: exit 0 means "the app started". Example with Compose:
   `docker compose up --build --wait && curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8080/health`. Example without:
-  `npm ci && npm run build && (npm start & curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:3000/)`.
+  `npm ci && npm run build && (npm start & curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:4000/)`.
   Meridian stops what the command leaves: its process group, as for a check, and the containers of its Compose project.
 - The agent turn that proposes the check command (`check-propose`) proposes the start command too, from the same files, plus the
   Compose file and the `Dockerfile` at the root. It proposes nothing when no file shows how to start the app. Only the owner confirms
@@ -79,6 +79,9 @@ The reasons of a red check hold only while the repo has a start command. When th
   sandbox (`srt`), `allowed_domains`, the environment and the time limit of `code` (60 minutes by default), as the check on the base
   commit does. `basecheck.py` has this code; the common part becomes one function that both use. `Workspaces` needs only `id`,
   `base_ref`, `base_sha` and `branch` of a run, so it takes a small protocol and not `DevRunRow`.
+- Before the command, Meridian tries the port of each local address in it (`http://localhost:8080/health`). When a program already takes
+  a connection there, the check is red with that reason, and the command does not run. Otherwise the `curl` could read the answer of the other
+  program, and an app that does not start would be green. Meridian's own portal (3000) and API (8000) are such programs.
 - After a red check with Docker, Meridian adds the last lines of `docker compose logs` of that project to the output: `--wait` says only
   that a container stopped, not why. After the time limit the output is kept too.
 - After the end, also after an error, Meridian removes the containers of the check and deletes its folder. The next start of Meridian does
@@ -136,7 +139,8 @@ present development metrics are made.
 
 ## Recorded, not designed now
 
-- Another TDD's run uses the same port at the same time: the check is red. "Check again" repairs it.
+- Another TDD's run uses the same port at the same time: the check is red. "Check again" repairs it. When the port is in a variable, a
+  script or only the Compose file, Meridian does not see that it is in use, and the check can be green.
 - Two TDDs change the same repo: each has its own start check of the same `main`.
 - An app can start and stop some seconds later. The start command decides how long it looks.
 

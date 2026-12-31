@@ -2407,12 +2407,14 @@ nothing holds the next wave. A new repo URL clears it. The first check comes aft
 - With Compose:
   `docker compose up --build --wait && curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8080/health`
 - Without Compose:
-  `npm ci && npm run build && (npm start & curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:3000/)`
+  `npm ci && npm run build && (PORT=3100 npm start & curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:3100/)`
 
 The rules:
 
 - Start the app in the background (`&`), and put the app and the `curl` in one pair of parentheses. `npm start` alone never ends: the
   check is then red at the time limit.
+- Give the app a port that is free on this machine. Meridian itself uses 3000 (the portal) and 8000 (the API) by default. So give a Node or
+  Python app another port, for example `PORT=3100 npm start`, when the app reads `PORT`. Use the same port in the `curl`.
 - Do not stop the app in the line. Meridian stops its processes and removes the containers of its Compose project.
 - Keep `--retry-all-errors`. With `--retry-connrefused` in its place, `curl` on macOS can end with 0 after a 404, and a broken app looks
   good.
@@ -2444,6 +2446,11 @@ and the check runs again.
 
 The Projects page names a red check as the next step: "Repair main: shop does not start".
 
+**A port that is in use.** Before the line runs, Meridian reads each `http://` and `https://` address of this machine in it (`localhost`,
+`127.0.0.1`, `[::1]`, `0.0.0.0`) and tries its port. When a program already answers there, the check is red and the line does not run:
+"shop does not start on main (abc1234): another program uses port 3000. Stop it, or start the app on another port". Without this, the
+`curl` could get its answer from the other program. Stop that program, or correct the start command; then press "Check again".
+
 **What you do with a red check.** Open "Output". It has the last 40 lines of the command, then the last 40 lines of each container of the
 check, also of a container that stopped.
 
@@ -2462,9 +2469,9 @@ request too.
 
 **Known limits.**
 
-- **Another program uses the port.** Example: your own copy of the shop runs on port 8080. Then the `curl` can get its answer from your copy,
-  and the check is green for an app that did not start. When the other program does not answer well, the check is red for a good app. So
-  stop the programs on the ports of your start commands. A coding run of another TDD can use the same port too: "Check again" repairs that.
+- Meridian does not see a port that is in a variable (`http://localhost:$PORT/`), in a script or only in the Compose file. When another
+  program uses such a port, the check can be green for an app that did not start. Write the port in the address of the `curl`.
+- A coding run of another TDD can use the same port at the same time. "Check again" repairs that.
 - An app that starts and stops some seconds later is green. The start command decides how long it looks.
 - Two TDDs that change the same repo have a start check each, of the same `main`.
 - A container that writes a folder into the clone can make a good app red, with a Git error. Put that folder in `.gitignore`.

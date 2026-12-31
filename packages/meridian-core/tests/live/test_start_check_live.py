@@ -7,6 +7,7 @@ app in the real `srt`, without Docker and with Compose. Nothing of a check is le
   runs each start command. It needs the parts above too. Add `-s` to read the proposals.
 """
 
+import asyncio
 import json
 import os
 import shutil
@@ -192,11 +193,12 @@ async def test_with_the_switch_off_the_app_gets_no_port(world: World) -> None:
 
 
 @in_sandbox
-async def test_with_compose_the_app_is_green(world: World) -> None:
+async def test_with_compose_the_app_is_green_two_times(world: World) -> None:
     port = free_port()
     sha = world.main(compose_app(port))
-    result = await world.start(f"docker compose up --build --wait && {curl(port)}")
-    assert (result.state, result.sha, result.reason) == ("passed", sha, None), result
+    for _ in range(2):  # the second one needs the port that the first one used
+        result = await world.start(f"docker compose up --build --wait && {curl(port)}")
+        assert (result.state, result.sha, result.reason) == ("passed", sha, None), result
 
 
 @in_sandbox
@@ -220,17 +222,21 @@ async def test_with_compose_a_red_check_shows_why_the_app_stopped(world: World) 
 @in_sandbox
 @pytest.mark.parametrize("compose", [False, True])
 async def test_with_the_port_in_use_the_check_is_red(world: World, compose: bool) -> None:
-    with socket.socket() as used:
-        used.bind(("127.0.0.1", 0))
-        used.listen()
-        port = used.getsockname()[1]
-        world.main({"app.py": _APP} | compose_app(port))
-        call = f"{curl(port, retries=2)} --max-time 2"
+    """The other program answers well: without the look at the port the check would be green."""
+    other = await asyncio.start_server(_answer, "127.0.0.1", 0)
+    async with other:
+        port = other.sockets[0].getsockname()[1]
+        sha = world.main({"app.py": _APP} | compose_app(port))
+        call = curl(port, retries=2)
         up = f"docker compose up --build --wait && {call}"
         result = await world.start(up if compose else world.background(port, call))
-    assert result.state == "red" and (result.reason or "").startswith("exit "), result
-    # OrbStack starts the container all the same; then `curl` gets no answer from the other program
-    assert compose or "Address already in use" in result.output, result
+    reason = f"another program uses port {port}. Stop it, or start the app on another port"
+    assert result == StartResult("red", sha, reason, "")
+
+
+async def _answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    writer.close()
 
 
 # -- the proposal of a real agent
@@ -259,10 +265,12 @@ async def test_the_start_command_that_an_agent_proposes_is_green(
     if compose:
         world.main(compose_app(port) | {"README.md": _readme("docker compose up", port)})
     else:
-        run = f"python3 app.py {port}"
-        world.main({"app.py": _APP, "README.md": _readme(run, port)})
+        # the port of Meridian's portal: the line must use another one
+        app = "import os\n" + _APP.replace("sys.argv[1]", 'os.environ.get("PORT", "3000")')
+        more = "\nSet `PORT` to use another port.\n"
+        world.main({"app.py": app, "README.md": _readme("python3 app.py", 3000) + more})
     command = (await proposal(engine, world))["start_command"]
-    assert isinstance(command, str) and command
+    assert isinstance(command, str) and command and "3000" not in command
     result = await world.start(command)
     print(f"== start check\n{result}", flush=True)
     assert result.state == "passed", result

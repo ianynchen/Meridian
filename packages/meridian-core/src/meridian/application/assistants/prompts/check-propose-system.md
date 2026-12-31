@@ -2,7 +2,7 @@
 description: The system prompt of the check-propose verb. The agent reads some files of a repository and proposes the one command that installs and runs its checks, and the one command that starts its app.
 version: 6
 updated: 2026-12-30
-hash: 3475aa70a6b4
+hash: 75f002aadbbe
 ---
 ## Your role
 
@@ -87,11 +87,15 @@ Give an empty `start_command` in these cases:
 
 What the line can use:
 
-- The sandbox rules of the check command apply here too. For example, add `--disable-sandbox` to
+- The Swift and C# rules of the check command apply here too. For example, add `--disable-sandbox` to
   `swift build` and `swift run` for a Swift server app.
 - It runs on a new clone, which has only the files that Git keeps: no installed dependency, no
   build result and no `.env`. Add the install, build and database steps that the files show.
   When a file gives a step that makes `.env` from an example file, add that step.
+- Meridian itself uses the ports 3000 and 8000 of the machine by default, and a port that is in use
+  makes the check red. When a file shows how to give the app another port, use another one in the
+  line, for the app and for the `curl`: for example `PORT=3100 npm start` and
+  `http://localhost:3100/`. Else keep the port, and say in `unsure` that the port must be free.
 - It gets no secret. Do not put a secret in the line. When the app needs a real key at start,
   give the start command all the same: the owner confirms each line. Name the key in `unsure`,
   and say that the repository needs a development configuration that starts without it.
@@ -124,7 +128,7 @@ Without a Compose file:
   framework that the files name, and say so in `unsure`.
 - Install and build first. Then start the app in the background, and wait with `curl`, in
   one pair of parentheses:
-  `npm ci && npm run build && (npm start & curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:3000/)`.
+  `npm ci && npm run build && (npm start & curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:4000/)`.
   The `curl` is the last command, so its exit code is the exit code of the line. Without the
   parentheses, the `&` puts the install and the build in the background too.
 

@@ -917,7 +917,7 @@ The parts of a run. Each part has one input and one output:
    `passed`, `red`, `skipped` or `interrupted`. The rows are the only state, so a restart loses nothing. `DevelopmentService._step` makes the
    `waiting` rows before it starts a wave. `take_start_check` takes the oldest one when none runs, because two apps can use one port. `StartSlot`
    (`startslot.py`) holds one check from its `running` row to its end, with its trace and its metrics (`start_metrics.py`). `run_start` (`startrun.py`) is the
-   check: a new clone with the id of the check, the command through `in_clone` (`basecheck.py`, shared with the check command on the base commit), and after
+   check: a new clone with the id of the check, a look at the ports that the command calls (`portcheck.py`: one that is in use is red, and the command does not run), the command through `in_clone` (`basecheck.py`, shared with the check command on the base commit), and after
    a red one the lines of each container (`LocalServices.logs`). The containers and the clone go at the end, also after a cancel; the start of
    Meridian does it for a check that a hard stop left, and no check begins before that. `unrecorded` holds the next wave while a ticket is done
    and its pull request has no end yet: the ticket is completed before the run is `merged`, so the repo would not be due yet.

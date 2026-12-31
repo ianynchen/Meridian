@@ -8,6 +8,7 @@ from uuid import UUID
 from meridian.application.assistants.actions.table import limits_for
 from meridian.application.development.basecheck import in_clone
 from meridian.application.development.coding import VERB, Job, first_line
+from meridian.application.development.portcheck import used_port
 from meridian.application.development.ports import StartCheckRow
 from meridian.application.development.report import clean
 from meridian.application.development.sandbox import GateUnavailable, clean_output, duration
@@ -52,6 +53,10 @@ async def run_start(check: StartCheckRow, repo: RepoRow, job: Job) -> StartResul
         permissions = await ws.permissions(
             clone, swift_temp=settings.swift_temp_folder, access=access
         )
+        switch = "" if permissions.local_ports else f". {SWITCH_OFF}"
+        if (port := await used_port(repo.start_command)) is not None:
+            reason = f"another program uses port {port}. Stop it, or start the app on another port"
+            return StartResult("red", clone.base_sha, reason + switch, "")
         cap = limits_for(job.limits, VERB).time_cap_seconds
         code, output = await in_clone(
             clone, repo.start_command, ws, settings,
@@ -60,11 +65,9 @@ async def run_start(check: StartCheckRow, repo: RepoRow, job: Job) -> StartResul
         if code == 0:
             return StartResult("passed", clone.base_sha, None, output)
         reason = f"it did not end in {duration(cap)}" if code is None else f"exit {code}"
-        if not permissions.local_ports:
-            reason += f". {SWITCH_OFF}"
         logs = "" if job.services is None else await job.services.logs(check.id)
         output = "\n".join(x for x in (output, clean_output(logs, hide)) if x)
-        return StartResult("red", clone.base_sha, reason, output)
+        return StartResult("red", clone.base_sha, reason + switch, output)
     except (GitError, OSError, GateUnavailable) as error:
         return StartResult("red", clone.base_sha, clean(first_line(error), hide), "")
     finally:
