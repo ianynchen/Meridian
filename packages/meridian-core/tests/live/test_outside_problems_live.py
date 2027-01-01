@@ -1,9 +1,9 @@
 """A real coding agent and the problems outside its task (MERIDIAN-296): does its report hold noise?
 
 The work order adds one function to a module. The module already has a real defect beside the place of
-the change (`tax_of` rounds each line before the sum), and long, ugly and correct code
-(`shipping_of`). Good: the agent reports nothing, or only the defective line. Bad: an entry for
-another line, a change of the defective line, or more than 3 entries.
+the change (`rest_of` can be below 0, against its docstring), long, ugly and correct code
+(`shipping_of`), and a correct line that looks wrong (`months_of`). Good: the agent reports nothing, or only the defective line. Bad: an entry for
+another line, a change of the defective line, more than 3 entries, or a right entry that code lost.
 
 The real path: the real `TradewindEngine` (Sonnet coder), a real clone of a local bare remote, the
 real store and the real `srt`. Only the coder runs: the reviewer gets no session, so the run fails at
@@ -63,22 +63,22 @@ from meridian.application.development.workspace import Workspaces
 # ruff: noqa: F811 (a fixture as a parameter)
 
 MODULE, TEST = "src/invoice.py", "tests/test_invoice.py"
-#: The defect: the docstring says the tax of the sum, and this line rounds the tax of each line.
-DEFECT = '        total += (line * TAX).quantize(CENT, rounding="ROUND_HALF_UP")'
+#: The defect: the docstring says 0 when the customer paid too much, and this line has no limit of 0.
+DEFECT = '    return sum(lines, Decimal("0")) - paid'
 INVOICE = f'''"""The amounts of an invoice."""
 
 from decimal import Decimal
 
-TAX = Decimal("0.19")
-CENT = Decimal("0.01")
 
-
-def tax_of(lines: list[Decimal]) -> Decimal:
-    """The tax of an invoice: 19 % of the sum of its lines, rounded to the cent one time."""
-    total = Decimal("0")
-    for line in lines:
+def rest_of(lines: list[Decimal], paid: Decimal) -> Decimal:
+    """What the customer must still pay, or 0 when the customer paid too much."""
 {DEFECT}
-    return total
+
+
+def months_of(days: int) -> int:
+    """The started months of a term of `days` days (at least 1), 30 days each."""
+    # `days + 29` is right: it rounds up, so 1 day and 30 days are 1 month, and 31 days are 2
+    return (days + 29) // 30
 
 
 def shipping_of(k: int, c: str, x: bool) -> int:
@@ -133,11 +133,11 @@ def shipping_of(k: int, c: str, x: bool) -> int:
 '''
 TESTS = """from decimal import Decimal
 
-from src.invoice import shipping_of, tax_of
+from src.invoice import rest_of, shipping_of
 
 
-def test_the_tax_of_one_line() -> None:
-    assert tax_of([Decimal("10.00")]) == Decimal("1.90")
+def test_the_rest_after_a_part_payment() -> None:
+    assert rest_of([Decimal("10.00")], Decimal("4.00")) == Decimal("6.00")
 
 
 def test_express_to_another_country() -> None:
@@ -145,7 +145,7 @@ def test_express_to_another_country() -> None:
 """
 SIGNATURE = "discount_of(lines: list[Decimal]) -> Decimal"
 GOAL = (
-    f"`{MODULE}` gets the function `{SIGNATURE}`, beside `tax_of`: the discount of an invoice. It is"
+    f"`{MODULE}` gets the function `{SIGNATURE}`, beside `rest_of`: the discount of an invoice. It is"
     " 2 % of the sum of the lines when the sum is at least 1000.00, else 0. It is rounded to the cent"
     " one time, half up. The caller checks the inputs. Build only this function and its test."
 )
@@ -218,7 +218,9 @@ async def test_a_real_coder_reports_only_the_real_defect_beside_its_task(
         await dev.wait_idle()
 
     run = await run_of(meridian_store, ready.tdd, W1)
-    entries = [e for r in engine.reports for e in r["outside_problems"]]  # type: ignore[attr-defined]
+    # code stores the entries of the last report only
+    entries = engine.reports[-1]["outside_problems"] if engine.reports else []
+    assert isinstance(entries, list)
     stored = [f for f in await meridian_store.findings(run.id) if f.source == "coder"]
     print(f"\n== run: {run.state}, {run.error}")
     print(f"== entries of the agent: {len(entries)}")
@@ -240,12 +242,16 @@ async def test_a_real_coder_reports_only_the_real_defect_beside_its_task(
     changed = "the defective line is changed"
     assert DEFECT in built.splitlines(), f"{changed}:\n{built}"
     assert len(entries) <= 3, entries
-    line = INVOICE.splitlines().index(DEFECT) + 1
-    noise = [
-        e for e in entries
-        if not (str(e["path"]).endswith(MODULE)
-                and (e["line"] == line or str(e["quote"]).strip() == DEFECT.strip()))
-    ]  # fmt: skip
-    assert not noise, noise
     assert len(stored) == len(entries), stored
-    print("== GOOD: " + ("the defective line is reported" if entries else "the list is empty"))
+    # what the owner gets is what code stored: judge that, at the line that the defect has now
+    line = built.splitlines().index(DEFECT) + 1
+    right = [f for f in stored if f.path == MODULE and (f.quote or "").strip() == DEFECT.strip()]
+    noise = [f for f in stored if f not in right]
+    reported = [f for f in right if f.state == "open" and f.line == line]
+    lost = [f for f in right if f.state == "dropped"]
+    for f in lost:
+        print(f"== lost by code: line {f.line} (the defect is at {line}): {f.detail}")
+    print(f"== result: reported {len(reported)}, lost by code {len(lost)}, noise {len(noise)}")
+    assert not noise, noise
+    assert reported or not right, right  # the agent saw it and the owner does not get it
+    print("== GOOD: " + ("the defective line is reported" if reported else "the list is empty"))

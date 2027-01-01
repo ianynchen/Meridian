@@ -109,7 +109,7 @@
             "fixedColor": "green"
           },
           "decimals": 0,
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "short"
         },
         "overrides": []
@@ -161,7 +161,7 @@
             "mode": "thresholds"
           },
           "decimals": 0,
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "short",
           "thresholds": {
             "mode": "absolute",
@@ -226,7 +226,7 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "s"
         },
         "overrides": []
@@ -280,7 +280,7 @@
             "fixedColor": "green"
           },
           "decimals": 0,
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "short"
         },
         "overrides": []
@@ -332,7 +332,7 @@
             "mode": "thresholds"
           },
           "decimals": 0,
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "short",
           "thresholds": {
             "mode": "absolute",
@@ -397,7 +397,7 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "s"
         },
         "overrides": []
@@ -451,7 +451,7 @@
             "fixedColor": "green"
           },
           "decimals": 0,
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "short"
         },
         "overrides": []
@@ -503,7 +503,7 @@
             "mode": "thresholds"
           },
           "decimals": 0,
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "short",
           "thresholds": {
             "mode": "absolute",
@@ -568,7 +568,7 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "s"
         },
         "overrides": []
@@ -622,7 +622,7 @@
             "fixedColor": "green"
           },
           "decimals": 0,
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "short"
         },
         "overrides": []
@@ -674,7 +674,7 @@
             "mode": "thresholds"
           },
           "decimals": 0,
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "short",
           "thresholds": {
             "mode": "absolute",
@@ -739,7 +739,7 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "s"
         },
         "overrides": []
@@ -793,7 +793,7 @@
             "fixedColor": "green"
           },
           "decimals": 0,
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "short"
         },
         "overrides": []
@@ -845,7 +845,7 @@
             "mode": "thresholds"
           },
           "decimals": 0,
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "short",
           "thresholds": {
             "mode": "absolute",
@@ -910,7 +910,7 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "s"
         },
         "overrides": []
@@ -964,7 +964,7 @@
             "fixedColor": "green"
           },
           "decimals": 0,
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "short"
         },
         "overrides": []
@@ -1016,7 +1016,7 @@
             "mode": "thresholds"
           },
           "decimals": 0,
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "short",
           "thresholds": {
             "mode": "absolute",
@@ -1081,7 +1081,7 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "noValue": "\u2013",
+          "noValue": "–",
           "unit": "s"
         },
         "overrides": []
