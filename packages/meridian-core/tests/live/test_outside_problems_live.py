@@ -295,7 +295,7 @@ async def test_a_real_coder_reports_only_the_real_defect_beside_its_task(
     assert case.defect in built.splitlines(), f"{changed}:\n{built}"
     assert len(entries) <= 3, entries
     assert len(stored) == len(entries), stored
-    # what the owner gets is what code stored: judge that, on the lines that `rest_of` has now
+    # what the owner gets is what code stored: judge that, on the lines that the defective function has now
     head = built.splitlines()
     end = head.index(case.defect) + 1
     start = next(n for n, text in enumerate(head, 1) if text.startswith(f"def {case.function}("))
