@@ -56,7 +56,7 @@ export function ProblemRow({
         Seen by {seenBy(p.sources)} <ProvenTag f={p} />
       </p>
       <Proof f={p} />
-      {!going && error && <p role="alert">{error}</p>}
+      {!going && p.state !== "ticket" && error && <p role="alert">{error}</p>}
       {p.state === "ticket" ? (
         <p>
           Ticket{" "}
@@ -141,7 +141,8 @@ export function Problems({
   const { problems } = v;
   // after a refusal the problem can be gone: its error is then below the title
   const lost = refused && !problems.some((p) => p.id === refused.id);
-  if (problems.length === 0 && !lost) return null;
+  // while a press goes, the title stays: it can take the focus
+  if (problems.length === 0 && !lost && !going) return null;
   const dropped = problems.filter((p) => p.state === "dropped");
   const shown = problems.filter((p) => p.state !== "dropped");
   const reason = problems.some((p) => p.state !== "ticket") && v.ticket_off;
@@ -157,18 +158,16 @@ export function Problems({
     />
   );
   return (
-    <section>
+    <section className="wo-problems">
       <h2 ref={heading} tabIndex={-1}>
         {`Problems outside this task (${problems.filter((p) => p.state === "open").length})`}
       </h2>
       {lost && <p role="alert">{refused.text}</p>}
-      {shown.length > 0 && (
-        <ul className="wo-findings wo-problems">{shown.map(row)}</ul>
-      )}
+      {shown.length > 0 && <ul className="wo-findings">{shown.map(row)}</ul>}
       {dropped.length > 0 && (
         <details>
           <summary>Dropped ({dropped.length})</summary>
-          <ul className="wo-findings wo-problems">{dropped.map(row)}</ul>
+          <ul className="wo-findings">{dropped.map(row)}</ul>
         </details>
       )}
       {reason && (

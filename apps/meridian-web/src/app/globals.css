@@ -3076,16 +3076,21 @@ form.queue-box > :first-child {
   padding-bottom: 0.75rem;
 }
 
+/* A rule id or a URL in a text or an error can have no break point. */
+.wo-problems {
+  overflow-wrap: anywhere;
+}
+
 /* A problem outside the task ends with its ticket or its buttons. */
-.wo-problems > .wo-finding {
+.wo-problems .wo-finding {
   padding-bottom: 0.75rem;
 }
 
-.wo-problems > .wo-finding > .sys-meta {
+.wo-problems .wo-finding > .sys-meta {
   margin-bottom: 0.5rem;
 }
 
-.wo-problems > .wo-finding > :last-child {
+.wo-problems .wo-finding > :last-child {
   margin-bottom: 0;
 }
 

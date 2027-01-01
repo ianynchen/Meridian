@@ -131,6 +131,11 @@ describe("Problems", () => {
     expect(second).not.toContain("alert");
     expect(out).not.toContain("disabled");
   });
+  it("shows no old error in a row with its ticket", () => {
+    expect(html([{ ...ticket, error: "Failed to fetch" }])).not.toContain(
+      "alert",
+    );
+  });
   it("is off while another panel of the page is open", () => {
     const out = html([{}], null, true);
     expect(buttons(out, "Make ticket")[0]).toContain('disabled=""');
