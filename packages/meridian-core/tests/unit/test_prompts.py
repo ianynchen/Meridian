@@ -1280,7 +1280,8 @@ def test_both_agents_of_a_first_session_report_problems_outside_the_task_in_the_
     assert "Do not correct it." in said
     for field in ("`path`, `line`, and `quote`", "`problem`:", "`effect`:"):
         assert field in said
-    assert "Give at most three" in said and "An empty list is a good answer." in said
+    assert "at most three, the most serious first." in said and "give an empty list." in said
+    assert "the owner sees only `outside_problems`" in said
     first = (
         prompts.code_prompt("r", "b", "main", "/b.md", "/r.md"), integration_prompts()["first"],
     )  # fmt: skip
