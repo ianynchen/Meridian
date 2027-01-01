@@ -4,7 +4,7 @@ import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from metric_recorder import MetricRecorder
@@ -13,6 +13,7 @@ from meridian.application.assistants.prompt_metrics import measure_prompts
 from meridian.application.assistants.prompts import active_prompts
 from meridian.application.authoring.example_metrics import RESULT_OF_STATE, example_counted
 from meridian.application.development.earlier_metrics import earlier_ended
+from meridian.application.development.outside_metrics import outside_counted
 from meridian.application.development.planted_metrics import planted_ended
 from meridian.application.development.plantedbugs import Stats
 from meridian.application.improvement.cases import control_cases
@@ -198,3 +199,23 @@ def test_the_examples_are_read_by_the_names_that_the_code_makes(measured: Metric
     assert re.findall(r"by \(([^)]*)\)", query) == ["meridian_result"]
     colored = {o["matcher"]["options"] for o in panel["fieldConfig"]["overrides"]}
     assert colored == results
+
+
+def test_the_outside_problems_are_read_by_the_names_that_the_code_makes(
+    measured: MetricRecorder,
+) -> None:
+    results: tuple[Literal["reported", "ticket", "dropped"], ...] = (
+        "reported",
+        "ticket",
+        "dropped",
+    )
+    for result in results:
+        outside_counted(result, "gate:semgrep")
+    points = list(measured.metrics()[0]["meridian.outside_problems"].data.data_points)
+    labels = {label.replace(".", "_") for p in points for label in p.attributes or {}}
+
+    [panel] = [p for p in panels() if p["id"] == 70]
+    query = panel["targets"][0]["expr"]
+    assert set(re.findall(r"(\w+)\{job=", query)) == {"meridian_outside_problems_total"}
+    used = {n for by in re.findall(r"by \(([^)]*)\)", query) for n in by.split(", ")}
+    assert used == {"meridian_result", "meridian_source"} <= labels

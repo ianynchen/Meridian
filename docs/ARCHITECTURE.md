@@ -531,6 +531,10 @@ local path.
   `docs/components/domains.md`); the domain itself lives in Binnacle's registry, not here.
 - Surprising examples (migration `0061-examples`, MERIDIAN-295). `thread.example` (jsonb, nullable) holds the parts of an
   example item and the hashes of what it read; NULL for each other item.
+- Problems outside a task (migration `0062-outside-problems`, MERIDIAN-296). `outside_problem` has one row for each problem
+  that got a press: `key` (SHA-256 of the repo, the file and the text of the line; also the key line of the ticket), the
+  problem, the run and finding of the last press, `state` (`pending`, `failed`, `ticket`, `dropped`), the ticket, and who
+  pressed. The problem itself is a `dev_finding` with the severity `pre_existing`.
 - Session history (migration `0054-agent-session`, MERIDIAN-242). `agent_session` has one row for each
   opening of an agent session: `session_id` (not unique, a coding session opens again for a fix
   round), `run_kind` (`document` or `development`) with `run_id` (no foreign key: two tables; both
@@ -776,6 +780,12 @@ each work order of a wave. It holds the state of each run. The design is in
   are `started`, `commit`, `refused`, `coded`, `stopped`, `failed`, `interrupted` and `again`.
   Each row has an actor (`agent:<profile>`, `meridian` or `human:<operator>`). A commit row has
   its sha.
+
+**Problems outside the task** (MERIDIAN-296). The report of the first session of a run can name defects in code that the
+task does not change. `outsidereport.py` checks them, and the run keeps at most three as `pre_existing` findings of the
+source `coder`. No fix round, verdict or pull request takes a `pre_existing` finding. `outsideproblems.py` owns the key,
+the two presses of the owner and the decision of each problem; `tickets/service.py` owns the target of the ticket. See
+`docs/components/outside-problems.md`.
 
 The parts of a run. Each part has one input and one output:
 

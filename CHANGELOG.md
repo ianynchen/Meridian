@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- A real defect that an agent sees outside its task now reaches you (MERIDIAN-296, MERIDIAN-181). Example: the task adds a
+  discount, and the function next to it rounds the tax before the sum. The work order page has the list "Problems outside this
+  task", with the reports of the coding and test agents, the Pre-existing findings of the reviewers and the results of the
+  gate that were also at the base. For each one you press "Make ticket" or "Drop"; a decided problem does not come back. No
+  agent corrects these problems, and the pull request does not show them. Agent text in a pull request or a ticket notifies
+  nobody and holds no hidden HTML. "Start again" no longer tells the agent to fix pre-existing findings. New metric
+  `meridian.outside_problems`, with a panel on the dashboard. Migration 0062. RUNBOOK, "Problems outside the task". Core
+  0.44.0, API 0.23.0, web 0.31.0.
 - Before you approve an FRD, its review shows at most five surprising examples (MERIDIAN-295). Example: the FRD says "a fee for
   each calendar day that a book is late", and the example asks if a book that is one minute late must cost a full day. Answer each
   one with "Correct" (it becomes an acceptance criterion), "Change it" (the agent suggests the edit) or "Not useful". The switch

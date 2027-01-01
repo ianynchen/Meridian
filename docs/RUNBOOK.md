@@ -3041,6 +3041,45 @@ decides.
   the finding: the finding and the question come only with the next new commit.
 - A finding that comes in the last round after the pull request gets no automatic round. Add a note.
 
+### Problems outside the task (MERIDIAN-296)
+
+After you pull this change, restart `meridian serve`. The start applies migration 0062. The design is in
+`docs/components/outside-problems.md`.
+
+An agent can see a real defect in code that its task does not change. Example: the task adds a discount to an order, and
+the function next to it rounds each line before the sum. No agent corrects such a defect. It is in a list on the work order
+page, and you decide.
+
+**What is in the list.**
+
+- What the coding agent reports, and the test agent of an integration run, in the first session of a run (also after
+  "Start again"). A fix round reports nothing. A run keeps at most three of these.
+- The Pre-existing findings of the reviewers.
+- The results of the gate that were also at the base.
+
+Code removes a report of the agent when its file, line or quote is wrong, when the change itself wrote the line, or when
+the run or you already have the problem. The run does not fail for such an entry, and the page does not show it.
+
+**The page.** The section "Problems outside this task (n)" is below "Findings". "n" counts the problems that wait for you.
+Each row has the file and line, the defect, its effect, and "Seen by the coding agent", "the reviewer" or "the checks".
+The problems do not count in the open findings or the verdict, and they block no merge. The pull request does not show them.
+
+| Button | What it does |
+|---|---|
+| Make ticket | Makes a ticket in the issues link of the repo, else of the system. The row then shows the ticket number. A second press makes no second ticket |
+| Drop | Moves the problem to "Dropped". No reason is necessary. A dropped problem there still has "Make ticket" |
+
+Both buttons work in each state of the run, also after the merge. Your decision belongs to the problem (the repo, the file
+and the text of the line), so the next work orders of the repo do not ask again. The audit trail records each press.
+
+- **A ticket that fails.** The row shows the error line of the tracker, and the button stays on. Correct the cause and press
+  again.
+- **"Make ticket" is off.** The reason is below the list. Example: "Make ticket is off: no issues link for billing". Add
+  the issues link of the repo or of the system.
+
+**How to read the panel** "Problems outside the task" on the dashboard: many `dropped` for the source `coder` means that the
+reports of the agent are noise.
+
 ### The limits
 
 The shipped limits of the verb `code` are 60 minutes and 400 tool calls for the whole session.
@@ -3333,7 +3372,8 @@ Meridian reviews each PR once, before the first fix round. You do nothing.
 - **The findings.** They have the stage `pr` and the source `reviewer:<lens>`. Only an
   Important finding starts a fix round, and it counts in the verdict. A Nit is only recorded. A
   Pre-existing finding is a risk that was in the code before the PR. It is recorded, never
-  starts a round and never counts in the verdict. You see it at the merge.
+  starts a round and never counts in the verdict. The PR does not show it. You see it on the work
+  order page: see "Problems outside the task".
 - **A dispute.** When the agent disputes a lens finding, the same lens answers it, once, at the
   head of the round.
 - **A failed review.** When a lens, the check against the decisions or the verifier fails, Meridian
@@ -3345,7 +3385,7 @@ Meridian reviews each PR once, before the first fix round. You do nothing.
   round for red CI can still start. A new head can come from your push or from a fix round.
 - **Your pushes.** Your pushes do not start a new review. The review runs once for each PR. Each
   fix round checks the open lens findings in its own re-review, and marks an addressed finding
-  `fixed`. It does not check Pre-existing findings.
+  `fixed`. It does not check Pre-existing findings. No fix round gets them.
 - **Restart.** A `pr_review`, `pr_decisions` or `pr_brief` run goes back to `pr_open` when `meridian serve`
   starts. It has no `failed` event, so the review (or the decision check, or the brief) runs again on the
   same head.
@@ -3718,6 +3758,7 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `meridian.start_checks` | How many start checks are green and how many are red? | `meridian.result` (`passed`, `red`) |
 | `meridian.start_checks.duration` | How long does a start check take? | None |
 | `meridian.examples` | What became of the surprising examples of the FRD reviews? | `meridian.result` (`raised`, `correct`, `changed`, `not_useful`, `withdrawn`) |
+| `meridian.outside_problems` | How many defects outside a task did the runs keep, and what did you do with them? | `meridian.result` (`reported`, `ticket`, `dropped`), `meridian.source` (`coder`, `reviewer`, `gate`) |
 | `meridian.prompt.info` (always 1) | Which version of each prompt is in use? | `gen_ai.prompt.name` (the file without `.md`), `meridian.prompt.version`, `meridian.prompt.hash` |
 | `system.cpu.utilization` | Is the processor of the machine at its limit? | `state`: `idle`, `user`, `system`; `cpu`: the number of the core |
 | `system.memory.usage` (bytes), `system.memory.utilization` (a part of 1) | Is the memory of the machine at its limit? | `state`: `used`, `free` |
