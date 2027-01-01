@@ -1029,7 +1029,8 @@ The parts of a run. Each part has one input and one output:
    back to `pr_open`; "Start again" is refused for a run with a PR.
 9. **The PR review** (MERIDIAN-174). `prreview.py` (`PrReview`) is one review of the PR head, in
    the style of `PrFixLoop`: code picks the lenses (`pick_lenses`), the lenses run at the same
-   time under one slot, code checks each finding (path, line, quote; `outside_hunks`), one
+   time under one slot, code checks each finding (path, line, quote; `outside_hunks`; a
+   wrong line number becomes that of the one line with the quote), one
    verifier session keeps or drops each finding and groups duplicates (`apply_verify` drops a proven one
    only with a `proof_wrong`, and the kept one of a group takes the proof of another), and the findings are
    stored with the source `reviewer:<lens>`, the stage `pr` and the verifier's severity. The check

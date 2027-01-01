@@ -10,7 +10,7 @@ from meridian.application.development.outsidereport import (
 )
 from meridian.application.development.ports import NewFinding
 
-LINES = {("a.py", n): f"    line {n}" for n in range(1, 9)}
+LINES = {"a.py": [f"    line {n}" for n in range(1, 9)]}
 
 
 def problem(line: int, quote: str | None = None, path: str = "a.py") -> NewFinding:
@@ -23,7 +23,7 @@ def sort(
     left: int = MOST_PROBLEMS,
 ) -> tuple[list[NewFinding], list[tuple[NewFinding, str]]]:  # fmt: skip
     return sort_problems(
-        found, line_at=lambda path, n: LINES.get((path, n)), added=added or set(),
+        found, lines=LINES, added=added or set(),
         known=known or set(), left=left, key=lambda f: str(f.quote),
     )  # fmt: skip
 
@@ -100,3 +100,10 @@ def test_each_bad_problem_is_removed_with_its_own_reason() -> None:
 
 def test_nothing_is_kept_when_no_place_is_left() -> None:
     assert sort(problem(1), left=0)[0] == []
+
+
+def test_the_other_checks_see_the_corrected_line() -> None:
+    mine, good = problem(7, "line 2"), problem(99, "line 3")
+    kept, removed = sort(mine, good, added={("a.py", 2), ("a.py", 7)})
+    assert [f.line for f in kept] == [3]
+    assert [why for _, why in removed] == ["the change of the run added a.py:2"]

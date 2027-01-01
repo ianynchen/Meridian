@@ -31,7 +31,9 @@ Below `application/`:
 The first session of a run gives `outside_problems`: `path`, `line`, `quote`, `problem`, `effect`. A fix round has no such
 field. The entries leave the report before it is stored, so there is one copy.
 
-Code removes an entry when the file, line or quote is wrong at the head, when the change added the line, when the run has the
+A wrong line number is corrected when the quote is the text of exactly one line of the file at the head: `check_quotes` does
+this also for the reviewers and the decision check. Else code removes an entry whose line or quote is wrong. It also removes
+an entry when the file is not there, when the change added the line, when the run has the
 problem already or the owner decided it, when the report has it two times, or when the run has three problems of its agents.
 A removed entry is a `dropped` finding with the reason. An entry that does not hold the schema (a missing field, a line
 that is not a number, an empty problem) is not stored at all. No entry causes a repair turn or fails the run.

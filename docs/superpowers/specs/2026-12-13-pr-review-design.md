@@ -47,7 +47,8 @@ list of Pre-existing defects for later tickets.
      prompt, with the lens text, the read tools of DEC-0023 and the tool `run` at the head, the brief, the
      instruction files, the review package and the PR text. It gives `findings` and `unchecked`.
   2. **Verify by code.** A finding whose path or line is not at the head, or whose quote does not
-     match that line, is stored `dropped` with its reason (the check of MERIDIAN-154). Code sets
+     match that line, is stored `dropped` with its reason (the check of MERIDIAN-154).
+     Since MERIDIAN-296, a wrong line number is corrected when exactly one line of the file has the quote. Code sets
      `outside_hunks` for each finding that is left.
   3. **Verify by the verifier.** One fresh session under the `verify` system prompt keeps or drops
      each finding, sets its severity, and groups duplicates.

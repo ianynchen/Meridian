@@ -53,10 +53,10 @@ from meridian.application.identity import operator
 OLD = "billing/invoice.py"
 
 
-def outside(line: int, **over: object) -> dict[str, object]:
+def outside(n: int, **over: object) -> dict[str, object]:
     return {
-        "path": OLD, "line": line, "quote": f"total = {line}", "problem": f"PROBLEM-{line}",
-        "effect": f"effect {line}",
+        "path": OLD, "line": n, "quote": f"total = {n}", "problem": f"PROBLEM-{n}",
+        "effect": f"effect {n}",
     } | over  # fmt: skip
 
 
@@ -187,6 +187,25 @@ async def test_the_agent_and_the_reviewer_can_report_the_same_problem(
         ("coder", "total = 1", "open"), ("reviewer", "    total = 1", "open"),
     ]  # fmt: skip
     assert len({problem_key(run.repo_id, f) for f in found}) == 1
+
+
+@pytest.mark.usefixtures("old_code", "no_review")
+async def test_the_quote_corrects_a_wrong_line_number_of_the_agent(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore
+) -> None:
+    async def script(t: Turn) -> EngineTurn:
+        commit(t.cwd)
+        mine = (t.cwd / "tests/test_it.py").read_text().strip()
+        own = outside(9, path="tests/test_it.py", quote=mine, problem="OWN")
+        return answer(t.proof, outside_problems=[outside(8, line=9), own])
+
+    engine.scripts[W1] = script
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    kept, own = await meridian_store.findings(run.id)
+    assert (kept.scenario, kept.line, kept.state) == ("PROBLEM-8", 8, "open")
+    # the line that the run wrote is known by its real number
+    assert own.detail["dropped"] == "the change of the run added tests/test_it.py:1"
 
 
 @pytest.mark.usefixtures("old_code", "no_review")

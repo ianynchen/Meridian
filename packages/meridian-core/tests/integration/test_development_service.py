@@ -4006,6 +4006,23 @@ async def test_a_changed_earlier_test_needs_its_reason(
     ]
 
 
+async def test_a_reviewer_finding_gets_the_line_of_its_quote_and_covers_its_spec_entry(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore
+) -> None:
+    async def review(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "review":
+            return None
+        spec = [{"ref": "SC-9", "met": False, "where": "tests/test_it.py:9", "note": "no test"}]
+        return {"spec": spec, "findings": [important(ask) | {"line": 9}]}
+
+    engine.reviews[W1] = review
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    # the spec entry gives no second finding: its place is the one that the reviewer gave
+    [f] = await meridian_store.findings(run.id)
+    assert (f.scenario, f.path, f.line, f.state) == ("S1 fails", "tests/test_it.py", 1, "fixed")
+
+
 @pytest.mark.unbriefed
 async def test_a_problem_outside_the_task_is_no_work_and_is_not_in_the_pr(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,

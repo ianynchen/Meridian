@@ -3060,8 +3060,9 @@ page, and you decide.
 A defect in code that the change calls or exposes is not in this list: it is part of the task. When the reviewer before
 the pull request sees that a reported defect is of this kind, it raises it with its real severity, and a fix round gets it.
 
-Code removes a report of the agent when its file, line or quote is wrong, when the change itself wrote the line, or when
-the run or you already have the problem. The run does not fail for such an entry, and the page does not show it.
+Code corrects a wrong line number when exactly one line of the file has the quoted text. It removes a report of the agent when
+its file or quote is wrong, when the number is wrong and more than one line has the text, when the change itself wrote the
+line, or when the run or you already have the problem. The run does not fail for such an entry, and the page does not show it.
 
 **The page.** The section "Problems outside this task (n)" is below "Findings". "n" counts the problems that wait for you.
 Each row has the file and line, the defect, its effect, and "Seen by the coding agent", "the reviewer" or "the checks".
@@ -3370,7 +3371,8 @@ Meridian reviews each PR once, before the first fix round. You do nothing.
   items match their patterns. The lenses run at the same time and use one slot; their commands run one
   after the other (see "Findings proven by a run"). Each lens reads
   the PR title, the PR body and the PR comments as data. Meridian's own verdict comment is left
-  out. Code checks each finding (path, line and quote). Then one verifier keeps or drops each
+  out. Code checks each finding (path, line and quote). It corrects a wrong line number when
+  exactly one line of the file has the quote; else it drops the finding. Then one verifier keeps or drops each
   finding, sets its severity and groups duplicates.
 - **The findings.** They have the stage `pr` and the source `reviewer:<lens>`. Only an
   Important finding starts a fix round, and it counts in the verdict. A Nit is only recorded. A

@@ -53,7 +53,9 @@ serious first. An empty list is a good answer.
 
 Code checks each entry when the report is accepted. An entry is removed when:
 
-- the file or the line does not exist at the head, or the quote is not the text of that line (the present `check_quotes`);
+- the file or the line does not exist at the head, or the quote is not the text of that line (the present `check_quotes`).
+  When the quote is the text of exactly one line of that file, the entry stays with the number of that line: a model counts
+  lines badly, and the quote is the stronger evidence;
 - the change of the run added the line (the diff from the base to the head, with the present `parse_diff`): the agent wrote it, so it
   is not a problem outside the task;
 - the run has the same problem already, or the owner decided it before (part 3).

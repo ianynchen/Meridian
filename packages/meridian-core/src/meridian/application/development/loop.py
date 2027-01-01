@@ -315,7 +315,10 @@ class ReviewLoop:
         kept, dropped = check_quotes(
             review.findings, await lines_at(self._ws, self._run, review.findings, head)
         )
-        kept = merge_same(kept + spec_findings(Review(spec, kept)))
+        lost = [f for f, _ in dropped]
+        # `where` of a spec entry can have the number that the reviewer gave, before its correction
+        given = [f for f in review.findings if f not in lost]
+        kept = merge_same(kept + spec_findings(Review(spec, [*given, *kept])))
         await self._add_reviewers(kept, dropped, head)
         unmet = [e.ref for e in spec if not e.met]
         detail = {

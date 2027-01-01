@@ -1,7 +1,7 @@
 """The check of a change against the promoted decisions (MERIDIAN-223): what code does with the
 agent's answer."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -76,14 +76,8 @@ def verdict(f: FindingRow, said: str) -> dict[str, object]:
     return {"id": str(f.id), "verdict": said}
 
 
-async def lines(found: Sequence[NewFinding]) -> Callable[[str, int], str | None]:
-    texts = {f.path: FILES[f.path] for f in found if f.path in FILES}
-
-    def line_at(path: str, n: int) -> str | None:
-        got = texts.get(path, [])
-        return got[n - 1] if 0 < n <= len(got) else None
-
-    return line_at
+async def lines(found: Sequence[NewFinding]) -> dict[str, list[str]]:
+    return {f.path: FILES[f.path] for f in found if f.path in FILES}
 
 
 async def ask(
@@ -129,6 +123,15 @@ async def test_the_session_and_its_prompt(tmp_path: Path) -> None:
     assert all(s in prompt for s in (str(d.id), "DEFERRED QUOTE", "ONE CALL", "A ONE-OFF"))
 
 
+async def test_a_quote_of_one_line_corrects_the_line_of_a_difference(tmp_path: Path) -> None:
+    engine = _Engine(answer(res(A, "not_obeyed", diff(line=9), diff(line=1, quote="call_again()"))))
+    got = await ask(tmp_path, engine, [linked(A, "RETRY")])
+    assert len(engine.prompts) == 1  # no retry
+    assert [(d.line, d.quote) for d in got.differences] == [(2, "call()"), (3, "call_again()")]
+    [result] = got.results
+    assert (result.result, result.path, result.line) == ("not_obeyed", "store.py", 2)
+
+
 async def test_a_complete_answer_takes_one_turn(tmp_path: Path) -> None:
     c = uuid4()
     engine = _Engine(
@@ -165,7 +168,10 @@ BAD = res(A, "not_obeyed", diff(quote="other()"))
     [
         (answer(), "no result"),
         (answer(BAD), "the quote does not match store.py:2"),
-        (answer(res(A, "not_obeyed", diff(line=9))), "store.py:9 is not a line at the head"),
+        (
+            answer(res(A, "not_obeyed", diff(line=9, quote="gone()"))),
+            "store.py:9 is not a line at the head",
+        ),
         (answer(res(A, "not_obeyed")), "`not_obeyed` with no difference"),
     ],
 )
@@ -203,7 +209,7 @@ async def test_a_second_turn_with_no_output_keeps_the_first_answer(tmp_path: Pat
 async def test_a_checked_difference_stays_when_another_one_has_a_wrong_quote(
     tmp_path: Path, again: bool
 ) -> None:
-    said = answer(res(A, "not_obeyed", diff(), diff(line=3)))
+    said = answer(res(A, "not_obeyed", diff(), diff(line=3, quote="other()")))
     got = await ask(tmp_path, _Engine(said, said if again else answer()), [linked(A, "a")])
     assert got.results[0].result == "not_obeyed"
     assert [d.line for d in got.differences] == [2]
@@ -330,8 +336,10 @@ async def test_a_late_verdict_can_contradict_a_result(tmp_path: Path) -> None:
 
 
 async def test_two_incomplete_turns_are_joined_by_place(tmp_path: Path) -> None:
-    first = answer(res(A, "not_obeyed", diff(), diff(line=9)))
-    second = answer(res(A, "not_obeyed", diff(line=3, quote="call_again()"), diff(line=9)))
+    first = answer(res(A, "not_obeyed", diff(), diff(line=9, quote="gone()")))
+    second = answer(
+        res(A, "not_obeyed", diff(line=3, quote="call_again()"), diff(line=9, quote="gone()"))
+    )
     got = await ask(tmp_path, _Engine(first, second), [linked(A, "a")])
     assert sorted(d.line for d in got.differences) == [2, 3]
     got = await ask(tmp_path, _Engine(first, first), [linked(A, "a")])

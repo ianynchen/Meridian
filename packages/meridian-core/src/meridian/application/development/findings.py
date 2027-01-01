@@ -44,6 +44,8 @@ _GUARDED_DOCS = ("CLAUDE.md", "AGENTS.md", ".gitleaks.toml", ".gitleaksignore", 
 _DIFF_FILE = re.compile(r"^diff --git a/.* b/(.+)$", re.MULTILINE)
 _HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _Side = Literal["base", "head"]
+#: The lines of each file at the head; a path that is no file there is not in it.
+FileLines = Mapping[str, Sequence[str]]
 #: A finding of code in these states is known: a later check never raises it again.
 KNOWN: frozenset[FindingState] = frozenset({"open", "disputed"})
 #: The reviewer answered the dispute of these: a later check never raises them again either.
@@ -157,20 +159,39 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
     return found
 
 
+def _line(lines: Sequence[str], n: int) -> str | None:
+    return lines[n - 1] if 0 < n <= len(lines) else None
+
+
+def _quoted_line(lines: Sequence[str], quote: str | None) -> int | None:
+    """The number of the one line whose text is `quote`; None when no line or more lines have it."""
+    if quote is None or not (wanted := quote.strip()):
+        return None
+    found = [n for n, text in enumerate(lines, 1) if text.strip() == wanted]
+    return found[0] if len(found) == 1 else None
+
+
 def check_quotes(
-    findings: Sequence[NewFinding], line_at: Callable[[str, int], str | None]
+    findings: Sequence[NewFinding], lines: FileLines
 ) -> tuple[list[NewFinding], list[tuple[NewFinding, str]]]:
+    """The findings whose quote is a line at the head, and the others with the reason. A model
+    counts lines badly: a wrong number becomes that of the one line that has the quote."""
     kept: list[NewFinding] = []
     dropped: list[tuple[NewFinding, str]] = []
     for f in findings:
         if f.path is None or f.line is None:
             kept.append(f)
-        elif (text := line_at(f.path, f.line)) is None:
-            dropped.append((f, f"{f.path}:{f.line} is not a line at the head"))
-        elif f.quote is not None and f.quote.strip() != text.strip():
-            dropped.append((f, f"the quote does not match {f.path}:{f.line}"))
-        else:
+            continue
+        file = lines.get(f.path, ())
+        text = _line(file, f.line)
+        if text is not None and (f.quote is None or f.quote.strip() == text.strip()):
             kept.append(f)
+        elif (n := _quoted_line(file, f.quote)) is not None:
+            kept.append(replace(f, line=n))
+        elif text is None:
+            dropped.append((f, f"{f.path}:{f.line} is not a line at the head"))
+        else:
+            dropped.append((f, f"the quote does not match {f.path}:{f.line}"))
     return kept, dropped
 
 
@@ -202,19 +223,14 @@ def merge_same(findings: Sequence[NewFinding]) -> list[NewFinding]:
 
 async def lines_at(
     workspaces: Workspaces, run: DevRunRow, findings: Sequence[NewFinding], head: str
-) -> Callable[[str, int], str | None]:
-    """`line_at` for the quote check: the files of `findings` read at `head` first."""
+) -> FileLines:
+    """The files of `findings` at `head`, for the quote check."""
     texts: dict[str, list[str]] = {}
     for path in {f.path for f in findings if f.path}:
         if (text := await workspaces.text_at(run, head, path)) is not None:
             lines = text.split("\n")
             texts[path] = lines[:-1] if lines[-1] == "" else lines
-
-    def line_at(path: str, n: int) -> str | None:
-        lines = texts.get(path, [])
-        return lines[n - 1] if 0 < n <= len(lines) else None
-
-    return line_at
+    return texts
 
 
 async def add_reviewer_findings(

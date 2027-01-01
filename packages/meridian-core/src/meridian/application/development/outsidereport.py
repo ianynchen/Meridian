@@ -4,7 +4,7 @@ checks by code that say which ones a run keeps (pure)."""
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Final
 
-from meridian.application.development.findings import check_quotes, parse_diff
+from meridian.application.development.findings import FileLines, check_quotes, parse_diff
 from meridian.application.development.ports import NewFinding
 
 #: What a run keeps from its agents, from all its sessions.
@@ -46,13 +46,13 @@ def added_lines(diff: str) -> set[tuple[str, int]]:
 
 
 def sort_problems(
-    found: Sequence[NewFinding], *, line_at: Callable[[str, int], str | None],
+    found: Sequence[NewFinding], *, lines: FileLines,
     added: Collection[tuple[str, int]], known: Collection[str], left: int,
     key: Callable[[NewFinding], str],
 ) -> tuple[list[NewFinding], list[tuple[NewFinding, str]]]:  # fmt: skip
     """The problems that the run keeps, at most `left`, and the others with the reason. `added`:
     the lines that the run wrote; `known`: the keys that the run has or that the owner decided."""
-    quoted, removed = check_quotes(found, line_at)
+    quoted, removed = check_quotes(found, lines)
     kept: dict[str, NewFinding] = {}
     for f in quoted:
         k = key(f)

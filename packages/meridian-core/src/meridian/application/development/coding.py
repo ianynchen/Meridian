@@ -394,7 +394,7 @@ class CodingRun:
         ]
         decided = await self._store.problems({key(f) for f in found})
         kept, removed = sort_problems(
-            found, line_at=await lines_at(ws, run, found, head),
+            found, lines=await lines_at(ws, run, found, head),
             added=added_lines(await ws.diff0(run, run.base_sha, head)),
             known={key(f) for f in rows} | {k for k, p in decided.items() if p.state in DECIDED},
             left=MOST_PROBLEMS - sum(f.source == "coder" for f in rows), key=key,

@@ -443,7 +443,7 @@ def test_a_line_that_was_already_silenced_is_not_new() -> None:
 
 
 def test_the_quote_check_drops_a_wrong_path_line_or_quote() -> None:
-    lines = {("a.py", 3): "    return x\r"}
+    lines = {"a.py": ["", "", "    return x\r"]}
     kept, dropped = check_quotes(
         [
             NewFinding("reviewer", "important", "s", path="a.py", line=3, quote="return x"),
@@ -452,13 +452,51 @@ def test_the_quote_check_drops_a_wrong_path_line_or_quote() -> None:
             NewFinding("reviewer", "important", "s", path="a.py", line=3, quote="return y"),
             NewFinding("reviewer", "important", "spec gap"),
         ],
-        lambda p, n: lines.get((p, n)),
+        lines,
     )
     assert len(kept) == 2 and [r for _, r in dropped] == [
         "gone.py:1 is not a line at the head",
         "a.py:99 is not a line at the head",
         "the quote does not match a.py:3",
     ]
+
+
+QUOTED = {"a.py": ["def f():", "    return 1", "", "def g():", "    return 2", "    pass", "pass"]}
+
+
+@pytest.mark.parametrize("line", [1, 4, 5, 8, 99, 0, -3])
+@pytest.mark.parametrize("quote", ["    return 1", "return 1", "\treturn 1 \r"])
+def test_a_quote_of_one_line_corrects_a_wrong_line_number(line: int, quote: str) -> None:
+    detail = {"proof": "P"}
+    f = NewFinding("reviewer", "nit", "s", "w", path="a.py", line=line, quote=quote, detail=detail)
+    assert check_quotes([f], QUOTED) == ([replace(f, line=2)], [])
+
+
+@pytest.mark.parametrize(
+    ("line", "quote", "why"),
+    [
+        (1, "pass", "the quote does not match a.py:1"),  # two lines have it
+        (99, "pass", "a.py:99 is not a line at the head"),
+        (1, " ", "the quote does not match a.py:1"),  # blank: line 3 is no evidence
+        (99, "", "a.py:99 is not a line at the head"),
+        (1, "return", "the quote does not match a.py:1"),  # only a part of a line
+    ],
+)
+def test_a_quote_that_names_no_single_line_is_dropped(line: int, quote: str, why: str) -> None:
+    f = NewFinding("reviewer", "nit", "s", path="a.py", line=line, quote=quote)
+    assert check_quotes([f], QUOTED) == ([], [(f, why)])
+
+
+def test_a_right_line_number_stays_when_another_line_has_the_same_text() -> None:
+    f = NewFinding("reviewer", "nit", "s", path="a.py", line=7, quote="pass")
+    assert check_quotes([f], QUOTED) == ([f], [])
+
+
+def test_a_finding_with_no_quote_is_checked_by_its_line_only() -> None:
+    good = NewFinding("decision", "nit", "s", path="a.py", line=4)
+    gone = replace(good, line=99)
+    why = "a.py:99 is not a line at the head"
+    assert check_quotes([good, gone], QUOTED) == ([good], [(gone, why)])
 
 
 def test_merge_same_keeps_one_per_place_and_source_class() -> None:
@@ -486,7 +524,7 @@ def test_the_kept_duplicate_takes_the_proof(why: str) -> None:
 
 def test_a_quote_that_is_only_part_of_the_line_is_dropped() -> None:
     f = NewFinding("reviewer", "important", "s", path="a.py", line=1, quote="x")
-    kept, dropped = check_quotes([f], lambda p, n: "    y = x + 1")
+    kept, dropped = check_quotes([f], {"a.py": ["    y = x + 1"]})
     assert kept == [] and len(dropped) == 1
 
 

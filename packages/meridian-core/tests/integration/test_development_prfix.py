@@ -462,11 +462,11 @@ async def test_the_scoped_re_review_finding_gets_stage_pr(world: World) -> None:
         if ask.kind != "re_review":
             return None
         new = {
-            "severity": "important", "path": "src/fix.py", "line": 1,
+            "severity": "important", "path": "src/fix.py", "line": 7,  # the quote corrects it
             "quote": ask.line("src/fix.py"), "scenario": "the fix breaks S1", "why": "wrong",
             "proof": None,
         }  # fmt: skip
-        gone = {**new, "line": 9, "scenario": "a line that is not there"}
+        gone = {**new, "line": 9, "quote": "not there", "scenario": "a line that is not there"}
         return {"verdicts": [], "new": [new, gone]}
 
     world.engine.reviews[W1] = reviews
@@ -479,6 +479,7 @@ async def test_the_scoped_re_review_finding_gets_stage_pr(world: World) -> None:
     assert (kept.stage, kept.state, kept.raised_sha, kept.scenario) == (
         "pr", "open", after.head_sha, "the fix breaks S1",
     )  # fmt: skip
+    assert (kept.path, kept.line) == ("src/fix.py", 1)
     assert (dropped.stage, dropped.state) == ("pr", "dropped")
     review = (await world.events("review"))[-1]
     assert (review["sha"], review["round"], review["findings"], review["dropped"]) == (
