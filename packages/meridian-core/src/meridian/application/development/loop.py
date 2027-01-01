@@ -286,7 +286,7 @@ class ReviewLoop:
                 await self._move("review", decisions_sha=head)
             todo = [
                 f for f in await self._store.findings(run.id)
-                if f.source == "reviewer" and f.state == "open"
+                if f.source == "reviewer" and f.state == "open" and not is_outside(f)
             ]  # fmt: skip
             await self._re_review(todo, run.reviewed_sha, head, _text(run.report))
             return

@@ -155,6 +155,62 @@ async def test_a_bad_problem_gives_no_second_turn(
     ]
 
 
+@pytest.mark.parametrize(
+    ("second", "stored"), [((), "PROBLEM-1"), ((2,), "PROBLEM-2")], ids=["empty", "new"]
+)
+@pytest.mark.usefixtures("old_code", "no_review")
+async def test_the_repair_of_a_report_does_not_lose_its_problems(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    second: tuple[int, ...], stored: str,
+) -> None:  # fmt: skip
+    turns: list[str] = []
+
+    async def script(t: Turn) -> EngineTurn:
+        turns.append("")
+        if len(turns) == 1:
+            return await says(outside(1), tests=[])(t)  # refused: no proof test
+        return answer(t.proof, outside_problems=[outside(n) for n in second])
+
+    engine.scripts[W1] = script
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert len(turns) == 2 and "coded" in await kinds(meridian_store, run.id)
+    assert await coder_rows(meridian_store, run) == [(stored, "open")]
+
+
+@pytest.mark.usefixtures("old_code")
+async def test_start_again_gives_the_re_review_no_problem_outside_the_task(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    async def review(ask: Any) -> dict[str, object] | None:
+        if ask.kind != "review":
+            return None
+        old = {"severity": "pre_existing", "path": OLD, "line": 1, "quote": ask.line(OLD, 1),
+               "scenario": "s", "why": "w", "proof": None}  # fmt: skip
+        return {"spec": [], "findings": [old]}
+
+    async def script(t: Turn) -> EngineTurn:
+        if len(engine.of(W1)) > 1:
+            return answer(t.proof, outside_problems=[])  # Start again: nothing more to commit
+        return await says()(t)
+
+    async def broken(loop: ReviewLoop) -> bool:
+        raise RuntimeError("the gate broke")
+
+    engine.scripts[W1] = script
+    engine.reviews[W1] = review
+    with monkeypatch.context() as m:
+        m.setattr(ReviewLoop, "_gate", broken)
+        dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == "failed" and run.reviewed_sha is not None
+    await dev.start_again(run.id, operator())
+    await dev.wait_idle()
+    assert (await run_of(meridian_store, ready.tdd, W1)).state == "pr_open"
+    assert [a.kind for a in engine.asks if a.wo == W1] == ["review"]
+
+
 @pytest.mark.usefixtures("old_code", "no_review")
 async def test_a_malformed_problem_does_not_stop_the_run_or_lose_the_good_one(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore

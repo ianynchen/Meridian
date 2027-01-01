@@ -382,6 +382,14 @@ def test_a_spec_entry_is_covered_only_by_a_finding_at_its_exact_line(
     assert bool(spec_findings(review)) is found
 
 
+def test_a_problem_outside_the_task_covers_no_spec_entry() -> None:
+    review = Review(
+        spec=[SpecEntry("R1", False, "a.py:3", "missing")],
+        findings=[NewFinding("reviewer", "pre_existing", "s", path="a.py", line=3)],
+    )
+    assert [f.severity for f in spec_findings(review)] == ["important"]
+
+
 async def test_a_re_review_ends_each_id_in_one_dict(tmp_path: Path) -> None:
     a, b, c = _row(), _row(), _row()
     engine = _Engine(

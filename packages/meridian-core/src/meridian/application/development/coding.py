@@ -453,7 +453,9 @@ class CodingRun:
             add_usage(self.usage, turn.usage)
             state = await self._record()
             if turn.structured_output is not None:
-                self.report, self._outside = take_problems(turn.structured_output)
+                self.report, found = take_problems(turn.structured_output)
+                # a repair answer with an empty list does not take back an earlier problem
+                self._outside = found or self._outside
             if session.tool_limit_reached:
                 return f"The session reached its limit of {limits.tool_calls} tool calls."
             if not turn.ok or turn.structured_output is None:
