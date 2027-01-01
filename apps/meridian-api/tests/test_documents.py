@@ -334,6 +334,8 @@ def test_the_paths(deps: AppDeps) -> None:
         "/documents/{document_id}/development/work/{work_order}/merge",
         "/documents/{document_id}/development/work/{work_order}/note",
         "/documents/{document_id}/development/work/{work_order}/retry",
+        "/documents/{document_id}/development/work/{work_order}/problems/{finding_id}/ticket",
+        "/documents/{document_id}/development/work/{work_order}/problems/{finding_id}/drop",
         "/documents/{document_id}/development/work/{work_order}/close",
         "/documents/{document_id}/development/work/{work_order}/decisions/check",
         "/documents/{document_id}/development/work/{work_order}/decisions/{finding_id}/send-back",

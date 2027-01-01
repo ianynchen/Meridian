@@ -119,6 +119,22 @@ def development_router(
         await need().defer(document_id, work_order, finding_id, body.reason, actor)
         return await page(document_id, work_order)
 
+    @router.post(
+        "/work/{work_order}/problems/{finding_id}/ticket",
+        summary="Make a ticket for a problem outside the task",
+    )
+    async def problem_ticket(document_id: UUID, work_order: str, finding_id: UUID) -> WorkOrderOut:
+        await need().make_problem_ticket(document_id, work_order, finding_id, actor)
+        return await page(document_id, work_order)
+
+    @router.post(
+        "/work/{work_order}/problems/{finding_id}/drop",
+        summary="Drop a problem outside the task",
+    )
+    async def problem_drop(document_id: UUID, work_order: str, finding_id: UUID) -> WorkOrderOut:
+        await need().drop_problem(document_id, work_order, finding_id, actor)
+        return await page(document_id, work_order)
+
     @router.post("/start", summary="Start a wave")
     async def start_wave(document_id: UUID, body: StartIn) -> DevelopmentOut:
         await need().start_wave(document_id, body.wave, actor)

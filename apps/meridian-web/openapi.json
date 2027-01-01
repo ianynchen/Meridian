@@ -4328,6 +4328,132 @@
         "title": "OptionOut",
         "type": "object"
       },
+      "OutsideProblemOut": {
+        "description": "A problem outside the task, with the owner's decision on it.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proof_refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proof Refused"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "ticket",
+              "dropped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "ticket_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Number"
+          },
+          "ticket_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Url"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "line",
+          "scenario",
+          "why",
+          "sources",
+          "proof",
+          "proof_refused",
+          "state",
+          "ticket_number",
+          "ticket_url",
+          "error"
+        ],
+        "title": "OutsideProblemOut",
+        "type": "object"
+      },
       "OwnerBriefOut": {
         "description": "The owner brief of a reviewed revision (owner-brief \u00a73.3, \u00a73.5): a reading aid, not\npart of the document.",
         "properties": {
@@ -9846,6 +9972,13 @@
             ],
             "title": "Pr Url"
           },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/OutsideProblemOut"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
           "repo": {
             "title": "Repo",
             "type": "string"
@@ -9908,6 +10041,17 @@
               }
             ],
             "title": "Ticket Number"
+          },
+          "ticket_off": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Off"
           },
           "ticket_url": {
             "anyOf": [
@@ -10022,6 +10166,8 @@
           "brief_due",
           "brief_failed",
           "findings",
+          "problems",
+          "ticket_off",
           "unchecked",
           "calls",
           "breaks",
@@ -13246,6 +13392,204 @@
           }
         },
         "summary": "Tell the agent what must change in the PR"
+      }
+    },
+    "/documents/{document_id}/development/work/{work_order}/problems/{finding_id}/drop": {
+      "post": {
+        "operationId": "problem_drop_documents__document_id__development_work__work_order__problems__finding_id__drop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_order",
+            "required": true,
+            "schema": {
+              "title": "Work Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Finding Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Drop a problem outside the task"
+      }
+    },
+    "/documents/{document_id}/development/work/{work_order}/problems/{finding_id}/ticket": {
+      "post": {
+        "operationId": "problem_ticket_documents__document_id__development_work__work_order__problems__finding_id__ticket_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_order",
+            "required": true,
+            "schema": {
+              "title": "Work Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Finding Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Make a ticket for a problem outside the task"
       }
     },
     "/documents/{document_id}/development/work/{work_order}/retry": {
