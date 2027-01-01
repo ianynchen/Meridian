@@ -49,7 +49,15 @@ The key is the repo, the file and the text of the line without the spaces at its
 no line: its key is the repo, the package and the id of the advisory. A problem with a ticket or dropped is decided: only the
 work order of the press shows it.
 
+## What the page leaves out
+
+The page does not show an undecided problem when the run has an Important finding with the same key in the state `open`,
+`disputed`, `dispute_rejected` or `fixed`: the run handles the defect itself. An `overruled` or `dropped` one does not hide it. A
+problem with a press of this run stays.
+
 ## Known limits
+
+- A reviewer that raises the defect on another line does not hide the problem.
 
 - A different defect on the same line as a decided problem is not shown. This is also so for a line with the same text at
   another place in the same file, for example a second `except Exception:`.

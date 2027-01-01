@@ -87,7 +87,7 @@ async def world(
 async def test_findings_with_one_key_are_one_problem(world: World) -> None:
     run = await world.run()
     first, _, second, other = await world.add(
-        run, TAX, replace(TAX, severity="important"),
+        run, TAX, replace(TAX, severity="nit"),
         replace(TAX, source="reviewer", line=90, scenario="The sum is wrong."),
         replace(TAX, path="b.py"),
     )  # fmt: skip
@@ -95,6 +95,32 @@ async def test_findings_with_one_key_are_one_problem(world: World) -> None:
     found = await world.of(run)
     assert [[f.id for f in p.findings] for p in found] == [[first.id, second.id], [other.id]]
     assert [p.row for p in found] == [None, None]
+
+
+@pytest.mark.parametrize(
+    ("state", "shown"),
+    [
+        ("open", False), ("disputed", False), ("dispute_rejected", False), ("fixed", False),
+        ("overruled", True), ("dropped", True),
+    ],
+)  # fmt: skip
+async def test_a_problem_that_the_run_handles_as_important_is_not_on_the_page(
+    world: World, state: str, shown: bool
+) -> None:
+    run = await world.run()
+    handled = replace(TAX, severity="important", source="reviewer", line=90)
+    _, important = await world.add(run, TAX, handled)
+    await world.store.set_finding(important.id, state)  # type: ignore[arg-type]
+    assert bool(await world.of(run)) is shown
+
+
+async def test_a_press_of_this_run_keeps_its_problem_on_the_page(world: World) -> None:
+    run = await world.run()
+    [f] = await world.add(run, TAX)
+    await world.problems.drop(run, f, actor=OWNER)
+    await world.add(run, replace(TAX, severity="important", source="reviewer"))
+    [problem] = await world.of(run)
+    assert problem.row is not None and problem.row.state == "dropped"
 
 
 async def test_a_dropped_and_a_fixed_finding_ask_for_no_press(world: World) -> None:

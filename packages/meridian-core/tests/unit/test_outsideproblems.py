@@ -100,3 +100,12 @@ def test_agent_text_is_harmless_and_a_backtick_ends_no_code() -> None:
     for said in (title, text):
         assert "@octocat" not in said and "<!--" not in said
         assert "@\u200boctocat" in said
+
+
+def test_the_ticket_cuts_a_long_quote_and_the_key_has_the_full_one() -> None:
+    long = replace(TAX, quote="  " + "a" * 300 + "TAIL")
+    _, text = body(long)
+    assert "`" + "a" * 300 + "`" in text and "TAIL" not in text
+    assert problem_key(UUID(int=1), long) != problem_key(
+        UUID(int=1), replace(long, quote="a" * 300)
+    )

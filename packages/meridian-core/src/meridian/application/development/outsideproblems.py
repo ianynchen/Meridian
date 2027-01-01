@@ -27,8 +27,11 @@ from meridian.application.tickets.service import TicketService
 from meridian.application.trackers import IssuesTarget
 
 HAS_TICKET = "This problem has a ticket."
+#: The states of an Important finding in which the run itself handles the defect.
+HANDLED = frozenset({"open", "disputed", "dispute_rejected", "fixed"})
 DECIDED: frozenset[ProblemState] = frozenset({"ticket", "dropped"})
 _TITLE = 120
+_QUOTE = 300  # a minified line is longer than a tracker takes
 
 
 def _first_line(f: NewFinding | FindingRow) -> str:
@@ -61,7 +64,7 @@ def problem_body(f: FindingRow, *, key: str, title: str, link: str) -> TicketBod
     if f.path:
         where.append(_code(f.path if f.line is None else f"{f.path}:{f.line}"))
     if f.quote and f.quote.strip():
-        where.append(_code(f.quote))
+        where.append(_code(f.quote.strip()[:_QUOTE]))
     if f.raised_sha:
         where.append(f"Commit: {f.raised_sha}")
     parts = (
@@ -97,18 +100,23 @@ class OutsideProblems:
 
     async def of(self, run: DevRunRow, findings: Sequence[FindingRow]) -> list[Problem]:
         """The problems for the page of `run`: those that had their last press there, and the
-        open ones that nobody decided."""
+        open ones that nobody decided and that no Important finding of the run handles."""
         groups: dict[str, list[FindingRow]] = {}
         for f in findings:
             if is_outside(f) and f.state != "dropped":
                 groups.setdefault(problem_key(run.repo_id, f), []).append(f)
         rows = await self._store.problems(list(groups)) if groups else {}
+        handled = {
+            problem_key(run.repo_id, f)
+            for f in findings
+            if f.severity == "important" and f.state in HANDLED
+        }
         found = []
         for key, same in groups.items():
             row = rows.get(key)
             mine = row is not None and row.run_id == run.id
             decided = row is not None and row.state in DECIDED
-            if mine or not decided and any(f.state == "open" for f in same):
+            if mine or not decided and key not in handled and any(f.state == "open" for f in same):
                 found.append(Problem(tuple(same), row if mine else None))
         return found
 

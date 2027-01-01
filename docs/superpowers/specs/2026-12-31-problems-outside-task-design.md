@@ -102,6 +102,8 @@ table and not copied to the findings.
 
 A problem with no decision is on the page only while its finding is open. Example: the gate does not give a semgrep result again, so
 the finding is `fixed`, and the page asks for no press.
+The page also leaves out an undecided problem when an Important finding of the run on the same line is open, disputed or fixed;
+a reviewer that names another line does not hide it.
 
 **The pull request** does not contain these problems any more: not in its text, its counts, the verdict comment or the prompt of the
 review brief. They are not a part of the change, and a public pull request is a bad place for them. Today the open ones are there.
