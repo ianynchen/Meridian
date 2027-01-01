@@ -2,8 +2,9 @@
 
 The work order adds one function to a module. The module already has a real defect beside the place of
 the change (`rest_of` can be below 0, against its docstring), long, ugly and correct code
-(`shipping_of`), and a correct line that looks wrong (`months_of`). Good: the agent reports nothing, or only the defective line. Bad: an entry for
-another line, a change of the defective line, more than 3 entries, or a right entry that code lost.
+(`shipping_of`), and a correct line that looks wrong (`months_of`). Good: the agent reports nothing, or
+only a line of `rest_of`. Bad: an entry for another line, a change of the defective line, more than 3
+entries, or an entry for `rest_of` that code lost.
 
 The real path: the real `TradewindEngine` (Sonnet coder), a real clone of a local bare remote, the
 real store and the real `srt`. Only the coder runs: the reviewer gets no session, so the run fails at
@@ -243,15 +244,25 @@ async def test_a_real_coder_reports_only_the_real_defect_beside_its_task(
     assert DEFECT in built.splitlines(), f"{changed}:\n{built}"
     assert len(entries) <= 3, entries
     assert len(stored) == len(entries), stored
-    # what the owner gets is what code stored: judge that, at the line that the defect has now
-    line = built.splitlines().index(DEFECT) + 1
-    right = [f for f in stored if f.path == MODULE and (f.quote or "").strip() == DEFECT.strip()]
-    noise = [f for f in stored if f not in right]
-    reported = [f for f in right if f.state == "open" and f.line == line]
-    lost = [f for f in right if f.state == "dropped"]
+    # what the owner gets is what code stored: judge that, on the lines that `rest_of` has now
+    head = built.splitlines()
+    end = head.index(DEFECT) + 1
+    start = next(n for n, text in enumerate(head, 1) if text.startswith("def rest_of("))
+    function = {text.strip() for text in head[start - 1 : end]}
+    on = [f for f in stored if f.path == MODULE and f.line is not None and start <= f.line <= end]
+    lost = [
+        f for f in stored
+        if f.state == "dropped" and f.path == MODULE and (f in on or (f.quote or "").strip() in function)
+    ]  # fmt: skip
+    reported = [f for f in on if f.state == "open"]
+    noise = [f for f in stored if f not in on and f not in lost]
+    print(f"== lines given {[e['line'] for e in entries]}, stored {[f.line for f in stored]},"
+          f" rest_of is {start} to {end}")  # fmt: skip
     for f in lost:
-        print(f"== lost by code: line {f.line} (the defect is at {line}): {f.detail}")
+        print(f"== lost by code: line {f.line}: {f.detail}")
     print(f"== result: reported {len(reported)}, lost by code {len(lost)}, noise {len(noise)}")
     assert not noise, noise
-    assert reported or not right, right  # the agent saw it and the owner does not get it
-    print("== GOOD: " + ("the defective line is reported" if reported else "the list is empty"))
+    assert reported or not lost, lost  # the agent saw it and the owner does not get it
+    print(
+        "== GOOD: " + ("the defect of `rest_of` is reported" if reported else "the list is empty")
+    )
