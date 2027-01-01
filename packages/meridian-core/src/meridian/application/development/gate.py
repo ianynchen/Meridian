@@ -145,8 +145,18 @@ class _Gate:
             found += await self.semgrep(tree, paths, ref)
         return found
 
-    def audit(self, scenario: str) -> tuple[object, NewFinding]:
-        return scenario, NewFinding("gate:audit", "important", clean_output(scenario, self.hide))
+    def audit(
+        self, package: str, version: str, ident: str, fixed: str
+    ) -> tuple[object, NewFinding]:
+        """`detail.problem` has no version: a new release of the package is the same problem."""
+        scenario = f"{package} {version}: {ident} (fixed in {fixed})"
+        problem = clean_output(f"{package} {ident}", self.hide)
+        return scenario, NewFinding(
+            "gate:audit",
+            "important",
+            clean_output(scenario, self.hide),
+            detail={"problem": problem},
+        )
 
     async def pip_audit(self, tree: Path) -> Keyed:
         code, out, err = await self.call(
@@ -166,8 +176,10 @@ class _Gate:
         data = _json("pip-audit", code, out, err, self.hide)
         return [
             self.audit(
-                f"{dep['name']} {dep['version']}: {v['id']}"
-                f" (fixed in {', '.join(v.get('fix_versions') or ['no version yet'])})"
+                dep["name"],
+                dep["version"],
+                v["id"],
+                ", ".join(v.get("fix_versions") or ["no version yet"]),
             )
             for dep in data.get("dependencies", [])
             for v in dep.get("vulns", [])
@@ -192,7 +204,7 @@ class _Gate:
             for via in vuln.get("via", []):
                 if isinstance(via, dict):  # a text names another package, with its own entry
                     ident = str(via.get("url", "")).rsplit("/", 1)[-1] or str(via.get("source"))
-                    found.append(self.audit(f"{name} {version}: {ident} (fixed in {fixed})"))
+                    found.append(self.audit(name, version, ident, fixed))
         return found
 
     async def semgrep(self, tree: Path, paths: Sequence[str], ref: str) -> Keyed:

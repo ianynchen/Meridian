@@ -201,6 +201,19 @@ async def test_a_miss_that_the_agent_fixes(world: World) -> None:
     assert len(others) == 2 and all("Retry 3 times" not in a.prompt for a in others)
 
 
+async def test_a_difference_gets_the_line_of_its_quote(world: World) -> None:
+    rule = await world.decide("Retry 3 times")
+    world.script(lambda ask: {str(rule): [difference(ask) | {"line": 9}]})
+    world.engine.scripts[W1] = no_fix
+    await world.drive()
+    [f] = await world.findings()
+    assert (f.path, f.line, f.state) == (PLACE, 1, "open")
+    assert len(world.asks("check")) == 1
+    [check] = await world.events("decision_check")
+    [result] = check.detail["results"]  # type: ignore[attr-defined]
+    assert (result["result"], result["line"]) == ("not_obeyed", 1)
+
+
 async def test_the_brief_and_the_check_read_the_decisions_for_code(
     world: World, tmp_path: Path
 ) -> None:

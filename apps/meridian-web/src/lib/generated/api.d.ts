@@ -669,6 +669,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/development/work/{work_order}/problems/{finding_id}/drop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Drop a problem outside the task */
+        post: operations["problem_drop_documents__document_id__development_work__work_order__problems__finding_id__drop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/development/work/{work_order}/problems/{finding_id}/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a ticket for a problem outside the task */
+        post: operations["problem_ticket_documents__document_id__development_work__work_order__problems__finding_id__ticket_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/development/work/{work_order}/retry": {
         parameters: {
             query?: never;
@@ -3464,6 +3498,41 @@ export interface components {
             why_not: string;
         };
         /**
+         * OutsideProblemOut
+         * @description A problem outside the task, with the owner's decision on it.
+         */
+        OutsideProblemOut: {
+            /** Error */
+            error: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Line */
+            line: number | null;
+            /** Path */
+            path: string | null;
+            proof: components["schemas"]["ProofOut"] | null;
+            /** Proof Refused */
+            proof_refused: string | null;
+            /** Scenario */
+            scenario: string;
+            /** Sources */
+            sources: string[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "ticket" | "dropped";
+            /** Ticket Number */
+            ticket_number: string | null;
+            /** Ticket Url */
+            ticket_url: string | null;
+            /** Why */
+            why: string;
+        };
+        /**
          * OwnerBriefOut
          * @description The owner brief of a reviewed revision (owner-brief §3.3, §3.5): a reading aid, not
          *     part of the document.
@@ -5392,6 +5461,8 @@ export interface components {
             pr_number: number | null;
             /** Pr Url */
             pr_url: string | null;
+            /** Problems */
+            problems: components["schemas"]["OutsideProblemOut"][];
             /** Repo */
             repo: string;
             /** Rounds Post */
@@ -5413,6 +5484,8 @@ export interface components {
             ticket_error: string | null;
             /** Ticket Number */
             ticket_number: string | null;
+            /** Ticket Off */
+            ticket_off: string | null;
             /** Ticket Url */
             ticket_url: string | null;
             /**
@@ -7895,6 +7968,144 @@ export interface operations {
                 "application/json": components["schemas"]["NoteIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    problem_drop_documents__document_id__development_work__work_order__problems__finding_id__drop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                work_order: string;
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    problem_ticket_documents__document_id__development_work__work_order__problems__finding_id__ticket_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                work_order: string;
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

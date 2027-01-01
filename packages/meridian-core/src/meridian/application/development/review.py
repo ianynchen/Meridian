@@ -28,6 +28,7 @@ from meridian.application.assistants.prompts import (
     verify_system,
 )
 from meridian.application.assistants.sources import SourceReads
+from meridian.application.development.findings import is_outside
 from meridian.application.development.ports import (
     DECISION,
     JUDGED_BY_CHANGE,
@@ -165,8 +166,8 @@ def findings_text(findings: Sequence[FindingRow]) -> str:
 
 def spec_findings(review: Review) -> list[NewFinding]:
     """One Important finding for each unmet spec entry that no finding of the reviewer covers
-    at the exact `path:line` of its `where`."""
-    covered = {f"{f.path}:{f.line}" for f in review.findings}
+    at the exact `path:line` of its `where`. A problem outside the task covers none."""
+    covered = {f"{f.path}:{f.line}" for f in review.findings if not is_outside(f)}
     return [
         NewFinding("reviewer", "important", f"{e.ref}: {e.note}", detail={"spec": e.ref})
         for e in review.spec

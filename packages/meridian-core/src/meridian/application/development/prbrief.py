@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 
 from meridian.application.development.coding import CodingRun, first_line
+from meridian.application.development.findings import is_outside
 from meridian.application.development.integration import at_head
 from meridian.application.development.ports import (
     DevEventRow,
@@ -85,11 +86,11 @@ def _line(e: DevEventRow) -> str | None:
 
 
 def brief_findings_text(findings: Sequence[FindingRow], events: Sequence[DevEventRow]) -> str:
-    """The `$findings` block of the brief prompt: each finding that was not dropped, with what
-    happened to it."""
+    """The `$findings` block of the brief prompt: each finding of the task that was not dropped, with
+    what happened to it."""
     blocks = []
     for f in findings:
-        if f.state == "dropped":
+        if f.state == "dropped" or is_outside(f):
             continue
         lines = [f"- {f.severity} [{f.source}] {f.path}:{f.line} ({f.state}): {f.scenario}"]
         lines += [f"  {t}" for e in history(f, events) if (t := _line(e))]

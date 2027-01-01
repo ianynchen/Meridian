@@ -5,6 +5,7 @@ it reads each time. Each request has its own cache, and each write empties it.
 """
 
 from collections.abc import Awaitable, Callable, Coroutine, Hashable, Iterator
+from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
@@ -85,6 +86,8 @@ def cached_read[**P, R](
 
 
 def _hashable(argument: object) -> object:
+    if isinstance(argument, AbstractSet):  # also the keys of a dict
+        return frozenset(argument)
     return tuple(argument) if isinstance(argument, list) else argument
 
 

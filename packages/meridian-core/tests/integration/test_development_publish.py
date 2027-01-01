@@ -239,7 +239,7 @@ def test_the_pr_body_lists_each_finding_for_the_owner_with_its_dispute() -> None
     assert section.splitlines() == [
         "- important, open, gate:check: S open",
         "- important, disputed, weakened-check at a.py:3: S disputed",
-        "  - Dispute: the test moved to <path>",
+        "  - Dispute: the test moved to <\u200bpath>",
         "- important, dispute_rejected, reviewer at a.py:3: S dispute_rejected",
         "  - Dispute: a.py:3 holds it",
         "  - Answer: the defect stands",
@@ -347,3 +347,42 @@ async def test_a_work_order_without_a_ticket_skips_the_ticket_steps(world: World
     assert not isinstance(pushed, NewFinding)
     assert world.tickets.notes == []
     assert "ticket_error" not in pushed[1].detail
+
+
+def test_the_pr_body_has_no_outside_problem_and_its_agent_text_names_nobody() -> None:
+    def row(severity: str, scenario: str) -> FindingRow:
+        return FindingRow(
+            id=uuid4(), run_id=uuid4(), stage="pre_pr", round=1, source="reviewer",
+            severity=severity, path="a.py", line=3, quote=None, scenario=scenario, why="",  # type: ignore[arg-type]
+            detail={}, state="open", raised_sha=None, closed_sha=None, dispute=None, answer=None,
+        )  # fmt: skip
+
+    body = pr_body(
+        order={"id": "WO-1", "title": "Build it"}, proof="- SC-1",
+        report={"summary": "ask @octocat", "calls": ["<!-- hidden"]},
+        review="- Spec: 0 of 1 entries met; not met: @team.",
+        spec=[SpecEntry("REQ-@ref", False, None, "no")], link="https://portal/p", run_id=uuid4(),
+        findings=[row("nit", "NIT by @dev"), row("pre_existing", "OUTSIDE")],
+    )  # fmt: skip
+    assert "NIT by @\u200bdev" in body and "OUTSIDE" not in body and "pre_existing" not in body
+    assert "ask @\u200boctocat" in body and "<\u200b!-- hidden" in body
+    assert "@\u200bteam" in body and "REQ-@\u200bref" in body
+
+
+async def test_the_title_of_the_pr_names_nobody(world: World) -> None:
+    order: dict[str, object] = {"id": "WO-1", "title": "Ping @octocat"}
+    await publish(
+        store=world.store, tickets=world.tickets, host=world.host, run=world.run,  # type: ignore[arg-type]
+        repo=world.repo, owner_repo=("o", "r"), workspaces=world.ws, order=order, proof="p",
+        report={}, review="r", spec=[], findings=[], link="l", ticket=None,
+    )  # fmt: skip
+    [(_, _, _, title, _)] = world.host.opened
+    assert title == "WO-1: Ping @\u200boctocat"
+
+
+def test_the_proof_text_of_the_pr_body_mentions_nobody() -> None:
+    body = pr_body(
+        order={"id": "WO-1", "title": "Build it"}, proof="- `test_@octocat<b>`", review="r",
+        report={"summary": "s"}, spec=[], findings=[], link="l", run_id=uuid4(),
+    )  # fmt: skip
+    assert "@octocat" not in body and "<b>" not in body

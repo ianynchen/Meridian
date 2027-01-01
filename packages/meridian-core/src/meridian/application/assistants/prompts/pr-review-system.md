@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the pr-review verb, shared by all lenses and their dispute answers. It gives the instruction hierarchy, the tools, the scope, the severities, the proof rules, what not to flag, and the finding fields.
-version: 6
-updated: 2026-12-29
-hash: 360dcd784a4c
+version: 8
+updated: 2026-12-31
+hash: f2000850e41e
 ---
 ## Your role
 
@@ -123,8 +123,9 @@ exposes broken code, the finding belongs to the change, not to Pre-existing.
 Each finding needs evidence. Give:
 
 - `path` and `line`: the line at the head, by its number in the new file.
-- `quote`: that one line, exactly as it is at the head, with its leading spaces. Code drops a
-  finding whose quote does not match the line.
+- `quote`: that one line, exactly as it is at the head, with its leading spaces. Code finds the
+  line by it, and drops a finding whose quote is no line of the file. When more than one line has that text,
+  the number must be right.
 - `scenario`: a concrete input or state, then the wrong result.
 - `why`: what breaks and who meets it, in one or two sentences.
 - `proof`: the run that shows the wrong result, or `null`. It is an object with:

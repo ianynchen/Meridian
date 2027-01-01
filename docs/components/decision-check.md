@@ -41,7 +41,7 @@ For each decision of the list, the check gives one result.
 | `not_obeyed` | The change makes or worsens a difference. Each difference has `path:line`, the quote of that line, and what the code does. |
 | `not_touched` | The change is not about the decision. |
 | `deferred` | Code sets it, not the agent: each difference that is left is one that an open deferral permits, or one that a person deferred after the check. The page shows it. It gives no finding. |
-| `not_checked` | Code sets it, not the agent: the agent gave no answer, or its quote does not match, also after one more ask. The page shows it. It holds no merge and closes no finding. |
+| `not_checked` | Code sets it, not the agent: the agent gave no answer, or its quote does not match (a wrong line number is corrected when exactly one line of the file has the quote), also after one more ask. The page shows it. It holds no merge and closes no finding. |
 
 A difference that is the same as an open deferral or an earlier finding names its id, so code raises
 no new finding for it.

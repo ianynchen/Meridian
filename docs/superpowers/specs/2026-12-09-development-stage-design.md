@@ -426,7 +426,8 @@ A lens also gives `unchecked`: each area it could not check, with the reason (fo
 budget). Code records it in the `detail` of the lens's `review` event. It does not change the verdict.
 
 **Verify.** Code drops a finding whose path or line does not exist at the head or whose quote does
-not match that line (`dropped`, recorded). Code marks a finding "outside the changed hunks" when
+not match that line (`dropped`, recorded). Since MERIDIAN-296, a wrong line number is corrected
+when exactly one line of the file has the quote. Code marks a finding "outside the changed hunks" when
 its line is not in the PR's diff; this is a fact for the verifier, not a severity. A verifier
 session (reviewer model, fresh) reads each remaining finding and the code, and keeps it, sets its
 severity (a defect outside the hunks that the change causes, such as a caller broken by a changed

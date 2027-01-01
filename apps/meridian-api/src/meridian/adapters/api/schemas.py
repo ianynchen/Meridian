@@ -1506,6 +1506,23 @@ class DecisionsOut(BaseModel):
     check_again: ButtonOut
 
 
+class OutsideProblemOut(BaseModel):
+    """A problem outside the task, with the owner's decision on it."""
+
+    id: UUID  # of its first finding
+    path: str | None
+    line: int | None
+    scenario: str
+    why: str
+    sources: list[str]
+    proof: ProofOut | None
+    proof_refused: str | None
+    state: Literal["open", "ticket", "dropped"]
+    ticket_number: str | None
+    ticket_url: str | None
+    error: str | None  # of the last press, when it failed
+
+
 class WorkOrderOut(BaseModel):
     """One run of a work order: the work order page's read."""
 
@@ -1539,6 +1556,8 @@ class WorkOrderOut(BaseModel):
     brief_due: bool
     brief_failed: str | None
     findings: list[WorkFindingOut]
+    problems: list[OutsideProblemOut]
+    ticket_off: str | None  # why no problem can get a ticket; null: the button is on
     unchecked: dict[str, list[str]]  # by lens, of the last review
     calls: list[str]
     breaks: list[BreakOut] | None  # of an integration run; null: a component run

@@ -123,15 +123,31 @@ def ticket_target(
     system, repos = found if found is not None else (None, ())
     system_url = system.issues_url if system is not None else None
     if component == INTEGRATION:
-        url, where = system_url, place.system
-    else:
-        name, repo, repo_op = place.repo_of(component)
-        if repo is None:
-            return f"{name} names no repo"
-        row = next((r for r in repos if r.name == repo), None)
-        if row is None and repo_op == _NEW:
-            return f"the repo {repo} of {name} is new and not yet in Systems"
-        url, where = (row.issues_url if row else None) or system_url, repo
+        return _link_target(system_url, place.system, trackers)
+    name, repo, repo_op = place.repo_of(component)
+    if repo is None:
+        return f"{name} names no repo"
+    row = next((r for r in repos if r.name == repo), None)
+    if row is not None:
+        return repo_target(row, system, trackers)
+    if repo_op == _NEW:
+        return f"the repo {repo} of {name} is new and not yet in Systems"
+    return _link_target(system_url, repo, trackers)
+
+
+def repo_target(
+    repo: RepoRow, system: SystemRow | None, trackers: Mapping[str, TrackerSettings]
+) -> IssuesTarget | str:
+    """Where the tickets of `repo` go, or why they go nowhere: its issues link, else that of
+    `system`."""
+    url = repo.issues_url or (system.issues_url if system is not None else None)
+    return _link_target(url, repo.name, trackers)
+
+
+def _link_target(
+    url: str | None, where: str, trackers: Mapping[str, TrackerSettings]
+) -> IssuesTarget | str:
+    """The target of the issues link `url`, or why `where` has none."""
     if url is None:
         return f"no issues link for {where}"
     try:
@@ -350,6 +366,23 @@ class TicketService:
             " Close this ticket when the work is merged in another PR."
         )
         await self._tracker_for(self._target_of(row.target)).comment(_handle(row), text)
+
+    def problem_target(self, read: QueueRead | None, repo: RepoRow) -> IssuesTarget | str:
+        """Where the ticket of a problem in `repo` goes, or why it can get none. `read`: the queue of
+        the TDD, for its system."""
+        system = read.found[0] if read is not None and read.found is not None else None
+        return repo_target(repo, system, self._trackers)
+
+    async def ticket_for(
+        self, target: IssuesTarget, key: str, ref: WorkOrderRef, body: TicketBody
+    ) -> TicketHandle:
+        """The ticket with `key` at `target`, made when there is none: also after a lost reply there
+        is only one. The caller stored the key before. Raises `TrackerError` for each error."""
+        try:
+            to = self._tracker_for(target)
+            return await to.find(key) or await to.create(ref, body, dedupe_key=key)
+        except Exception as error:
+            raise TrackerError(_one_line(error)) from error
 
     async def changed_since(self, plan_id: UUID, work_order: str, revision_id: UUID) -> int | None:
         """The `seq` of the plan's latest ratified revision when the work order's own item

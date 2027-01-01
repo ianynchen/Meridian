@@ -55,11 +55,13 @@ EventKind = Literal[
     "started", "commit", "refused", "coded", "stopped", "failed", "interrupted", "again",
     "review", "finding", "fix", "dispute", "dispute_answer", "gate", "push", "pr_opened",
     "tier_bump", "ci", "verdict", "merged", "closed", "brief", "merge", "close", "decision_check", "defer",
-    "app_tests", "earlier_tests",
+    "app_tests", "earlier_tests", "problem_ticket", "problem_drop",
 ]  # fmt: skip
 Verdict = Literal["checking", "passes", "has_issues"]
 #: The states of a start check (MERIDIAN-293).
 StartState = Literal["waiting", "running", "passed", "red", "skipped", "interrupted"]
+#: The last press on an outside problem; `ticket` and `dropped` are decisions.
+ProblemState = Literal["pending", "failed", "ticket", "dropped"]
 Severity = Literal["important", "nit", "pre_existing"]
 FindingState = Literal[
     "open",
@@ -71,6 +73,10 @@ FindingState = Literal[
     "dropped",
     "deferred",
 ]
+
+
+class DevelopmentRefused(Exception):
+    """A press is off; the message is its reason."""
 
 
 @dataclass(frozen=True)
@@ -207,6 +213,27 @@ class FindingRow:
 
 
 @dataclass(frozen=True)
+class ProblemRow:
+    """The last press on an outside problem, in the finding `finding_id` of the run `run_id`.
+    `quote`: the text that names the problem in `path`."""
+
+    key: str
+    repo_id: UUID
+    path: str | None
+    quote: str
+    run_id: UUID
+    finding_id: UUID
+    state: ProblemState
+    actor: str
+    target: str | None = None
+    external_id: str | None = None
+    number: str | None = None
+    url: str | None = None
+    error: str | None = None  # one line, of `failed`
+    decided_at: datetime | None = None  # the store sets it
+
+
+@dataclass(frozen=True)
 class DevEventRow:
     id: int
     run_id: UUID
@@ -302,7 +329,18 @@ class DevelopmentDocuments(Protocol):
         ...
 
 
-class DevelopmentStore(Protocol):
+class ProblemStore(Protocol):
+    async def problems(self, keys: Collection[str]) -> dict[str, ProblemRow]:
+        """The row of each key that has one."""
+        ...
+
+    async def write_problem(self, row: ProblemRow, event: NewEvent | None) -> None:
+        """One transaction: the row of the key is `row`, with the time of now, and `event` is on
+        `row.run_id`."""
+        ...
+
+
+class DevelopmentStore(ProblemStore, Protocol):
     async def start_checks(self, tdd_id: UUID) -> list[StartCheckRow]:
         """Oldest first."""
         ...

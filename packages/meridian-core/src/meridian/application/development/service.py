@@ -23,7 +23,8 @@ from contextvars import Context
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import quote
 from uuid import UUID
 
 from binnacle_core import Actor
@@ -79,10 +80,11 @@ from meridian.application.development.earlierquestion import (
     stop_detail,
 )
 from meridian.application.development.earlierrules import EarlierQuestion
-from meridian.application.development.findings import end_hand_over
+from meridian.application.development.findings import RANK, end_hand_over, is_outside
 from meridian.application.development.integration import break_results, corrects, is_integration
 from meridian.application.development.land import land
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
+from meridian.application.development.outsideproblems import OutsideProblems, Problem
 from meridian.application.development.ports import (
     ACTIVE,
     CAP,
@@ -90,6 +92,7 @@ from meridian.application.development.ports import (
     BreakResult,
     CodeHost,
     DevelopmentDocuments,
+    DevelopmentRefused,
     DevelopmentStore,
     DevQueueRow,
     DevRunRow,
@@ -158,6 +161,7 @@ from meridian.application.systems.git import GitError
 from meridian.application.systems.service import Tag
 from meridian.application.tickets.ports import TrackerError
 from meridian.application.tickets.service import NO_QUEUE, OUT_OF_DATE, QueueRead, TicketService
+from meridian.application.trackers import IssuesTarget
 from meridian.domain.docmodel import Declaration
 
 logger = logging.getLogger(__name__)
@@ -172,6 +176,8 @@ LOCKED = "Another meridian serve uses this database: development does not start 
 NOT_ON_CHECK = "The run did not stop on the check command"
 SETTLED = "This finding does not wait now. Read the page again."
 NO_FAILED_CHECK = "No check failed on this head."
+NO_REPO = "The repo of the run is not in Systems now."
+NO_PROBLEM = "No such problem. Read the page again."
 CLOSE_PR = "Meridian stopped this run: the work order left the plan. Close this PR."
 APP_TESTS_WAIT = (
     "App tests can go on only when no run works."
@@ -191,10 +197,6 @@ _IDLE: frozenset[RunState] = frozenset({"waiting", "coded", "failed", "interrupt
 
 #: The event and the fields of a run that stops with a question.
 type _Stopped = tuple[NewEvent, dict[str, object]]
-
-
-class DevelopmentRefused(Exception):
-    """A press is off; the message is its reason."""
 
 
 class DevelopmentLocked(Exception):
@@ -266,6 +268,25 @@ class FindingView:
     proof: object  # of `Runs.check`; None: not proven by a run
     proof_refused: object  # the reason that a given proof did not pass the check
     handed_over: object  # why an agent of an integration run gave it to the other one
+
+
+@dataclass(frozen=True)
+class ProblemView:
+    """A problem outside the task. `id`: its first finding, which also gives the text. `proof`:
+    of the first finding that has one. `error`: of the last press, when that failed."""
+
+    id: UUID
+    path: str | None
+    line: int | None
+    scenario: str
+    why: str
+    sources: tuple[str, ...]
+    proof: object
+    proof_refused: object
+    state: Literal["open", "ticket", "dropped"]
+    ticket_number: str | None
+    ticket_url: str | None
+    error: str | None
 
 
 @dataclass(frozen=True)
@@ -342,7 +363,9 @@ class WorkOrderView:
     brief: BriefView | None
     brief_due: bool
     brief_failed: str | None
-    findings: tuple[FindingView, ...]
+    findings: tuple[FindingView, ...]  # without the problems outside the task
+    problems: tuple[ProblemView, ...]
+    ticket_off: str | None  # why no problem can get a ticket; None: the button is on
     unchecked: Mapping[str, Sequence[str]]
     calls: tuple[str, ...]
     breaks: tuple[BreakView, ...] | None  # None: a component run
@@ -359,7 +382,6 @@ class WorkOrderView:
 
 #: The tickets that one reader reads at the same time: a large queue keeps the tracker's rate limit.
 TICKET_READS = 5
-_RANK = {"important": 0, "nit": 1, "pre_existing": 2}
 
 
 @dataclass(frozen=True)
@@ -404,6 +426,7 @@ class DevelopmentService:
         self._origin = portal_origin.rstrip("/")
         self._documents = documents
         self._tickets = tickets
+        self._outside = OutsideProblems(store, tickets)
         self._declaration = declaration
         self._every = poll_seconds
         self._job: Job | None = None
@@ -578,12 +601,16 @@ class DevelopmentService:
             ),
             None,
         )
-        shown = [f for f in found if f.state != "dropped" and f.source != DECISION]
+        shown = [
+            f for f in found
+            if f.state != "dropped" and f.source != DECISION and not is_outside(f)
+        ]  # fmt: skip
+        target = self._problem_target(read, run)
         shown.sort(
             key=lambda f: (
-                (0, _RANK[f.severity], f.round)
+                (0, RANK[f.severity], f.round)
                 if f.state in FOR_OWNER
-                else (1, f.round, _RANK[f.severity])
+                else (1, f.round, RANK[f.severity])
             )
         )
         pr = run.pr_url
@@ -644,6 +671,8 @@ class DevelopmentService:
                 )
                 for f in shown
             ),
+            problems=tuple(map(_problem_view, await self._outside.of(run, found))),
+            ticket_off=target if isinstance(target, str) else None,
             unchecked=unchecked if isinstance(unchecked, dict) else {},
             calls=tuple(str(c) for c in calls) if isinstance(calls, list) else (),
             breaks=_breaks(run),
@@ -995,6 +1024,43 @@ class DevelopmentService:
         if (job := self._job) is None:
             raise DevelopmentRefused(NOT_SET_UP)
         return run, await self._tickets.read(tdd_id), job
+
+    # -- the problems outside the task: no `_prs`, as a call to the tracker can be slow
+
+    async def make_problem_ticket(
+        self, tdd_id: UUID, work_order: str, finding_id: UUID, actor: Actor
+    ) -> None:
+        """A ticket for the problem of `finding_id`. Raises `LookupError` when the page does not
+        show it, and `DevelopmentRefused` when it can get no ticket; an error of the tracker is
+        on the problem."""
+        run, finding = await self._problem(tdd_id, work_order, finding_id)
+        target = self._problem_target(await self._tickets.read(run.tdd_id), run)
+        if isinstance(target, str):
+            raise DevelopmentRefused(target)
+        page = f"{await self._link(run)}/work/{quote(run.work_order, safe='')}?tdd={run.tdd_id}"
+        await self._outside.make_ticket(run, finding, target, link=page, actor=actor.as_str())
+
+    async def drop_problem(
+        self, tdd_id: UUID, work_order: str, finding_id: UUID, actor: Actor
+    ) -> None:
+        """The problem of `finding_id` needs no ticket. Raises as `make_problem_ticket` does."""
+        run, finding = await self._problem(tdd_id, work_order, finding_id)
+        await self._outside.drop(run, finding, actor=actor.as_str())
+
+    async def _problem(
+        self, tdd_id: UUID, work_order: str, finding_id: UUID
+    ) -> tuple[DevRunRow, FindingRow]:
+        """The newest run of `work_order` and the first finding of the problem, on its page, that
+        holds `finding_id`."""
+        if (run := await self._newest(tdd_id, work_order)) is not None:
+            for problem in await self._outside.of(run, await self._store.findings(run.id)):
+                if any(f.id == finding_id for f in problem.findings):
+                    return run, problem.findings[0]
+        raise LookupError(NO_PROBLEM)
+
+    def _problem_target(self, read: QueueRead | None, run: DevRunRow) -> IssuesTarget | str:
+        repo = _find_repo(read, run)
+        return NO_REPO if repo is None else self._tickets.problem_target(read, repo)
 
     async def _can(self, run: DevRunRow, read: QueueRead | None) -> Actions:
         repo = _find_repo(read, run)
@@ -1836,6 +1902,29 @@ class DevelopmentService:
         return (await self._documents.document(document_id)).title
 
 
+def _problem_view(problem: Problem) -> ProblemView:
+    first, row = problem.findings[0], problem.row
+    state: Literal["open", "ticket", "dropped"] = "open"
+    number = url = error = None
+    if row is not None and row.state == "ticket":
+        state, number, url = "ticket", row.number, row.url
+    elif row is not None and row.state == "dropped":
+        state = "dropped"
+    elif row is not None and row.state == "failed":
+        error = row.error
+    proof = _detail(problem, "proof")
+    return ProblemView(
+        first.id, first.path, first.line, first.scenario, first.why,
+        tuple(dict.fromkeys(f.source for f in problem.findings)),
+        proof, None if proof else _detail(problem, "proof_refused"), state, number, url, error,
+    )  # fmt: skip
+
+
+def _detail(problem: Problem, key: str) -> object:
+    """`key` of the first finding of the problem that has it."""
+    return next((f.detail[key] for f in problem.findings if f.detail.get(key)), None)
+
+
 def _breaks(run: DevRunRow) -> tuple[BreakView, ...] | None:
     """None for a component run; () before Meridian accepted a report."""
     if not is_integration(run):
@@ -1875,7 +1964,7 @@ def _find_repo(read: QueueRead | None, run: DevRunRow) -> RepoRow | None:
 
 def _repo_of(read: QueueRead | None, run: DevRunRow) -> RepoRow:
     if (repo := _find_repo(read, run)) is None:
-        raise LookupError("The repo of the run is not in Systems now.")
+        raise LookupError(NO_REPO)
     return repo
 
 

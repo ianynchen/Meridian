@@ -33,6 +33,7 @@ from meridian.application.development.ports import (
     NewEvent,
     NewFinding,
     NewRun,
+    ProblemRow,
     RunState,
     StartCheckRow,
     StartState,
@@ -2037,6 +2038,32 @@ class MeridianStore:
                 ),
                 (scenario, Jsonb(detail), *(place or (None, None, None)), finding_id),
             )
+
+    # -- outside problems --------------------------------------------------
+
+    @cached_read
+    async def problems(self, keys: Collection[str]) -> dict[str, ProblemRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q("SELECT * FROM {s}.outside_problem WHERE key = ANY(%s)"), (list(keys),)
+            )
+            return {r["key"]: ProblemRow(**r) for r in await cur.fetchall()}
+
+    async def write_problem(self, row: ProblemRow, event: NewEvent | None) -> None:
+        values = {k: v for k, v in asdict(row).items() if k != "decided_at"}
+        names = ", ".join(values)
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q(
+                    f"INSERT INTO {{s}}.outside_problem ({names})"
+                    f" VALUES ({', '.join(['%s'] * len(values))}) ON CONFLICT (key) DO UPDATE SET"
+                    + ", ".join(f" {n} = EXCLUDED.{n}" for n in values if n != "key")
+                    + ", decided_at = clock_timestamp()"
+                ),
+                tuple(values.values()),
+            )
+            if event is not None:
+                await self._insert_event(conn, row.run_id, event)
 
     # -- start checks ------------------------------------------------------
 

@@ -60,6 +60,22 @@ _FIELDS: dict[str, object] = {
     "calls": {"type": "array", "items": _TEXT},
     "tests": {"type": "array", "items": _TEST},
     "changed_tests": _CHANGED,
+    "outside_problems": {
+        "type": "array",
+        "description": "Each defect outside the task that you saw. Empty when there is none.",
+        "items": _object(
+            {
+                "path": {
+                    "type": "string",
+                    "description": "The file, relative to the root of the clone.",
+                },
+                "line": {"type": "integer"},
+                "quote": {"type": "string", "description": "The exact text of that line."},
+                "problem": _TEXT,
+                "effect": _TEXT,
+            }
+        ),
+    },
     "gap": {
         "anyOf": [
             _object({"missing": _TEXT, "touches": _TEXT, "question": _TEXT}),
@@ -459,3 +475,9 @@ def clean(text: str, hide: Sequence[str], *, limit: int | None = 300, prose: boo
     text = pattern.sub(lambda m: m.group(1) or "<path>", text)
     text = " ".join(text.split())
     return text if limit is None else text[:limit]
+
+
+def harmless(text: str) -> str:
+    """`text` with U+200B after each `@` and `<`: no tracker reads a mention or a tag in it. Not an HTML
+    entity: the Plane adapter escapes the text again."""
+    return re.sub("([@<])", "\\1\u200b", text)

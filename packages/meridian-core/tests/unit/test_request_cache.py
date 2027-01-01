@@ -68,6 +68,13 @@ async def test_another_argument_method_or_object_reads_again() -> None:
     assert (shelf.calls, other.calls) == (4, 1)
 
 
+async def test_a_set_or_the_keys_of_a_dict_can_be_an_argument() -> None:
+    shelf = Shelf()
+    with request_cache():
+        assert await shelf.last({1, 2}) == await shelf.last({2: "b", 1: "a"}.keys())  # type: ignore[arg-type]
+    assert shelf.calls == 1
+
+
 async def test_a_keyword_call_gives_the_same_result() -> None:
     shelf = Shelf()
     with request_cache():

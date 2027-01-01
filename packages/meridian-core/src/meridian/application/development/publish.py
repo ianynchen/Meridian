@@ -6,6 +6,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
+from meridian.application.development.findings import is_outside
 from meridian.application.development.integration import is_integration, product_changed
 from meridian.application.development.ports import (
     SCENARIO_TEST,
@@ -17,7 +18,7 @@ from meridian.application.development.ports import (
     NewFinding,
     PullRequest,
 )
-from meridian.application.development.report import clean
+from meridian.application.development.report import clean, harmless
 from meridian.application.development.review import SpecEntry
 from meridian.application.development.workspace import Workspaces
 from meridian.application.ports import RepoRow, TicketLinkRow
@@ -32,7 +33,7 @@ REWRITE = NewFinding("gate:push", "important", "Commit on top; do not rewrite pu
 
 
 def _text(value: object) -> str:
-    return clean(str(value), (), limit=None, prose=True)
+    return harmless(clean(str(value), (), limit=None, prose=True))
 
 
 def pr_body(
@@ -65,8 +66,8 @@ def pr_body(
     if goal:
         parts.append(f"## Goal\n\n{goal}")
     parts += [
-        f"## Proof\n\n{proof.strip()}",
-        f"## Pre-PR review\n\n{review.strip()}",
+        f"## Proof\n\n{harmless(proof.strip())}",
+        f"## Pre-PR review\n\n{harmless(review.strip())}",
         f"## {summary}\n\n{_text(report.get('summary', ''))}",
     ]
     if defects:
@@ -80,9 +81,12 @@ def pr_body(
     if calls:
         parts.append(f"## {made}\n\n" + "\n".join(f"- {_text(c)}" for c in calls))
     if spec:
-        rows = (f"- {'met' if e.met else 'NOT MET'} {e.ref}: {_text(e.note)}" for e in spec)
+        rows = (
+            f"- {'met' if e.met else 'NOT MET'} {harmless(e.ref)}: {_text(e.note)}" for e in spec
+        )
         parts.append("## Spec coverage\n\n" + "\n".join(rows))
-    if owner := [_finding(f) for f in findings if f.state in FOR_OWNER]:
+    owner = [_finding(f) for f in findings if f.state in FOR_OWNER and not is_outside(f)]
+    if owner:
         parts.append("## Open findings\n\n" + "\n".join(owner))
     parts.append(f"In Meridian: {link}")
     parts.append(f"meridian-key: {run_id}")

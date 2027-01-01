@@ -1262,3 +1262,59 @@ def test_the_integration_note_says_when_the_rule_on_repos_holds_and_that_code_ch
     text = " ".join(prompts._text("integration-plan.md").split())
     assert "When the `repo` of a component is `not known`, this rule does not apply" in text
     assert "Code checks this rule and `checks` too." in text
+
+
+# Both agents of a first session report them (MERIDIAN-296): one text, and the field in each answer.
+def test_both_agents_of_a_first_session_report_problems_outside_the_task_in_the_same_way() -> None:
+    def part(text: str) -> str:
+        return text.split("## Problems outside your task\n")[1].split("\n## ")[0]
+
+    coder, tester = prompts.code_system(), prompts.integration_test_system()
+    # only the coding agent changes the product, as the reviewer also says it
+    newly = (
+        "When your change calls or exposes the broken code, it is part of your task."
+        " Report each other defect in `outside_problems`:"
+    )
+    said, of_tester = " ".join(part(coder).split()), " ".join(part(tester).split())
+    # the correction agent gets a red test as its work: it is not a problem outside the task
+    red = " A defect that your red system test shows is not such a problem: that test reports it."
+    assert said.replace(newly, "Report it in `outside_problems`:") + red == of_tester
+    assert "Do not correct it." in said
+    for field in ("`path`, `line`, and `quote`", "`problem`:", "`effect`:"):
+        assert field in said
+    assert "at most three, the most serious first." in said and "give an empty list." in said
+    assert "only an entry in `outside_problems` gets to the owner's list of problems." in said
+    first = (
+        prompts.code_prompt("r", "b", "main", "/b.md", "/r.md"), integration_prompts()["first"],
+    )  # fmt: skip
+    answers = [text.split("## Your answer")[1] for text in (coder, tester)]
+    for text in (*answers, *(t.split("Give your answer:")[1] for t in first)):
+        assert "`outside_problems`" in text
+    # the correction agent gets a red test of a scenario as its work
+    assert "not a defect that a red test shows" in " ".join(first[1].split())
+
+
+def test_the_first_review_knows_which_known_findings_are_claims_of_the_coding_agent() -> None:
+    text = prompts.code_review_prompt("s", "b", "r", "i", '[{"source": "coder"}]', "p")
+    known = text.split("# The findings that are known already\n")[1].split("\n# ")[0]
+    claim, code = (" ".join(p.split()) for p in known.split("\n- ")[1:])
+    assert code.startswith("Each other `source`: code found it in the change")
+    assert "Do not raise it again." in code
+    assert claim.startswith("The `source` `coder`: a claim of the coding agent")
+    assert (
+        "code outside the change" in claim and "Code checked only the line and the quote" in claim
+    )
+    assert "Do not raise it again as `pre_existing`." in claim
+    assert "When the change causes or exposes the defect, raise it" in claim
+
+
+@pytest.mark.parametrize(
+    "name", ["code-review-system.md", "pr-review-system.md", "decision-check-system.md"]
+)
+def test_a_reviewer_knows_that_code_finds_the_line_by_its_quote(name: str) -> None:
+    text = " ".join(prompts._text(name).split())
+    assert (
+        "exactly as it is at the head, with its leading spaces. Code finds the line by it" in text
+    )
+    assert "whose quote is no line of the file." in text and "does not match" not in text
+    assert "When more than one line has that text, the number must be right." in text

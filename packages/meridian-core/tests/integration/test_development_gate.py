@@ -485,6 +485,10 @@ printf '], "fixes": []}'
         ("gate:audit", "pre_existing", "a 1.0: PYSEC-a (fixed in 9.0)"),
         ("gate:audit", "pre_existing", "x 1.0.0: GHSA-x (fixed in 9.0.0)"),
     ]
+    # the problem has no version: a new release of the package does not change it
+    assert sorted(str(f.detail["problem"]) for f in result.findings) == [
+        "a PYSEC-a", "b PYSEC-b", "x GHSA-x", "y GHSA-y",
+    ]  # fmt: skip
     assert not (ws.folder(run.id).root / "checkout").exists()
     assert len(sh(clone, "worktree", "list").splitlines()) == 1
 

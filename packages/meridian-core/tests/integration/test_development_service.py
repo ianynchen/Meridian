@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -157,7 +158,7 @@ def answer(
 ) -> EngineTurn:
     tests = entries(proof, path, command)
     report = {"status": "done", "summary": "Built.", "calls": [], "tests": tests, "gap": None,
-              "needs": None, "changed_tests": []}  # fmt: skip
+              "needs": None, "changed_tests": [], "outside_problems": []}  # fmt: skip
     return EngineTurn(True, report | over, None, {"input_tokens": 10})
 
 
@@ -4003,3 +4004,104 @@ async def test_a_changed_earlier_test_needs_its_reason(
         "tests/test_old2.py",
         "tests/test_old1.py",
     ]
+
+
+async def test_a_reviewer_finding_gets_the_line_of_its_quote_and_covers_its_spec_entry(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore
+) -> None:
+    async def review(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "review":
+            return None
+        spec = [{"ref": "SC-9", "met": False, "where": "tests/test_it.py:9", "note": "no test"}]
+        return {"spec": spec, "findings": [important(ask) | {"line": 9}]}
+
+    engine.reviews[W1] = review
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    # the spec entry gives no second finding: its place is the one that the reviewer gave
+    [f] = await meridian_store.findings(run.id)
+    assert (f.scenario, f.path, f.line, f.state) == ("S1 fails", "tests/test_it.py", 1, "fixed")
+
+
+@pytest.mark.unbriefed
+async def test_a_problem_outside_the_task_is_no_work_and_is_not_in_the_pr(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools, tmp_path: Path, host: Host,
+) -> None:  # fmt: skip
+
+    async def no_fix(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            return EngineTurn(
+                True, {"answers": [], "tests": [], "proof": [], "changed_tests": []}, None, {}
+            )
+        return await good(t)
+
+    async def review(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "review":
+            return None
+        outside = {
+            "severity": "pre_existing", "path": "README.md", "line": 1,
+            "quote": ask.line("README.md"), "scenario": "OUTSIDE-PROBLEM", "why": "w",
+            "proof": None,
+        }  # fmt: skip
+        return {"spec": [], "findings": [important(ask), outside]}
+
+    engine.scripts[W1] = no_fix
+    engine.reviews[W1] = review
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == "failed"
+    assert {f.severity for f in await meridian_store.findings(run.id)} == {
+        "important", "pre_existing",
+    }  # fmt: skip
+
+    del engine.scripts[W1]
+    await dev.start_again(run.id, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == "pr_open" and run.pr_number is not None
+    brief = (tmp_path / "work" / "runs" / str(run.id) / "brief.md").read_text()
+    assert "S1 fails" in brief and "OUTSIDE-PROBLEM" not in brief
+
+    [body] = [o["body"] for o in host.opened if o["head"] == run.branch]
+    found = await meridian_store.findings(run.id)
+    mine = [f for f in found if f.severity != "pre_existing"]
+    counts = Counter(f.state for f in mine)
+    assert f"Findings: {', '.join(f'{n} {s}' for s, n in sorted(counts.items()))}." in body
+    assert "OUTSIDE-PROBLEM" not in body
+
+    host.states[run.pr_number] = green(run)
+    await dev.poll_once()
+    await dev.wait_idle()
+    comments = [c[2] for c in host.named("add_comment") if c[1] == run.pr_number]
+    assert comments and all("pre_existing" not in c for c in comments)
+    briefs = [a for a in engine.asks if a.wo == W1 and a.kind == "brief"]
+    assert briefs and all(
+        "OUTSIDE-PROBLEM" not in a.prompt and "pre_existing [" not in a.prompt for a in briefs
+    )
+
+
+async def test_the_gate_event_counts_no_problem_outside_the_task(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    result = (
+        '{"results": [{"check_id": "r", "path": "README.md", "start": {"line": 1},'
+        ' "extra": {"message": "m"}}], "errors": []}'
+    )
+    tool(tools(), "semgrep", f"printf '{result}'\n")
+
+    async def also_the_readme(t: Turn) -> EngineTurn:
+        turn = await good(t)
+        with (t.cwd / "README.md").open("a") as readme:  # line 1 stays: the base has the result
+            readme.write("more\n")
+        git(t.cwd, "commit", "-q", "-am", "readme")
+        return turn
+
+    engine.scripts[W1] = also_the_readme
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.source, f.severity) == ("gate:semgrep", "pre_existing")
+    events = await meridian_store.dev_events(run.id)
+    assert [e.detail["findings"] for e in events if e.kind == "gate"] == [0]

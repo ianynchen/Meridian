@@ -71,7 +71,8 @@ dispute that the reviewer accepted does not come back. A difference in code that
 With an empty list no session starts, and the page says that no decision applies.
 
 **What code does with the output.** A missing result, a quote that does not match its line, and an
-earlier finding with no answer are asked for once more. After that the decision is `not_checked`: the
+earlier finding with no answer are asked for once more. (Since MERIDIAN-296, a wrong line number is
+corrected when exactly one line of the file has the quote.) After that the decision is `not_checked`: the
 page shows it, and it does not hold the merge. Each new difference is a finding with source
 `decision`, severity `important`, and the decision's id in its detail. An earlier finding is `fixed`
 only when the check says so for its id; `not_checked` never closes a finding.

@@ -33,6 +33,7 @@ product.
 | Development of the integration work orders whose components are in one repository, by two agents | Built |
 | After each wave, the start of the app of each changed repository on `main`; a red start holds the next wave | Built |
 | A change of the test of an earlier scenario: a question to you when the change has another rule | Built |
+| Defects that an agent sees outside its task: a list on the work order page, each with Make ticket or Drop | Built |
 | Development of the integration work orders whose components are in more than one repository | Not built yet: you build them by hand |
 | Decisions page: the decisions that wait, and their promotion with scope, domain and relation | Built |
 | The "All" and "Not pinned" views of Decisions, the page of one decision, "New decision" | Built |

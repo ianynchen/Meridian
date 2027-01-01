@@ -106,3 +106,9 @@ def test_calls_and_tests_text_with_and_without_a_report() -> None:
     report = {"calls": ["GET /x"], "tests": [{"scenario": "s", "path": "t.py", "name": "test_x"}]}
     assert calls_text(report) == "- GET /x" and report_tests_text(report) == "- s: t.py::test_x"
     assert calls_text(None) == report_tests_text({}) == calls_text({"calls": []}) == "None."
+
+
+def test_brief_findings_text_leaves_out_the_problems_outside_the_task() -> None:
+    nit = _row(severity="nit", scenario="NIT")
+    text = brief_findings_text([nit, _row(severity="pre_existing", scenario="OUTSIDE")], [])
+    assert "NIT" in text and "OUTSIDE" not in text and "pre_existing" not in text

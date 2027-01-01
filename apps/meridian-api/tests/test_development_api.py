@@ -837,3 +837,58 @@ async def test_a_system_lists_its_projects_and_a_wave_warns(
     started = await client.post(f"{development}/start", json={"wave": 1})  # it does not block
     # with "Start wave" off nothing asks for them
     assert (started.status_code, started.json()["needs"], asked) == (200, [], 1)
+
+
+# -- the problems outside the task (MERIDIAN-296)
+
+
+@pytest.mark.parametrize("act, state", [("ticket", "ticket"), ("drop", "dropped")])
+async def test_a_press_on_a_problem_answers_the_page(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps, pulls: PullHost,
+    act: str, state: str,
+) -> None:  # fmt: skip
+    base, run = await open_pr(client, engine, dev_deps)
+    store = dev_deps.development._store  # type: ignore[union-attr]
+    [outside, important] = await store.add_findings(
+        run.id,
+        [
+            NewFinding("coder", "pre_existing", "Tax is wrong.", path="a.py", line=1, quote="x"),
+            NewFinding("reviewer", "important", "S1 fails"),
+        ],
+        round=0, sha=HEAD, actor="agent:x", stage="pr",
+    )  # fmt: skip
+    body = (await client.get(base)).json()
+    assert [f["id"] for f in body["findings"]] == [str(important.id)]
+    [problem] = body["problems"]
+    assert (problem["id"], problem["state"], problem["sources"], body["ticket_off"]) == (
+        str(outside.id), "open", ["coder"], None,
+    )  # fmt: skip
+    pressed = await client.post(f"{base}/problems/{outside.id}/{act}")
+    assert pressed.status_code == 200, pressed.text
+    [problem] = pressed.json()["problems"]
+    assert problem["state"] == state
+    assert bool(problem["ticket_url"]) is (act == "ticket")
+    missing = await client.post(f"{base}/problems/{important.id}/{act}")
+    assert missing.status_code == 404
+
+
+async def test_a_press_without_an_issues_link_is_a_409(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps, pulls: PullHost
+) -> None:
+    base, run = await open_pr(client, engine, dev_deps)
+    store = dev_deps.development._store  # type: ignore[union-attr]
+    [outside] = await store.add_findings(
+        run.id, [NewFinding("coder", "pre_existing", "Tax is wrong.")], round=0, sha=HEAD,
+        actor="agent:x", stage="pr",
+    )  # fmt: skip
+    assert dev_deps.systems is not None
+    found = await dev_deps.systems.system_named("Shop")
+    assert found is not None
+    system, repos = found
+    repo = next(r for r in repos if r.id == run.repo_id)
+    await dev_deps.systems.update_repo(repo.id, repo.url, repo.branch, None)
+    await dev_deps.systems.update_system(system.id, "Shop", None)
+    off = (await client.get(base)).json()["ticket_off"]
+    assert off == "no issues link for api"
+    refused = await client.post(f"{base}/problems/{outside.id}/ticket")
+    assert (refused.status_code, refused.json()["detail"]) == (409, off)

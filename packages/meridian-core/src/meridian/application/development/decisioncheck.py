@@ -18,7 +18,7 @@ from meridian.application.assistants.prompts import (
 from meridian.application.assistants.sources import SourceReads
 from meridian.application.decisions.deferrals import Deferral
 from meridian.application.decisions.links import LinkedDecision
-from meridian.application.development.findings import check_quotes
+from meridian.application.development.findings import FileLines, check_quotes
 from meridian.application.development.ports import DECISION, FindingRow, NewFinding
 from meridian.application.development.reviewsession import ReviewSessions
 from meridian.application.development.runs import Runs
@@ -26,9 +26,8 @@ from meridian.application.development.schemas import TEXT, list_of, object_of
 
 Result = Literal["obeyed", "not_obeyed", "not_touched", "deferred", "not_checked"]
 EarlierVerdict = Literal["holds", "gone", "not_checked"]
-LineAt = Callable[[str, int], str | None]
 #: Reads the files of the findings at the head, for the quote check (`findings.lines_at`).
-ReadLines = Callable[[Sequence[NewFinding]], Awaitable[LineAt]]
+ReadLines = Callable[[Sequence[NewFinding]], Awaitable[FileLines]]
 
 CHECK_SCHEMA = object_of(
     results=list_of(
@@ -195,7 +194,7 @@ async def _judge(
         for i in asked
         if str(i) in given
     }
-    line_at = await lines([d.finding() for ds in found.values() for d in ds])
+    texts = await lines([d.finding() for ds in found.values() for d in ds])
     judged: dict[UUID, _Judged] = {}
     for i in asked:
         if i not in found:
@@ -203,10 +202,9 @@ async def _judge(
             continue
         raw, good, problems = given[str(i)], list[Difference](), list[str]()
         for d in found[i]:
-            _, dropped = check_quotes([d.finding()], line_at)
+            kept, dropped = check_quotes([d.finding()], texts)
             problems += [why for _, why in dropped]
-            if not dropped:
-                good.append(d)
+            good += [replace(d, line=f.line) for f in kept if f.line is not None]
         if raw["result"] == "not_obeyed" and not found[i]:
             problems.append("`not_obeyed` with no difference")
         uses = Counter(d.same_as for d in found[i] if d.same_as)

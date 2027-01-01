@@ -275,6 +275,24 @@ async def test_a_pr_review_stores_the_verified_findings_and_goes_back_to_pr_open
     assert await world.store.take_waiting(5) is None  # reviewed: not taken again
 
 
+async def test_a_lens_finding_gets_the_line_of_its_quote(world: World) -> None:
+    store_py = "loans/store.py"
+    await world.change({store_py: STORE_PY})
+
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        if ask.kind == "lens" and lens_of(ask) == "correctness":
+            return {"findings": [at(ask, store_py, 5) | {"line": 99}], "unchecked": []}
+        return None
+
+    world.engine.reviews[W1] = reviews
+    await world.drive(await world.take())
+    [f] = (await world.findings()).values()
+    assert (f.path, f.line) == (store_py, 5)
+    assert f.detail["outside_hunks"] is False  # by the real line
+    [verify] = world.asks("verify")
+    assert '"line": 5' in verify.prompt and '"line": 99' not in verify.prompt
+
+
 async def test_a_line_outside_the_hunks_reaches_the_verifier_with_that_fact(
     world: World,
 ) -> None:

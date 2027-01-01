@@ -13,6 +13,8 @@ import {
   mergeQuestion,
   pollsWorkOrder,
   press,
+  problemLine,
+  problemPress,
   proofLineAt,
   readWorkOrder,
   roundsLine,
@@ -137,6 +139,36 @@ describe("earlierTestsLine", () => {
   });
 });
 
+describe("problemLine", () => {
+  const problems = [
+    { id: "p1", path: "billing/invoice.py", line: 88 },
+    { id: "p2", path: null, line: null },
+  ] as WorkOrder["problems"];
+
+  it("says what the press on a problem did, and where the problem is", () => {
+    const made = { finding: "p1", number: "#214", url: "https://x/214" };
+    expect(problemLine(event("problem_ticket", made), problems)).toBe(
+      "Ticket #214 for the problem at billing/invoice.py:88",
+    );
+    const failed = { finding: "p1", error: "GitHub answered 502" };
+    expect(problemLine(event("problem_ticket", failed), problems)).toBe(
+      "No ticket for the problem at billing/invoice.py:88: GitHub answered 502",
+    );
+    expect(
+      problemLine(event("problem_drop", { finding: "p1" }), problems),
+    ).toBe("Dropped the problem at billing/invoice.py:88");
+  });
+  it("names no place for a problem with no file or not on the page", () => {
+    for (const finding of ["p2", "p9"])
+      expect(problemLine(event("problem_drop", { finding }), problems)).toBe(
+        "Dropped a problem outside this task",
+      );
+  });
+  it("is null for another event", () => {
+    expect(problemLine(event("gate", {}), problems)).toBeNull();
+  });
+});
+
 describe("findingSource", () => {
   it("names the test of an earlier scenario, and keeps each other source", () => {
     expect(findingSource("earlier-test")).toBe("Test of an earlier scenario");
@@ -199,10 +231,8 @@ describe("pollsWorkOrder", () => {
 });
 
 describe("mergeQuestion", () => {
-  const found = (
-    severity: "important" | "nit" | "pre_existing",
-    open: boolean,
-  ) => ({ severity, open }) as WorkOrder["findings"][number];
+  const found = (severity: "important" | "nit", open: boolean) =>
+    ({ severity, open }) as WorkOrder["findings"][number];
   const reason = (kind: string, text: string) => ({ kind, text });
   const issues = (over: Partial<WorkOrder>) =>
     wo({
@@ -228,7 +258,6 @@ describe("mergeQuestion", () => {
             found("important", true),
             found("important", false),
             found("nit", true),
-            found("pre_existing", true),
           ],
         }),
       ),
@@ -562,5 +591,20 @@ describe("decisionPress", () => {
         reason,
       ),
     ).toEqual({ text: reason, error: "The finding is settled.", view: null });
+  });
+});
+
+describe("problemPress", () => {
+  it("calls the route of each press", async () => {
+    const sent: string[] = [];
+    const api = createApi(async (input) => {
+      const r = input as Request;
+      sent.push(`${r.method} ${new URL(r.url).pathname}`);
+      return Response.json(wo());
+    });
+    for (const act of ["ticket", "drop"] as const)
+      await problemPress(api, "t1", "WO-1", act, "p1");
+    const url = "/documents/t1/development/work/WO-1/problems/p1";
+    expect(sent).toEqual([`POST ${url}/ticket`, `POST ${url}/drop`]);
   });
 });
