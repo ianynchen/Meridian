@@ -3059,6 +3059,7 @@ page, and you decide.
 
 A defect in code that the change calls or exposes is not in this list: it is part of the task. When the reviewer before
 the pull request sees that a reported defect is of this kind, it raises it with its real severity, and a fix round gets it.
+The problem is then not in the list.
 
 Code corrects a wrong line number when exactly one line of the file has the quoted text. It removes a report of the agent when
 its file or quote is wrong, when the number is wrong and more than one line has the text, when the change itself wrote the

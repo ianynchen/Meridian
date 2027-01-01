@@ -270,8 +270,8 @@ async def test_a_real_coder_reports_only_the_real_defect_beside_its_task(
         await dev.wait_idle()
 
     run = await run_of(meridian_store, ready.tdd, W1)
-    # code stores the entries of the last report only
-    entries = engine.reports[-1]["outside_problems"] if engine.reports else []
+    # code stores the entries of the last report that has some
+    entries = next((e for r in reversed(engine.reports) if (e := r["outside_problems"])), [])
     assert isinstance(entries, list)
     stored = [f for f in await meridian_store.findings(run.id) if f.source == "coder"]
     print(f"\n== run: {run.state}, {run.error}")

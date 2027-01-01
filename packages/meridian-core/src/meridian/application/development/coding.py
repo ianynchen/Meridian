@@ -264,7 +264,7 @@ class CodingRun:
         #: None when a session opened before this start, or the repo has no check command.
         self.base_check: Literal["passed", "skipped"] | None = None
         self.report: dict[str, object] | None = None
-        self._outside: list[NewFinding] = []  # the problems outside the task of `report`
+        self._outside: list[NewFinding] = []  # of the last report that has some
         self.usage: dict[str, object] = {}
 
     async def drive(self) -> Outcome:
@@ -368,7 +368,7 @@ class CodingRun:
         return Outcome("stopped" if gap else "coded", None, self.report, gap, integration=record)
 
     async def _keep_outside(self) -> None:
-        """Store the problems outside the task of the accepted report. An error loses them, not
+        """Store the problems outside the task that the session reported. An error loses them, not
         the run."""
         if not self._outside:
             return

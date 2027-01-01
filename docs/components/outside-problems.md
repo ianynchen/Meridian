@@ -58,7 +58,8 @@ problem with a press of this run stays.
 ## Known limits
 
 - A reviewer that raises the defect on another line does not hide the problem.
-
+- The run corrects an Important finding on a line, and an old line of the same file has the same text: the page does not show a
+  problem of the old line.
 - A different defect on the same line as a decided problem is not shown. This is also so for a line with the same text at
   another place in the same file, for example a second `except Exception:`.
 - A problem whose ticket was closed does not come back when its line has the same text again.
