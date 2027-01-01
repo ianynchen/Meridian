@@ -1317,3 +1317,4 @@ def test_a_reviewer_knows_that_code_finds_the_line_by_its_quote(name: str) -> No
         "exactly as it is at the head, with its leading spaces. Code finds the line by it" in text
     )
     assert "whose quote is no line of the file." in text and "does not match" not in text
+    assert "When more than one line has that text, the number must be right." in text
