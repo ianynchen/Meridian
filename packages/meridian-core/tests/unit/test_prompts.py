@@ -1262,3 +1262,25 @@ def test_the_integration_note_says_when_the_rule_on_repos_holds_and_that_code_ch
     text = " ".join(prompts._text("integration-plan.md").split())
     assert "When the `repo` of a component is `not known`, this rule does not apply" in text
     assert "Code checks this rule and `checks` too." in text
+
+
+# Both agents of a first session report them (MERIDIAN-296): one text, and the field in each answer.
+def test_both_agents_of_a_first_session_report_problems_outside_the_task_in_the_same_way() -> None:
+    def part(text: str) -> str:
+        return text.split("## Problems outside your task\n")[1].split("\n## ")[0]
+
+    coder, tester = prompts.code_system(), prompts.integration_test_system()
+    assert part(coder) == part(tester)
+    said = " ".join(part(coder).split())
+    assert "Do not correct it. Report it in `outside_problems`" in said
+    for field in ("`path`, `line`, and `quote`", "`problem`:", "`effect`:"):
+        assert field in said
+    assert "Give at most three" in said and "An empty list is a good answer." in said
+    first = (
+        prompts.code_prompt("r", "b", "main", "/b.md", "/r.md"), integration_prompts()["first"],
+    )  # fmt: skip
+    answers = [text.split("## Your answer")[1] for text in (coder, tester)]
+    for text in (*answers, *(t.split("Give your answer:")[1] for t in first)):
+        assert "`outside_problems`" in text
+    # the correction agent gets a red test of a scenario as its work
+    assert "not a defect that a red test shows" in " ".join(first[1].split())

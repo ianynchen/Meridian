@@ -31,6 +31,7 @@ DONE: dict[str, object] = {
     "summary": "Built.",
     "calls": [],
     "changed_tests": [],
+    "outside_problems": [],
     "tests": [
         {
             "scenario": "IS-1",
@@ -462,3 +463,16 @@ def test_harmless_text_names_nobody_and_holds_no_tag() -> None:
     out = harmless(text)
     assert not any(bad in out for bad in ("@o", "<!", "<b"))
     assert out.replace("\u200b", "") == text
+
+
+def test_only_the_first_report_gives_the_problems_outside_the_task() -> None:
+    first: tuple[Any, ...] = (SCHEMA, TESTER_SCHEMA)
+    for schema in first:
+        assert "outside_problems" in schema["required"]
+        field = schema["properties"]["outside_problems"]
+        assert "maxItems" not in field and "minItems" not in field  # the code applies the limit
+        assert field["items"]["required"] == ["path", "line", "quote", "problem", "effect"]
+        assert field["items"]["properties"]["line"] == {"type": "integer"}
+    rounds: tuple[Any, ...] = (FIX_SCHEMA, INTEGRATION_FIX_SCHEMA)
+    for schema in rounds:
+        assert "outside_problems" not in schema["properties"]

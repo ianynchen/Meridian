@@ -1,8 +1,8 @@
 ---
 description: The first prompt of the test agent of an integration run, also on a new start. It gives the repository, the branch, the base, and the paths of the brief and the run report.
-version: 5
-updated: 2026-12-30
-hash: 9ef554e8b1f9
+version: 6
+updated: 2026-12-31
+hash: 9b23b5025459
 ---
 # The run
 
@@ -38,5 +38,8 @@ The brief and the run report are outside the clone. Do not copy them into it.
    - `changed_tests`: one entry for each test that was there before your work and that you changed, moved
      or removed, with `path`, `name` and `why`. Also one entry for a
      file that was there before when you only added tests to it. Empty when there is none.
+   - `outside_problems`: one entry for each defect outside your task, with `path`, `line`, `quote`,
+     `problem` and `effect`. It is not a defect that a red test shows: the correction agent gets that
+     one. Empty when there is none.
    - `breaks`: one entry for each scenario: `scenario`, `path`, `old`, `new` and `why`.
    - `gap`: only for `design_gap`. `needs`: only for `needs_services`.

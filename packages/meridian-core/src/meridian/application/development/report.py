@@ -60,6 +60,22 @@ _FIELDS: dict[str, object] = {
     "calls": {"type": "array", "items": _TEXT},
     "tests": {"type": "array", "items": _TEST},
     "changed_tests": _CHANGED,
+    "outside_problems": {
+        "type": "array",
+        "description": "Each defect outside the task that you saw. Empty when there is none.",
+        "items": _object(
+            {
+                "path": {
+                    "type": "string",
+                    "description": "The file, relative to the root of the clone.",
+                },
+                "line": {"type": "integer"},
+                "quote": {"type": "string", "description": "The exact text of that line."},
+                "problem": _TEXT,
+                "effect": _TEXT,
+            }
+        ),
+    },
     "gap": {
         "anyOf": [
             _object({"missing": _TEXT, "touches": _TEXT, "question": _TEXT}),

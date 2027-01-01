@@ -20,6 +20,7 @@ from meridian.application.development.languages import (
     silence,
     tests_in,
 )
+from meridian.application.development.outside_metrics import outside_counted
 from meridian.application.development.ports import (
     DECISION,
     EARLIER_TEST,
@@ -57,6 +58,13 @@ _NOT_TRIED = re.compile(r"\nNot tried again: [^\n]*\Z")
 def is_outside(f: NewFinding | FindingRow) -> bool:
     """A problem outside the task: it is not work of an agent and no part of the pull request."""
     return f.severity == "pre_existing"
+
+
+def _count_outside(new: Iterable[NewFinding]) -> None:
+    """Count the stored findings that are problems outside the task."""
+    for f in new:
+        if is_outside(f):
+            outside_counted("reported", f.source)
 
 
 def parse_diff(diff: str) -> list[tuple[str, bool, list[tuple[str, int, str]]]]:
@@ -229,6 +237,7 @@ async def add_reviewer_findings(
     ]  # fmt: skip
     rows = [replace(f, scenario=clean(f.scenario), why=clean(f.why)) for f in rows]
     added = await store.add_findings(run_id, rows, round=round, sha=head, actor=actor, stage=stage)
+    _count_outside(kept)
     for row in added[len(kept) :]:
         await store.set_finding(row.id, "dropped")
     return added
@@ -315,6 +324,7 @@ async def sync_findings(
     new = [f for k, f in keyed(found) if k not in known]
     if new:
         await store.add_findings(run_id, new, round=round, sha=head, actor=actor, stage=stage)
+        _count_outside(new)
     return new, {f.id for f in rows} - keep.keys()
 
 

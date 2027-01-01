@@ -158,7 +158,7 @@ def answer(
 ) -> EngineTurn:
     tests = entries(proof, path, command)
     report = {"status": "done", "summary": "Built.", "calls": [], "tests": tests, "gap": None,
-              "needs": None, "changed_tests": []}  # fmt: skip
+              "needs": None, "changed_tests": [], "outside_problems": []}  # fmt: skip
     return EngineTurn(True, report | over, None, {"input_tokens": 10})
 
 

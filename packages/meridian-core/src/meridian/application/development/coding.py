@@ -58,7 +58,12 @@ from meridian.application.development.earlierlinks import (
     links_of,
     touched,
 )
-from meridian.application.development.findings import end_hand_over, is_outside
+from meridian.application.development.findings import (
+    add_reviewer_findings,
+    end_hand_over,
+    is_outside,
+    lines_at,
+)
 from meridian.application.development.integration import (
     Break,
     Taker,
@@ -66,6 +71,13 @@ from meridian.application.development.integration import (
     tester_problems,
 )
 from meridian.application.development.oldtests import earlier_links
+from meridian.application.development.outsideproblems import problem_key
+from meridian.application.development.outsidereport import (
+    MOST_PROBLEMS,
+    added_lines,
+    sort_problems,
+    take_problems,
+)
 from meridian.application.development.ownerquestions import OwnerQuestion, questions
 from meridian.application.development.plantedbugs import Adapter
 from meridian.application.development.planters import ADAPTERS
@@ -83,6 +95,7 @@ from meridian.application.development.ports import (
     FindingRow,
     IntegrationRecord,
     NewEvent,
+    NewFinding,
     RunState,
 )
 from meridian.application.development.report import (
@@ -251,6 +264,7 @@ class CodingRun:
         #: None when a session opened before this start, or the repo has no check command.
         self.base_check: Literal["passed", "skipped"] | None = None
         self.report: dict[str, object] | None = None
+        self._outside: list[NewFinding] = []  # the problems outside the task of `report`
         self.usage: dict[str, object] = {}
 
     async def drive(self) -> Outcome:
@@ -337,6 +351,7 @@ class CodingRun:
         )
         if reason is not None:
             return self._failed(reason)
+        await self._keep_outside()
         assert self.report is not None
         status = self.report.get("status")
         record = await self._protect(since, done=status == "done")
@@ -351,6 +366,44 @@ class CodingRun:
             return replace(failed, integration=record)
         gap = gap_of(self.report) if status == "design_gap" else None
         return Outcome("stopped" if gap else "coded", None, self.report, gap, integration=record)
+
+    async def _keep_outside(self) -> None:
+        """Store the problems outside the task of the accepted report. An error loses them, not
+        the run."""
+        if not self._outside:
+            return
+        try:
+            await self._store_outside(self._outside)
+        except Exception:
+            logger.exception(
+                "coding run %s: the problems outside the task are not stored", self._run.id
+            )
+
+    async def _store_outside(self, reported: Sequence[NewFinding]) -> None:
+        run, ws, repo = self._run, self._job.workspaces, self._folder.repo
+        assert run.base_sha is not None  # `drive` set it
+        clone = (str(repo), os.path.realpath(repo))
+        found = [replace(f, path=in_clone(f.path or "", clone) or f.path) for f in reported]
+
+        def key(f: NewFinding | FindingRow) -> str:
+            return problem_key(run.repo_id, f)
+
+        head = await ws.head(run)
+        rows = [
+            f for f in await self._store.findings(run.id) if is_outside(f) and f.state != "dropped"
+        ]
+        decided = await self._store.problems({key(f) for f in found})
+        kept, removed = sort_problems(
+            found, line_at=await lines_at(ws, run, found, head),
+            added=added_lines(await ws.diff0(run, run.base_sha, head)),
+            known={key(f) for f in rows} | {k for k, p in decided.items() if p.state in ("ticket", "dropped")},
+            left=MOST_PROBLEMS - sum(f.source == "coder" for f in rows), key=key,
+        )  # fmt: skip
+        await add_reviewer_findings(
+            self._store, run.id, kept, removed, head=head, round=run.rounds_pre,
+            actor=self._actor, clean=lambda t: clean(t, self._hide, limit=None, prose=True),
+            stage="pre_pr",
+        )  # fmt: skip
 
     async def _protect(self, since: str, *, done: bool) -> IntegrationRecord | None:
         """The record of an integration run with the files that the test agent committed after
@@ -400,7 +453,7 @@ class CodingRun:
             add_usage(self.usage, turn.usage)
             state = await self._record()
             if turn.structured_output is not None:
-                self.report = dict(turn.structured_output)
+                self.report, self._outside = take_problems(turn.structured_output)
             if session.tool_limit_reached:
                 return f"The session reached its limit of {limits.tool_calls} tool calls."
             if not turn.ok or turn.structured_output is None:
