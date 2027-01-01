@@ -66,7 +66,7 @@ def pr_body(
     if goal:
         parts.append(f"## Goal\n\n{goal}")
     parts += [
-        f"## Proof\n\n{proof.strip()}",
+        f"## Proof\n\n{harmless(proof.strip())}",
         f"## Pre-PR review\n\n{harmless(review.strip())}",
         f"## {summary}\n\n{_text(report.get('summary', ''))}",
     ]

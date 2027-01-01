@@ -378,3 +378,11 @@ async def test_the_title_of_the_pr_names_nobody(world: World) -> None:
     )  # fmt: skip
     [(_, _, _, title, _)] = world.host.opened
     assert title == "WO-1: Ping @\u200boctocat"
+
+
+def test_the_proof_text_of_the_pr_body_mentions_nobody() -> None:
+    body = pr_body(
+        order={"id": "WO-1", "title": "Build it"}, proof="- `test_@octocat<b>`", review="r",
+        report={"summary": "s"}, spec=[], findings=[], link="l", run_id=uuid4(),
+    )  # fmt: skip
+    assert "@octocat" not in body and "<b>" not in body
