@@ -71,7 +71,7 @@ from meridian.application.development.integration import (
     tester_problems,
 )
 from meridian.application.development.oldtests import earlier_links
-from meridian.application.development.outsideproblems import problem_key
+from meridian.application.development.outsideproblems import DECIDED, problem_key
 from meridian.application.development.outsidereport import (
     MOST_PROBLEMS,
     added_lines,
@@ -396,7 +396,7 @@ class CodingRun:
         kept, removed = sort_problems(
             found, line_at=await lines_at(ws, run, found, head),
             added=added_lines(await ws.diff0(run, run.base_sha, head)),
-            known={key(f) for f in rows} | {k for k, p in decided.items() if p.state in ("ticket", "dropped")},
+            known={key(f) for f in rows} | {k for k, p in decided.items() if p.state in DECIDED},
             left=MOST_PROBLEMS - sum(f.source == "coder" for f in rows), key=key,
         )  # fmt: skip
         await add_reviewer_findings(

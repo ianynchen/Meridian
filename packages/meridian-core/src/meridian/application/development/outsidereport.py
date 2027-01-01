@@ -9,22 +9,35 @@ from meridian.application.development.ports import NewFinding
 
 #: What a run keeps from its agents, from all its sessions.
 MOST_PROBLEMS: Final = 3
+_TEXTS = ("path", "quote", "problem", "effect")
+_INT = 2**31  # the column of the line is a PostgreSQL int
+
+
+def _finding(entry: object) -> NewFinding | None:
+    """None for an entry that does not hold the schema: not each engine checks the answer."""
+    if not isinstance(entry, Mapping):
+        return None
+    texts = {k: t for k in _TEXTS if isinstance(t := entry.get(k), str) and "\0" not in t}
+    line = entry.get("line")
+    if len(texts) < len(_TEXTS) or not texts["problem"].strip():
+        return None
+    if not isinstance(line, int) or isinstance(line, bool) or not -_INT <= line < _INT:
+        return None
+    return NewFinding(
+        "coder", "pre_existing", texts["problem"], texts["effect"],
+        path=texts["path"], line=line, quote=texts["quote"],
+    )  # fmt: skip
 
 
 def take_problems(
     report: Mapping[str, object],
 ) -> tuple[dict[str, object], list[NewFinding]]:
-    """The report without its field `outside_problems`, and each entry of it as a finding."""
+    """The report without its field `outside_problems`, and each good entry of it as a finding.
+    Never raises: a bad entry must not stop a run."""
     rest = {k: v for k, v in report.items() if k != "outside_problems"}
     entries = report.get("outside_problems")
-    return rest, [
-        NewFinding(
-            "coder", "pre_existing", str(e["problem"]), str(e["effect"]),
-            path=str(e["path"]), line=int(e["line"]), quote=str(e["quote"]),
-        )
-        for e in (entries if isinstance(entries, list) else ())
-        if str(e["problem"]).strip()
-    ]  # fmt: skip
+    found = (_finding(e) for e in (entries if isinstance(entries, list) else ()))
+    return rest, [f for f in found if f is not None]
 
 
 def added_lines(diff: str) -> set[tuple[str, int]]:

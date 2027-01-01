@@ -1270,9 +1270,11 @@ def test_both_agents_of_a_first_session_report_problems_outside_the_task_in_the_
         return text.split("## Problems outside your task\n")[1].split("\n## ")[0]
 
     coder, tester = prompts.code_system(), prompts.integration_test_system()
-    assert part(coder) == part(tester)
-    said = " ".join(part(coder).split())
-    assert "Do not correct it. Report it in `outside_problems`" in said
+    # only the coding agent changes the product, as the reviewer also says it
+    newly = "When your change calls or exposes the broken code, it is part of your task."
+    said, of_tester = " ".join(part(coder).split()), " ".join(part(tester).split())
+    assert said.replace(f"{newly} ", "") == of_tester != said
+    assert "Do not correct it." in said and "Report it in `outside_problems`" in said
     for field in ("`path`, `line`, and `quote`", "`problem`:", "`effect`:"):
         assert field in said
     assert "Give at most three" in said and "An empty list is a good answer." in said
@@ -1284,3 +1286,17 @@ def test_both_agents_of_a_first_session_report_problems_outside_the_task_in_the_
         assert "`outside_problems`" in text
     # the correction agent gets a red test of a scenario as its work
     assert "not a defect that a red test shows" in " ".join(first[1].split())
+
+
+def test_the_first_review_knows_which_known_findings_are_claims_of_the_coding_agent() -> None:
+    text = prompts.code_review_prompt("s", "b", "r", "i", '[{"source": "coder"}]', "p")
+    known = text.split("# The findings that are known already\n")[1].split("\n# ")[0]
+    claim, code = (" ".join(p.split()) for p in known.split("\n- ")[1:])
+    assert code.startswith("Each other `source`: code found it in the change")
+    assert "Do not raise it again." in code
+    assert claim.startswith("The `source` `coder`: a claim of the coding agent")
+    assert (
+        "code outside the change" in claim and "Code checked only the line and the quote" in claim
+    )
+    assert "Do not raise it again as `pre_existing`." in claim
+    assert "When the change causes or exposes the defect, raise it" in claim

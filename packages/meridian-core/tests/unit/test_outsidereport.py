@@ -1,5 +1,7 @@
 """The checks of the problems outside the task that an agent reports (MERIDIAN-296)."""
 
+import pytest
+
 from meridian.application.development.outsidereport import (
     MOST_PROBLEMS,
     added_lines,
@@ -34,6 +36,31 @@ def test_the_problems_leave_the_report_as_findings() -> None:
         [NewFinding("coder", "pre_existing", "Wrong sum.", "Bad.", "a.py", 2, " x")],
     )
     assert "outside_problems" in report  # a copy
+
+
+GOOD: dict[str, object] = {
+    "path": "a.py", "line": 2, "quote": "x", "problem": "Wrong sum.", "effect": "Bad.",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "a text", None, 7, ["a.py", 2], {},
+        *({k: v for k, v in GOOD.items() if k != name} for name in GOOD),
+        *(GOOD | {name: value} for name in ("path", "quote", "problem", "effect")
+          for value in (None, 7, ["x"], "a\0b")),
+        *(GOOD | {"line": value} for value in ("12-14", "2", None, True, 2.0, 2**31, -(2**31) - 1)),
+    ],
+)  # fmt: skip
+def test_a_malformed_entry_is_ignored_and_the_good_ones_stay(bad: object) -> None:
+    _, found = take_problems({"outside_problems": [GOOD, bad, GOOD | {"line": 2**31 - 1}]})
+    assert [f.line for f in found] == [2, 2**31 - 1]
+
+
+@pytest.mark.parametrize("field", [None, "a text", 7, {"path": "a.py"}])
+def test_a_field_that_is_no_list_has_no_problem(field: object) -> None:
+    assert take_problems({"status": "done", "outside_problems": field}) == ({"status": "done"}, [])
 
 
 def test_a_report_without_the_field_has_no_problem() -> None:

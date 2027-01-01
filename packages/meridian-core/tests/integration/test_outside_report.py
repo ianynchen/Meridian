@@ -17,12 +17,14 @@ from test_development_service import (  # noqa: F401 (fixtures)
     answer,
     commit,
     engine,
+    found_in,
     gate_tools,
     git,
     good,
     host,
     kinds,
     make,
+    part_of,
     ready,
     remotes,
     reviewed_prs,
@@ -58,7 +60,7 @@ def outside(line: int, **over: object) -> dict[str, object]:
     } | over  # fmt: skip
 
 
-def says(*problems: dict[str, object], **over: object) -> Script:
+def says(*problems: object, **over: object) -> Script:
     """A session with one commit, and these problems in its report."""
 
     async def script(t: Turn) -> EngineTurn:
@@ -151,6 +153,40 @@ async def test_a_bad_problem_gives_no_second_turn(
         "the change of the run added tests/test_it.py:1",
         "the report has this problem two times",
     ]
+
+
+@pytest.mark.usefixtures("old_code", "no_review")
+async def test_a_malformed_problem_does_not_stop_the_run_or_lose_the_good_one(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore
+) -> None:
+    engine.scripts[W1] = says(outside(2) | {"line": "12-14"}, outside(1))
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    [session] = engine.of(W1)
+    assert len(session.prompts) == 1 and "coded" in await kinds(meridian_store, run.id)
+    assert await coder_rows(meridian_store, run) == [("PROBLEM-1", "open")]
+
+
+@pytest.mark.usefixtures("old_code")
+async def test_the_agent_and_the_reviewer_can_report_the_same_problem(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore
+) -> None:
+    async def review(ask: Any) -> dict[str, object] | None:
+        if ask.kind != "review":
+            return None
+        same = {"severity": "pre_existing", "path": OLD, "line": 1, "quote": ask.line(OLD, 1),
+                "scenario": "Other words.", "why": "w", "proof": None}  # fmt: skip
+        return {"spec": [], "findings": [same]}
+
+    engine.scripts[W1] = says(outside(1))
+    engine.reviews[W1] = review
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    found = await meridian_store.findings(run.id)
+    assert [(f.source, f.quote, f.state) for f in found] == [
+        ("coder", "total = 1", "open"), ("reviewer", "    total = 1", "open"),
+    ]  # fmt: skip
+    assert len({problem_key(run.repo_id, f) for f in found}) == 1
 
 
 @pytest.mark.usefixtures("old_code", "no_review")
@@ -287,7 +323,10 @@ async def test_the_first_review_knows_the_problems_and_each_new_one_is_counted_o
     run = await run_of(meridian_store, ready.tdd, W1)
     assert run.state == "pr_open"
     [first] = [a for a in engine.asks if a.wo == W1 and a.kind == "review"]
-    assert "PROBLEM-1" in first.prompt and "PROBLEM-2" in first.prompt
+    known = found_in(part_of(first.prompt, "The findings that are known already"))
+    assert [(f["source"], f["scenario"]) for f in known] == [
+        ("coder", "PROBLEM-1"), ("coder", "PROBLEM-2"),
+    ]  # fmt: skip
     assert "PROBLEM-99" not in first.prompt
     points: list[Any] = list(measured.metrics()[0]["meridian.outside_problems"].data.data_points)
     assert {

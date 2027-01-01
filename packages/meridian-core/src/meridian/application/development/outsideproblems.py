@@ -27,7 +27,7 @@ from meridian.application.tickets.service import TicketService
 from meridian.application.trackers import IssuesTarget
 
 HAS_TICKET = "This problem has a ticket."
-_DECIDED: frozenset[ProblemState] = frozenset({"ticket", "dropped"})
+DECIDED: frozenset[ProblemState] = frozenset({"ticket", "dropped"})
 _TITLE = 120
 
 
@@ -107,7 +107,7 @@ class OutsideProblems:
         for key, same in groups.items():
             row = rows.get(key)
             mine = row is not None and row.run_id == run.id
-            decided = row is not None and row.state in _DECIDED
+            decided = row is not None and row.state in DECIDED
             if mine or not decided and any(f.state == "open" for f in same):
                 found.append(Problem(tuple(same), row if mine else None))
         return found
