@@ -35,6 +35,7 @@ from meridian.application.development.ports import (
     FindingState,
     NewEvent,
     NewFinding,
+    Severity,
 )
 from meridian.application.development.report import FixOutcome
 from meridian.application.development.workspace import Workspaces
@@ -46,6 +47,8 @@ _HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _Side = Literal["base", "head"]
 #: The lines of each file at the head; a path that is no file there is not in it.
 FileLines = Mapping[str, Sequence[str]]
+#: The most severe one first.
+RANK: Mapping[Severity, int] = {"important": 0, "nit": 1, "pre_existing": 2}
 #: A finding of code in these states is known: a later check never raises it again.
 KNOWN: frozenset[FindingState] = frozenset({"open", "disputed"})
 #: The reviewer answered the dispute of these: a later check never raises them again either.
@@ -207,6 +210,8 @@ def take_proof(kept: NewFinding, others: Iterable[NewFinding]) -> NewFinding:
 
 
 def merge_same(findings: Sequence[NewFinding]) -> list[NewFinding]:
+    """One finding for each line and kind of source: the most severe one, or the first of equal
+    ones, with the `why` of each."""
     out: dict[tuple[str | None, int | None, str], NewFinding] = {}
     for f in findings:
         if f.path is None or f.line is None:
@@ -217,7 +222,8 @@ def merge_same(findings: Sequence[NewFinding]) -> list[NewFinding]:
             out[key] = f
         else:
             why = "\n".join(x for x in (first.why, f.why) if x)
-            out[key] = take_proof(replace(first, why=why), [f])
+            kept, other = (f, first) if RANK[f.severity] < RANK[first.severity] else (first, f)
+            out[key] = take_proof(replace(kept, why=why), [other])
     return list(out.values())
 
 

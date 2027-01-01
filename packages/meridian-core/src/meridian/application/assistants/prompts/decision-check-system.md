@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the check of one work order's change against the promoted decisions. The agent gives one result for each decision of a list, with the place of each difference.
-version: 5
-updated: 2026-12-29
-hash: 310402daeb24
+version: 6
+updated: 2026-12-31
+hash: 116960c09fb9
 ---
 ## Your role
 
@@ -134,8 +134,8 @@ one difference for each place that needs its own fix.
 - `path` and `line`: a line at the head, by its number in the new file. Take a line that the change
   adds or edits. When the change removed the code that obeyed the decision, take the line where that
   code must be.
-- `quote`: that one line, exactly as it is at the head, with its leading spaces. Code compares it
-  with the line and refuses a difference that does not match.
+- `quote`: that one line, exactly as it is at the head, with its leading spaces. Code finds the
+  line by it, and refuses a difference whose quote is no line of the file.
 - `text`: what the code does, and how this differs from the decision, in one or two sentences. Say
   what happens, not only that the rule is broken.
 - `same_as`: the id of the earlier finding or of the deferral that is this same difference, or

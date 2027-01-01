@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the code-review verb. The reviewer checks one work order's change before the pull request against its spec and for quality, re-reviews fixes, and answers disputes, with proof.
-version: 7
-updated: 2026-12-29
-hash: 5852d7186d9d
+version: 8
+updated: 2026-12-31
+hash: 99504a5d3a98
 ---
 ## Your role
 
@@ -157,8 +157,8 @@ severity, and say in `why` that the brief asks for it.
 Each finding needs evidence. Give:
 
 - `path` and `line`: the line at the head, by its number in the new file.
-- `quote`: that one line, exactly as it is at the head, with its leading spaces. Code drops a
-  finding whose quote does not match the line.
+- `quote`: that one line, exactly as it is at the head, with its leading spaces. Code finds the
+  line by it, and drops a finding whose quote is no line of the file.
 - `scenario`: a concrete input or state, then the wrong result.
 - `why`: what breaks and who meets it, in one or two sentences.
 - `proof`: the run that shows the wrong result, or `null`. It is an object with:

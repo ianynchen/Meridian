@@ -1306,3 +1306,14 @@ def test_the_first_review_knows_which_known_findings_are_claims_of_the_coding_ag
     )
     assert "Do not raise it again as `pre_existing`." in claim
     assert "When the change causes or exposes the defect, raise it" in claim
+
+
+@pytest.mark.parametrize(
+    "name", ["code-review-system.md", "pr-review-system.md", "decision-check-system.md"]
+)
+def test_a_reviewer_knows_that_code_finds_the_line_by_its_quote(name: str) -> None:
+    text = " ".join(prompts._text(name).split())
+    assert (
+        "exactly as it is at the head, with its leading spaces. Code finds the line by it" in text
+    )
+    assert "whose quote is no line of the file." in text and "does not match" not in text

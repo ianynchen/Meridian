@@ -80,7 +80,7 @@ from meridian.application.development.earlierquestion import (
     stop_detail,
 )
 from meridian.application.development.earlierrules import EarlierQuestion
-from meridian.application.development.findings import end_hand_over, is_outside
+from meridian.application.development.findings import RANK, end_hand_over, is_outside
 from meridian.application.development.integration import break_results, corrects, is_integration
 from meridian.application.development.land import land
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
@@ -382,7 +382,6 @@ class WorkOrderView:
 
 #: The tickets that one reader reads at the same time: a large queue keeps the tracker's rate limit.
 TICKET_READS = 5
-_RANK = {"important": 0, "nit": 1, "pre_existing": 2}
 
 
 @dataclass(frozen=True)
@@ -609,9 +608,9 @@ class DevelopmentService:
         target = self._problem_target(read, run)
         shown.sort(
             key=lambda f: (
-                (0, _RANK[f.severity], f.round)
+                (0, RANK[f.severity], f.round)
                 if f.state in FOR_OWNER
-                else (1, f.round, _RANK[f.severity])
+                else (1, f.round, RANK[f.severity])
             )
         )
         pr = run.pr_url

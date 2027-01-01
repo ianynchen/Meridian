@@ -10,7 +10,7 @@ from meridian.application.development.findings import (
     weakened_checks,
 )
 from meridian.application.development.languages import is_test
-from meridian.application.development.ports import PROOF_COMMAND, RED_PROOF, NewFinding
+from meridian.application.development.ports import PROOF_COMMAND, RED_PROOF, NewFinding, Severity
 
 
 def _diff(
@@ -507,12 +507,39 @@ def test_merge_same_keeps_one_per_place_and_source_class() -> None:
     assert m1.scenario == "s1" and m1.why == "w1\nw2" and m2 is c
 
 
+@pytest.mark.parametrize(
+    ("severities", "kept"),
+    [
+        (("nit", "important"), 1), (("pre_existing", "nit"), 1), (("pre_existing", "important"), 1),
+        (("important", "nit"), 0), (("nit", "pre_existing"), 0), (("nit", "nit"), 0),
+        (("pre_existing", "nit", "important", "important"), 2),
+    ],
+)  # fmt: skip
+def test_merge_same_keeps_the_most_severe_one(severities: tuple[Severity, ...], kept: int) -> None:
+    found = [
+        NewFinding("reviewer", s, f"s{n}", why=f"w{n}", path="a.py", line=1, detail={"n": n})
+        for n, s in enumerate(severities)
+    ]
+    other = NewFinding("reviewer", "important", "other", path="b.py", line=1)
+    [merged, last] = merge_same([*found, other])
+    assert merged == replace(found[kept], why="\n".join(f.why for f in found)) and last is other
+
+
+def test_the_most_severe_one_keeps_its_own_proof_or_takes_one() -> None:
+    nit = NewFinding("reviewer", "nit", "s1", path="a.py", line=1, detail={"proof": "P1"})
+    bad = replace(nit, severity="important", scenario="s2", detail={"proof_refused": "no run 2"})
+    [m] = merge_same([nit, bad])
+    assert (m.severity, m.scenario, m.detail) == ("important", "s2", {"proof": "P1"})
+    [m] = merge_same([nit, replace(bad, detail={"proof": "P2"})])
+    assert m.detail == {"proof": "P2"}
+
+
 @pytest.mark.parametrize("why", ["w2", ""])
 def test_the_kept_duplicate_takes_the_proof(why: str) -> None:
     first = NewFinding(
         "reviewer", "nit", "s1", why="w1", path="a.py", line=1, detail={"proof_refused": "no run 2"}
     )
-    proven = replace(first, severity="important", scenario="s2", why=why, detail={"proof": "P2"})
+    proven = replace(first, scenario="s2", why=why, detail={"proof": "P2"})
     third = replace(proven, detail={"proof": "P3"})
     [m] = merge_same([first, proven, third])
     assert (m.severity, m.scenario, m.detail) == ("nit", "s1", {"proof": "P2"})
