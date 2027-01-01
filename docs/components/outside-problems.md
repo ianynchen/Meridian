@@ -33,7 +33,13 @@ field. The entries leave the report before it is stored, so there is one copy.
 
 Code removes an entry when the file, line or quote is wrong at the head, when the change added the line, when the run has the
 problem already or the owner decided it, when the report has it two times, or when the run has three problems of its agents.
-A removed entry is a `dropped` finding with the reason. No entry causes a repair turn or fails the run.
+A removed entry is a `dropped` finding with the reason. An entry that does not hold the schema (a missing field, a line
+that is not a number, an empty problem) is not stored at all. No entry causes a repair turn or fails the run.
+
+When the change calls or exposes the broken code, the defect is part of the task, and the prompt tells the agent not to
+report it here. The reviewer before the pull request gets the kept reports as claims of the agent (`code-review.md`). It does
+not raise one again as `pre_existing`. When the change causes or exposes the defect, it raises it with its real severity, and
+the fix rounds take it.
 
 ## The same problem
 

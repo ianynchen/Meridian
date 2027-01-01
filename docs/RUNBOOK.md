@@ -3057,6 +3057,9 @@ page, and you decide.
 - The Pre-existing findings of the reviewers.
 - The results of the gate that were also at the base.
 
+A defect in code that the change calls or exposes is not in this list: it is part of the task. When the reviewer before
+the pull request sees that a reported defect is of this kind, it raises it with its real severity, and a fix round gets it.
+
 Code removes a report of the agent when its file, line or quote is wrong, when the change itself wrote the line, or when
 the run or you already have the problem. The run does not fail for such an entry, and the page does not show it.
 
