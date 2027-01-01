@@ -1271,10 +1271,13 @@ def test_both_agents_of_a_first_session_report_problems_outside_the_task_in_the_
 
     coder, tester = prompts.code_system(), prompts.integration_test_system()
     # only the coding agent changes the product, as the reviewer also says it
-    newly = "When your change calls or exposes the broken code, it is part of your task."
+    newly = (
+        "When your change calls or exposes the broken code, it is part of your task."
+        " Report each other defect in `outside_problems`:"
+    )
     said, of_tester = " ".join(part(coder).split()), " ".join(part(tester).split())
-    assert said.replace(f"{newly} ", "") == of_tester != said
-    assert "Do not correct it." in said and "Report it in `outside_problems`" in said
+    assert said.replace(newly, "Report it in `outside_problems`:") == of_tester != said
+    assert "Do not correct it." in said
     for field in ("`path`, `line`, and `quote`", "`problem`:", "`effect`:"):
         assert field in said
     assert "Give at most three" in said and "An empty list is a good answer." in said
