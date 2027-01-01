@@ -47,7 +47,8 @@ and `effect`. A fix round has no such field.
 
 The prompt says: report a defect that you see in code that your task does not change. Give the wrong result that it causes. Do not
 search for problems, and do not correct them. Do not report style, names, missing tests or structure. Give at most three, the most
-serious first. An empty list is a good answer.
+serious first. Before its answer, the agent thinks back to the code that it read. When it noticed no such defect, the list is
+empty.
 
 ### 2. The checks
 

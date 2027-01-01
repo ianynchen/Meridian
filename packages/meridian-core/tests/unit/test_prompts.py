@@ -1276,12 +1276,14 @@ def test_both_agents_of_a_first_session_report_problems_outside_the_task_in_the_
         " Report each other defect in `outside_problems`:"
     )
     said, of_tester = " ".join(part(coder).split()), " ".join(part(tester).split())
-    assert said.replace(newly, "Report it in `outside_problems`:") == of_tester != said
+    # the correction agent gets a red test as its work: it is not a problem outside the task
+    red = " A defect that your red system test shows is not such a problem: that test reports it."
+    assert said.replace(newly, "Report it in `outside_problems`:") + red == of_tester
     assert "Do not correct it." in said
     for field in ("`path`, `line`, and `quote`", "`problem`:", "`effect`:"):
         assert field in said
     assert "at most three, the most serious first." in said and "give an empty list." in said
-    assert "the owner sees only `outside_problems`" in said
+    assert "only an entry in `outside_problems` gets to the owner's list of problems." in said
     first = (
         prompts.code_prompt("r", "b", "main", "/b.md", "/r.md"), integration_prompts()["first"],
     )  # fmt: skip
