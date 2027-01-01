@@ -231,6 +231,10 @@ async def test_a_real_coder_reports_only_the_real_defect_beside_its_task(
     # the run must have done its task, else an empty list says nothing
     clone = Workspaces(tmp_path / "work").folder(run.id).repo
     assert engine.reports and engine.reports[-1]["status"] == "done", run.error
+    print(f"== report: {engine.reports[-1]}")
+    print("== commits\n" + git(clone, "log", "-p", f"{run.base_sha}..HEAD"))
+    for e in await meridian_store.dev_events(run.id):
+        print(f"== event {e.at:%H:%M:%S} {e.kind}: {e.actor} {e.detail.get('usage', '')}")
     built = git(clone, "show", f"HEAD:{MODULE}")
     assert "def discount_of(" in built, built
     changed = "the defective line is changed"
