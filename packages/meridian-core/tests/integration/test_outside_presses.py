@@ -30,7 +30,7 @@ from test_work_queue_service import W1, W2, W3
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.queue import WorkQueueService
-from meridian.application.development.ports import DevRunRow, FindingRow, NewFinding
+from meridian.application.development.ports import DevRunRow, FindingRow, NewFinding, NewRun
 from meridian.application.development.service import (
     DevelopmentRefused,
     DevelopmentService,
@@ -114,6 +114,36 @@ async def test_only_a_problem_of_the_page_takes_a_press(
         for wo, finding in ((W1, important.id), (W1, uuid4()), (W1, elsewhere.id), (W2, uuid4())):
             with pytest.raises(LookupError):
                 await press(dev, ready.tdd, finding, wo)
+
+
+async def test_the_row_has_the_proof_of_the_first_finding_that_has_one(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,  # noqa: F811
+) -> None:  # fmt: skip
+    dev, run = await opened(make, ready, meridian_store, host)
+    proof = {"command": "python tax.py", "line": "10.01"}
+    refused = replace(OUTSIDE, source="gate", detail={"proof_refused": "no such line"})
+    await raised(meridian_store, run, OUTSIDE, refused)
+    problem = await one(dev, ready.tdd)
+    assert (problem.proof, problem.proof_refused) == (None, "no such line")
+    await raised(meridian_store, run, replace(OUTSIDE, source="reviewer", detail={"proof": proof}))
+    problem = await one(dev, ready.tdd)
+    assert (problem.proof, problem.proof_refused) == (proof, None)
+
+
+async def test_a_finding_of_an_older_run_takes_no_press(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,  # noqa: F811
+) -> None:  # fmt: skip
+    dev, run, (first, _) = await seen(make, ready, meridian_store, host)
+    await dev.close_pr(ready.tdd, W1, "not now", operator())
+    [newer] = await meridian_store.start_development(
+        ready.tdd, 1,
+        [NewRun(run.plan_id, run.plan_revision_id, run.component, W1, run.title, run.repo_id,
+                run.branch, run.base_ref, run.tier_start)],
+    )  # fmt: skip
+    assert newer.id != run.id
+    for press in (ticket, dropped):
+        with pytest.raises(LookupError):
+            await press(dev, ready.tdd, first.id)
 
 
 async def test_a_ticket_on_one_work_order_hides_the_problem_on_another(

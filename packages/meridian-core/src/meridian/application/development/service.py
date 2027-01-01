@@ -272,8 +272,8 @@ class FindingView:
 
 @dataclass(frozen=True)
 class ProblemView:
-    """A problem outside the task. `id`: its first finding, which also gives the text. `error`: of
-    the last press, when that failed."""
+    """A problem outside the task. `id`: its first finding, which also gives the text. `proof`:
+    of the first finding that has one. `error`: of the last press, when that failed."""
 
     id: UUID
     path: str | None
@@ -1913,11 +1913,17 @@ def _problem_view(problem: Problem) -> ProblemView:
         state = "dropped"
     elif row is not None and row.state == "failed":
         error = row.error
+    proof = _detail(problem, "proof")
     return ProblemView(
         first.id, first.path, first.line, first.scenario, first.why,
         tuple(dict.fromkeys(f.source for f in problem.findings)),
-        first.detail.get("proof"), first.detail.get("proof_refused"), state, number, url, error,
+        proof, None if proof else _detail(problem, "proof_refused"), state, number, url, error,
     )  # fmt: skip
+
+
+def _detail(problem: Problem, key: str) -> object:
+    """`key` of the first finding of the problem that has it."""
+    return next((f.detail[key] for f in problem.findings if f.detail.get(key)), None)
 
 
 def _breaks(run: DevRunRow) -> tuple[BreakView, ...] | None:
