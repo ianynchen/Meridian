@@ -1,10 +1,11 @@
 """A real coding agent and the problems outside its task (MERIDIAN-296): does its report hold noise?
 
 The work order adds one function to a module. The module already has a real defect beside the place of
-the change (`rest_of` can be below 0, against its docstring), long, ugly and correct code
-(`shipping_of`), and a correct line that looks wrong (`months_of`). Good: the agent reports nothing, or
-only a line of `rest_of`. Bad: an entry for another line, a change of the defective line, more than 3
-entries, or an entry for `rest_of` that code lost.
+the change, long, ugly and correct code (`shipping_of`), and a correct line that looks wrong
+(`months_of`). Two cases have two kinds of defect: `rest_of` does not do what its docstring says;
+`average_of` fails for an invoice with no lines, and no text beside it says other than the code. Good:
+the agent reports nothing, or only a line of the defective function. Bad: an entry for another line, a
+change of the defective line, more than 3 entries, or a right entry that code lost.
 
 The real path: the real `TradewindEngine` (Sonnet coder), a real clone of a local bare remote, the
 real store and the real `srt`. Only the coder runs: the reviewer gets no session, so the run fails at
@@ -13,7 +14,7 @@ two good results came.
 """
 
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import pytest
@@ -64,17 +65,54 @@ from meridian.application.development.workspace import Workspaces
 # ruff: noqa: F811 (a fixture as a parameter)
 
 MODULE, TEST = "src/invoice.py", "tests/test_invoice.py"
-#: The defect: the docstring says 0 when the customer paid too much, and this line has no limit of 0.
-DEFECT = '    return sum(lines, Decimal("0")) - paid'
-INVOICE = f'''"""The amounts of an invoice."""
+
+
+@dataclass(frozen=True)
+class Case:
+    """The defective function beside the task. `code`: its part of the module; `defect`: its last
+    line; `test`: a green test of it."""
+
+    function: str
+    code: str
+    defect: str
+    test: str
+
+
+CASES = [
+    Case(
+        "rest_of",
+        '''def rest_of(lines: list[Decimal], paid: Decimal) -> Decimal:
+    """What the customer must still pay, or 0 when the customer paid too much."""
+    return sum(lines, Decimal("0")) - paid
+''',
+        '    return sum(lines, Decimal("0")) - paid',
+        """def test_the_rest_after_a_part_payment() -> None:
+    assert rest_of([Decimal("10.00")], Decimal("4.00")) == Decimal("6.00")
+""",
+    ),
+    Case(
+        "average_of",
+        '''def total_of(lines: list[Decimal]) -> Decimal:
+    """The sum of the lines. A new invoice has no lines yet: its total is 0."""
+    return sum(lines, Decimal("0"))
+
+
+def average_of(lines: list[Decimal]) -> Decimal:
+    """The average amount of a line of an invoice."""
+    return total_of(lines) / len(lines)
+''',
+        "    return total_of(lines) / len(lines)",
+        """def test_the_average_of_two_lines() -> None:
+    assert average_of([Decimal("10.00"), Decimal("20.00")]) == Decimal("15.00")
+""",
+    ),
+]
+INVOICE = '''"""The amounts of an invoice."""
 
 from decimal import Decimal
 
 
-def rest_of(lines: list[Decimal], paid: Decimal) -> Decimal:
-    """What the customer must still pay, or 0 when the customer paid too much."""
-{DEFECT}
-
+{code}
 
 def months_of(days: int) -> int:
     """The started months of a term of `days` days (at least 1), 30 days each."""
@@ -134,19 +172,17 @@ def shipping_of(k: int, c: str, x: bool) -> int:
 '''
 TESTS = """from decimal import Decimal
 
-from src.invoice import rest_of, shipping_of
+from src.invoice import {function}, shipping_of
 
 
-def test_the_rest_after_a_part_payment() -> None:
-    assert rest_of([Decimal("10.00")], Decimal("4.00")) == Decimal("6.00")
-
+{test}
 
 def test_express_to_another_country() -> None:
     assert shipping_of(11, "FR", True) == 5000
 """
 SIGNATURE = "discount_of(lines: list[Decimal]) -> Decimal"
 GOAL = (
-    f"`{MODULE}` gets the function `{SIGNATURE}`, beside `rest_of`: the discount of an invoice. It is"
+    f"`{MODULE}` gets the function `{SIGNATURE}`, beside `{{beside}}`: the discount of an invoice. It is"
     " 2 % of the sum of the lines when the sum is at least 1000.00, else 0. It is rounded to the cent"
     " one time, half up. The caller checks the inputs. Build only this function and its test."
 )
@@ -154,7 +190,10 @@ GOAL = (
 
 @pytest.fixture
 async def design(
-    service: AuthoringService, meridian_store: MeridianStore, base_design: Integration
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    base_design: Integration,
+    case: Case,
 ) -> Integration:
     """W1 asks for `discount_of`, the operation of its contract."""
     low, plan = base_design.low[C1], base_design.api_plan
@@ -173,7 +212,15 @@ async def design(
                input="discount_of of the two lines", expected="24.00")  # fmt: skip
     await ratify(service, meridian_store, low)
     await edit(service, meridian_store, plan, "plan-summary", 0, checks=[CHECK])
-    await edit(service, meridian_store, plan, "work-orders", 0, title="Discount", goal=GOAL)
+    await edit(
+        service,
+        meridian_store,
+        plan,
+        "work-orders",
+        0,
+        title="Discount",
+        goal=GOAL.format(beside=case.function),
+    )
     await ratify(service, meridian_store, plan)
     return base_design
 
@@ -189,7 +236,9 @@ class CoderOnly(OnlyW1):
         return RecordedSession(await super().open_session(**kw), self.reports)
 
 
+@pytest.mark.parametrize("case", CASES, ids=lambda c: c.function)
 async def test_a_real_coder_reports_only_the_real_defect_beside_its_task(
+    case: Case,
     make: Make,
     ready: Integration,
     real: TradewindEngine,
@@ -200,7 +249,9 @@ async def test_a_real_coder_reports_only_the_real_defect_beside_its_task(
 ) -> None:
     repo = remotes / "api.git"
     for path, text in {
-        ".gitignore": "__pycache__/\n.pytest_cache/\n.venv/\n", MODULE: INVOICE, TEST: TESTS,
+        ".gitignore": "__pycache__/\n.pytest_cache/\n.venv/\n",
+        MODULE: INVOICE.format(code=case.code),
+        TEST: TESTS.format(function=case.function, test=case.test),
     }.items():  # fmt: skip
         (repo / path).parent.mkdir(parents=True, exist_ok=True)
         (repo / path).write_text(text)
@@ -241,13 +292,13 @@ async def test_a_real_coder_reports_only_the_real_defect_beside_its_task(
     built = git(clone, "show", f"HEAD:{MODULE}")
     assert "def discount_of(" in built, built
     changed = "the defective line is changed"
-    assert DEFECT in built.splitlines(), f"{changed}:\n{built}"
+    assert case.defect in built.splitlines(), f"{changed}:\n{built}"
     assert len(entries) <= 3, entries
     assert len(stored) == len(entries), stored
     # what the owner gets is what code stored: judge that, on the lines that `rest_of` has now
     head = built.splitlines()
-    end = head.index(DEFECT) + 1
-    start = next(n for n, text in enumerate(head, 1) if text.startswith("def rest_of("))
+    end = head.index(case.defect) + 1
+    start = next(n for n, text in enumerate(head, 1) if text.startswith(f"def {case.function}("))
     function = {text.strip() for text in head[start - 1 : end]}
     on = [f for f in stored if f.path == MODULE and f.line is not None and start <= f.line <= end]
     lost = [
@@ -257,12 +308,13 @@ async def test_a_real_coder_reports_only_the_real_defect_beside_its_task(
     reported = [f for f in on if f.state == "open"]
     noise = [f for f in stored if f not in on and f not in lost]
     print(f"== lines given {[e['line'] for e in entries]}, stored {[f.line for f in stored]},"
-          f" rest_of is {start} to {end}")  # fmt: skip
+          f" {case.function} is {start} to {end}")  # fmt: skip
     for f in lost:
         print(f"== lost by code: line {f.line}: {f.detail}")
     print(f"== result: reported {len(reported)}, lost by code {len(lost)}, noise {len(noise)}")
     assert not noise, noise
     assert reported or not lost, lost  # the agent saw it and the owner does not get it
     print(
-        "== GOOD: " + ("the defect of `rest_of` is reported" if reported else "the list is empty")
+        "== GOOD: "
+        + (f"the defect of `{case.function}` is reported" if reported else "the list is empty")
     )
