@@ -16,7 +16,7 @@ import {
   findingCounts,
   findingSource,
   pollsWorkOrder,
-  proofLineAt,
+  problemLine,
   readWorkOrder,
   roundsLine,
   ticketErrorLine,
@@ -29,6 +29,8 @@ import {
 import { useActions } from "./Actions";
 import { Breaks } from "./Breaks";
 import { Decisions } from "./Decisions";
+import { Problems } from "./Problems";
+import { Box, Proof, ProvenTag } from "./Proof";
 
 type Finding = WorkOrder["findings"][number];
 type TagKind = components["schemas"]["TagOut"]["kind"];
@@ -61,65 +63,6 @@ const STATE: Record<Exclude<Finding["state"], "dropped">, [TagKind, string]> = {
   overruled: ["none", "overruled"],
   deferred: ["none", "deferred"],
 };
-
-const ProvenTag = ({ f }: { f: Finding }) =>
-  f.proof && <Tag kind="none">Proven by a run</Tag>;
-
-type ExactProps = { label: string; children: React.ReactNode };
-
-/** Text as it is stored. A long line scrolls in the box, so the box takes the keyboard focus. */
-const Box = ({ label, children }: ExactProps) => (
-  // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields
-  // biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard scrolls it
-  <pre tabIndex={0} role="group" aria-label={label}>
-    {children}
-  </pre>
-);
-
-const Exact = ({ label, children }: ExactProps) => (
-  <>
-    <dt>{label}</dt>
-    <dd>
-      <Box label={label}>{children}</Box>
-    </dd>
-  </>
-);
-
-/** What the run showed, or why the proof was refused; nothing for a finding with no proof. */
-function Proof({ f }: { f: Finding }) {
-  if (f.proof_refused)
-    return <p className="wo-refused">Proof refused: {f.proof_refused}</p>;
-  if (!f.proof) return null;
-  const { command, files, line, expected, exit, output } = f.proof;
-  const lines = output.split("\n");
-  const at = proofLineAt(output, line);
-  return (
-    <details className="wo-run">
-      <summary>The run</summary>
-      <dl>
-        <Exact label="Command">{command}</Exact>
-        {files.map((file) => (
-          <Exact key={file.path} label={file.path}>
-            {file.text}
-          </Exact>
-        ))}
-        <Exact label="Output">
-          {/* each line has its end, or a blank line before the mark would not show */}
-          {lines.slice(0, Math.max(at, 0)).map((l) => `${l}\n`)}
-          {at >= 0 && (
-            <mark>
-              <span>Proof line</span>
-              {lines[at]}
-            </mark>
-          )}
-          {lines.slice(at + 1).join("\n")}
-        </Exact>
-      </dl>
-      <p>Expected: {expected}</p>
-      <p>{exit === null ? "Stopped at the time limit" : `Exit code ${exit}`}</p>
-    </details>
-  );
-}
 
 function FindingView({ f, historyOpen }: { f: Finding; historyOpen: boolean }) {
   const [kind, text] = STATE[f.state as keyof typeof STATE];
@@ -380,15 +323,13 @@ function Walk({ v }: { v: WorkOrder }) {
 
 function Findings({ v }: { v: WorkOrder }) {
   const { open, closed } = findingCounts(v);
-  const own = v.findings.filter((f) => f.severity !== "pre_existing");
-  const opens = own
+  const opens = v.findings
     .filter((f) => f.open)
     .sort(
       (a, b) =>
         Number(b.severity === "important") - Number(a.severity === "important"),
     );
-  const closes = own.filter((f) => !f.open);
-  const pre = v.findings.filter((f) => f.severity === "pre_existing");
+  const closes = v.findings.filter((f) => !f.open);
   const unchecked = Object.entries(v.unchecked).filter(([, l]) => l.length > 0);
   return (
     <>
@@ -413,23 +354,6 @@ function Findings({ v }: { v: WorkOrder }) {
             ))}
           </ul>
         </details>
-      )}
-      {pre.length > 0 && (
-        <>
-          <h3>Pre-existing ({pre.length})</h3>
-          <ul className="wo-pre">
-            {pre.map((f) => (
-              <li key={f.id}>
-                <span className="wo-mono">
-                  {f.path}
-                  {f.line !== null && `:${f.line}`}
-                </span>{" "}
-                {f.scenario} <ProvenTag f={f} />
-                <Proof f={f} />
-              </li>
-            ))}
-          </ul>
-        </>
       )}
       {unchecked.length > 0 && (
         <>
@@ -488,6 +412,7 @@ function Audit({ v }: { v: WorkOrder }) {
               <span className="wo-detail">
                 {appTestsLine(e) ??
                   earlierTestsLine(e) ??
+                  problemLine(e, v.problems) ??
                   JSON.stringify(e.detail)}
               </span>
             )}
@@ -509,6 +434,7 @@ function WorkOrderPage() {
   // one panel is open at a time: each part turns the acts of the other one off
   const [acting, setActing] = useState(false);
   const [deciding, setDeciding] = useState(false);
+  const [pressing, setPressing] = useState(false);
 
   // only the newest read or press sets the view, so a poll asked before a press cannot undo it
   const asked = useRef(0);
@@ -589,7 +515,7 @@ function WorkOrderPage() {
         tddId={tddId}
         onView={show}
         reread={read}
-        locked={deciding}
+        locked={deciding || pressing}
         onBusy={setActing}
       />
       <Decisions
@@ -597,12 +523,20 @@ function WorkOrderPage() {
         tddId={tddId}
         onView={show}
         reread={read}
-        locked={acting}
+        locked={acting || pressing}
         onBusy={setDeciding}
       />
       <Brief v={view} />
       <Walk v={view} />
       <Findings v={view} />
+      <Problems
+        v={view}
+        tddId={tddId}
+        onView={show}
+        reread={read}
+        locked={acting || deciding}
+        onBusy={setPressing}
+      />
       <Breaks breaks={view.breaks} />
       {view.calls.length > 0 && (
         <>

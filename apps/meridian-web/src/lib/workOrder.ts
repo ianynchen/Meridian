@@ -64,6 +64,28 @@ export function earlierTestsLine(
   return `Earlier tests: ${results.length} checked${counts.join("")}`;
 }
 
+/** The file and the line of a problem outside the task; null for one with no file. */
+export const problemPlace = (p: { path: string | null; line: number | null }) =>
+  p.path && `${p.path}${p.line === null ? "" : `:${p.line}`}`;
+
+/** One press on a problem outside the task, as the audit trail says it; null for another event. */
+export function problemLine(
+  e: WorkOrder["events"][number],
+  problems: WorkOrder["problems"],
+): string | null {
+  if (e.kind !== "problem_ticket" && e.kind !== "problem_drop") return null;
+  const { finding, number, error } = e.detail;
+  const pressed = problems.find((p) => p.id === finding);
+  const place = pressed && problemPlace(pressed);
+  const name = place
+    ? `the problem at ${place}`
+    : "a problem outside this task";
+  if (e.kind === "problem_drop") return `Dropped ${name}`;
+  return error
+    ? `No ticket for ${name}: ${error}`
+    : `Ticket ${number} for ${name}`;
+}
+
 /** Where a finding comes from: the API's word, or plain words for it. */
 export const findingSource = (source: string) =>
   source === "earlier-test" ? "Test of an earlier scenario" : source;
@@ -156,6 +178,31 @@ export function decisionPress(
       );
 }
 
+/** What the owner does with a problem outside the task. */
+export type ProblemAct = "ticket" | "drop";
+
+/** The request of one press on a problem outside the task. */
+export function problemPress(
+  api: ReturnType<typeof createApi>,
+  tddId: string,
+  workOrder: string,
+  act: ProblemAct,
+  problem: string,
+): Promise<{ data?: WorkOrder; error?: unknown }> {
+  const params = {
+    path: { document_id: tddId, work_order: workOrder, finding_id: problem },
+  };
+  return act === "ticket"
+    ? api.POST(
+        "/documents/{document_id}/development/work/{work_order}/problems/{finding_id}/ticket",
+        { params },
+      )
+    : api.POST(
+        "/documents/{document_id}/development/work/{work_order}/problems/{finding_id}/drop",
+        { params },
+      );
+}
+
 /** The lines the Review brief section says besides the brief: why there is none, that a try
  * failed, that the brief is for an older head. Empty: the brief is for the head. */
 export function briefLine(v: WorkOrder): string[] {
@@ -203,10 +250,8 @@ export function roundsLine(v: WorkOrder): string {
 }
 
 export function findingCounts(v: WorkOrder): { open: number; closed: number } {
-  // a pre-existing finding is not the PR's: the page lists it apart
-  const own = v.findings.filter((f) => f.severity !== "pre_existing");
-  const open = own.filter((f) => f.open).length;
-  return { open, closed: own.length - open };
+  const open = v.findings.filter((f) => f.open).length;
+  return { open, closed: v.findings.length - open };
 }
 
 /** The walk by group (consecutive steps of one group together, in the model's order). */

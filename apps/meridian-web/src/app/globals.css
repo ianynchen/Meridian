@@ -3076,6 +3076,19 @@ form.queue-box > :first-child {
   padding-bottom: 0.75rem;
 }
 
+/* A problem outside the task ends with its ticket or its buttons. */
+.wo-problems > .wo-finding {
+  padding-bottom: 0.75rem;
+}
+
+.wo-problems > .wo-finding > .sys-meta {
+  margin-bottom: 0.5rem;
+}
+
+.wo-problems > .wo-finding > :last-child {
+  margin-bottom: 0;
+}
+
 .wo-page .lead + p,
 .wo-others {
   margin-top: 0.75rem;
@@ -3171,13 +3184,8 @@ form.queue-box > :first-child {
   overflow-wrap: anywhere;
 }
 
-.wo-pre,
 .wo-unchecked {
   margin: 0;
-  padding-left: 1.25rem;
-}
-
-.wo-unchecked {
   padding: 0;
 }
 
